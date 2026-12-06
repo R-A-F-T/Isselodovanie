@@ -1,0 +1,25 @@
+# Unreal-generated data and local saves
+/.DS_Store
+**/.DS_Store
+/Binaries/*
+!/Binaries/ThirdParty/
+/Intermediate/
+/Saved/
+/DerivedDataCache/
+/Builds/
+/.vs/
+/.idea/
+/.vscode/
+*.xcworkspace/
+*.xcodeproj/
+*.sln
+*.suo
+*.log
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+# Reproducible derivatives of the original supplied GLB
+/Resources/Vehicles/lada_body.glb
+/Resources/Vehicles/lada_steering.glb

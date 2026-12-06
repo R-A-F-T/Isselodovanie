@@ -1,0 +1,7 @@
+Lada 2107 by Aslan (https://sketchfab.com/Aslan_)
+Source: https://sketchfab.com/3d-models/lada-2107-55bd23c141284e758e4eacc01df14037
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+The GLB was supplied by the user. Imported into Unreal Engine with combined
+body geometry and the original interior/materials; steering wheel separated at
+its original pivot for animation. Runtime placement, steering and cameras added.

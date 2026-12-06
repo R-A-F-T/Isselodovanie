@@ -1,0 +1,9 @@
+QuickJS-NG v0.18.0 (MIT)
+https://github.com/quickjs-ng/quickjs/releases/tag/v0.18.0
+Original release asset: quickjs-amalgam.zip
+SHA-256: 6c05066a6b62b483e2ba0f83d7a16688c6958182b214bfd693529434cef84a9e
+quickjs-amalgam.c and quickjs.h are supplied from this archive unchanged.
+The application ABI is in src/alder_vm.{c,h}. The Windows DLL is loaded by the application, and Mac and Linux link statically. To rebuild with Apple clang or Zig 0.14.1 run Tools/rebuild_rules.py. Example:
+python3 Tools/rebuild_rules.py mac
+python3 Tools/rebuild_rules.py linux --zig /path/to/zig
+python3 Tools/rebuild_rules.py win --zig /path/to/zig

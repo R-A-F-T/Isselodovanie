@@ -1,0 +1,106 @@
+"""Build, prepare and launch with an installed Unreal Engine. Uses Epic's own UBT and UAT."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+
+ROOT=Path(__file__).resolve().parents[1]
+UPROJECT=ROOT/'ALongLife.uproject'
+HOST={'Windows':'Win64','Darwin':'Mac','Linux':'Linux'}.get(platform.system())
+SUBDIR={'Win64':'','Mac':'Mac','Linux':'Linux'}
+PREFERRED_ENGINE = 'UE_' + json.loads(UPROJECT.read_text(encoding='utf-8'))['EngineAssociation']
+
+def locate(explicit=None):
+    roots=[]
+    if explicit: roots.append(Path(explicit))
+    if os.getenv('UE_ROOT'): roots.append(Path(os.environ['UE_ROOT']))
+    if HOST in ('Win64','Mac'):
+        if HOST=='Win64':
+            data=Path(os.environ.get('PROGRAMDATA',r'C:\ProgramData'))/'Epic/UnrealEngineLauncher/LauncherInstalled.dat'
+        else:
+            data=Path.home()/'Library/Application Support/Epic/UnrealEngineLauncher/LauncherInstalled.dat'
+        if data.is_file():
+            try:
+                entries=json.loads(data.read_text(encoding='utf-8-sig')).get('InstallationList',[])
+                ordered=sorted(entries,key=lambda e:(e.get('AppName','')==PREFERRED_ENGINE,e.get('AppName','')),reverse=True)
+                roots.extend(Path(e['InstallLocation']) for e in ordered if e.get('AppName','').startswith('UE_5.'))
+            except (ValueError,OSError,KeyError):pass
+    defaults=[Path(os.getenv('PROGRAMFILES',r'C:\Program Files'))/'Epic Games'] if HOST=='Win64' else (
+        [Path('/Users/Shared/Epic Games'),Path('/Users/Shared/UnrealEngine'),Path.home()/'Epic Games'] if HOST=='Mac' else
+        [Path('/opt'),Path.home(),Path.home()/'Epic Games'])
+    for base in defaults:
+        roots.append(base/PREFERRED_ENGINE)
+        roots.extend(sorted(base.glob('UE_5.*'),reverse=True))
+        roots.append(base/'UnrealEngine')
+    for candidate in roots:
+        candidate=candidate.expanduser().resolve()
+        if candidate.name=='Engine':candidate=candidate.parent
+        version=candidate/'Engine/Build/Build.version'
+        if version.is_file():
+            data=json.loads(version.read_text(encoding='utf-8-sig'))
+            if (data.get('MajorVersion'),data.get('MinorVersion',0))>=(5,5) and data['MajorVersion']==5:
+                return candidate
+    raise RuntimeError('Не найдена установка Unreal Engine 5. Укажите папку движка через UE_ROOT или --engine.')
+
+def checked(args):
+    args=list(map(str,args))
+    print('>',subprocess.list2cmdline(args),flush=True)
+    subprocess.run(args,cwd=ROOT,check=True)
+
+def main():
+    p=argparse.ArgumentParser(description='A Long Life / Unreal Engine 5')
+    p.add_argument('action',choices=['play','editor','package','test'],nargs='?',default='play')
+    p.add_argument('--engine',help='папка установки UE, содержащая Engine')
+    args=p.parse_args()
+    if HOST is None:raise RuntimeError('Требуется настольная система Windows, macOS или Linux.')
+    full_xcode=Path('/Applications/Xcode.app/Contents/Developer')
+    if HOST=='Mac' and full_xcode.is_dir():
+        os.environ.setdefault('DEVELOPER_DIR',str(full_xcode))
+    ue=locate(args.engine)
+    scripts=ue/'Engine/Build/BatchFiles'
+    binaries=ue/'Engine/Binaries'/HOST
+    if HOST=='Mac':
+        editor=binaries/'UnrealEditor.app/Contents/MacOS/UnrealEditor'
+        cmd=editor
+    elif HOST=='Win64':
+        editor=binaries/'UnrealEditor.exe';cmd=binaries/'UnrealEditor-Cmd.exe'
+    else:
+        editor=binaries/'UnrealEditor';cmd=editor
+    builder=scripts/SUBDIR[HOST]/('Build.bat' if HOST=='Win64' else 'Build.sh')
+    if not editor.is_file() or not builder.is_file():raise RuntimeError('В указанной установке отсутствуют редактор или скрипт сборки.')
+    checked([builder,'ALongLifeEditor',HOST,'Development','-Project='+str(UPROJECT),'-WaitMutex','-NoHotReloadFromIDE'])
+    marker=ROOT/'Saved/AlderAssets.ready'
+    if marker.is_file():marker.unlink()
+    checked([cmd,UPROJECT,'-run=pythonscript',"-script=__import__('alder_assets').prepare_for_launch()",
+             '-unattended','-nop4','-nosplash','-NullRHI','-NoHttp'])
+    if not marker.is_file():
+        raise RuntimeError('Редактор не подтвердил импорт ресурсов. Подробности в Saved/Logs/ALongLife.log.')
+    if args.action=='package':
+        uat=scripts/('RunUAT.bat' if HOST=='Win64' else 'RunUAT.sh')
+        checked([uat,'BuildCookRun','-project='+str(UPROJECT),'-noP4','-platform='+HOST,
+                 '-clientconfig=Development','-build','-cook','-stage','-pak','-iostore','-package',
+                 '-archive','-archivedirectory='+str(ROOT/'Builds'),'-unattended','-utf8output'])
+    elif args.action=='test':
+        report=ROOT/'Saved/Automation/Alder'
+        index=report/'index.json'
+        if index.is_file():index.unlink()
+        checked([cmd,UPROJECT,'-unattended','-NullRHI','-nop4','-nosound','-NoHttp',
+                 '-ExecCmds=Automation RunTests ALongLife.Native','-TestExit=Automation Test Queue Empty',
+                 '-ReportExportPath='+str(report)])
+        if not index.is_file():raise RuntimeError('Unreal не создал отчёт автоматической проверки.')
+        result=json.loads(index.read_text(encoding='utf-8-sig'))
+        if not result.get('succeeded') or result.get('failed') or result.get('notRun'):
+            raise RuntimeError('Автотесты UE не подтвердили успешный результат: '+str(report))
+    elif args.action=='play':
+        checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode','-game','-windowed','-ResX=1440','-ResY=900'])
+    else:
+        checked([editor,UPROJECT])
+
+if __name__=='__main__':
+    try:main()
+    except (RuntimeError,OSError,subprocess.CalledProcessError) as error:
+        print(str(error),file=sys.stderr)
+        sys.exit(1)
