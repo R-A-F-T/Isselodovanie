@@ -1,0 +1,287 @@
+{
+  "lada": {
+    "parts": [
+      {
+        "id": "hood",
+        "mesh": "SM_lada_hood",
+        "pivot": [
+          94.0,
+          0,
+          87.0
+        ]
+      },
+      {
+        "id": "door_rr",
+        "mesh": "SM_lada_door_rr",
+        "pivot": [
+          -6.0,
+          73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "door_rl",
+        "mesh": "SM_lada_door_rl",
+        "pivot": [
+          -6.0,
+          -73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "body",
+        "mesh": "SM_lada_body",
+        "pivot": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_lada_trunk",
+        "pivot": [
+          -123.0,
+          0,
+          86.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_lada_door_fr",
+        "pivot": [
+          85.0,
+          73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_lada_door_fl",
+        "pivot": [
+          85.0,
+          -73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_lada_window_fl",
+        "pivot": [
+          85.0,
+          -73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "window_rl",
+        "mesh": "SM_lada_window_rl",
+        "pivot": [
+          -6.0,
+          -73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_lada_window_fr",
+        "pivot": [
+          85.0,
+          73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "window_rr",
+        "mesh": "SM_lada_window_rr",
+        "pivot": [
+          -6.0,
+          73.0,
+          85.0
+        ]
+      },
+      {
+        "id": "steering",
+        "mesh": "SM_lada_steering",
+        "pivot": [
+          62.224199999999996,
+          -32.5331,
+          81.0673
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_lada_wheel_fl",
+        "pivot": [
+          142.75,
+          -70.39999999999999,
+          29.330000000000002
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_lada_wheel_fr",
+        "pivot": [
+          142.75,
+          70.39999999999999,
+          29.330000000000002
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_lada_wheel_rl",
+        "pivot": [
+          -101.6,
+          -70.39999999999999,
+          29.330000000000002
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_lada_wheel_rr",
+        "pivot": [
+          -101.6,
+          68.8,
+          29.330000000000002
+        ]
+      }
+    ],
+    "seat": [
+      5,
+      -32.5,
+      116
+    ],
+    "steeringAxis": [
+      0.939064,
+      0,
+      -0.343741
+    ],
+    "wheelRadius": 0.287,
+    "author": {
+      "author": "Aslan (https://sketchfab.com/Aslan_)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/lada-2107-55bd23c141284e758e4eacc01df14037",
+      "title": "Lada 2107"
+    }
+  },
+  "skyline": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_skyline_body",
+        "pivot": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_skyline_door_fr",
+        "pivot": [
+          81.0,
+          78.0,
+          80.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_skyline_door_fl",
+        "pivot": [
+          81.0,
+          -78.0,
+          80.0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_skyline_trunk",
+        "pivot": [
+          -135.0,
+          0,
+          86.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_skyline_hood",
+        "pivot": [
+          82.0,
+          0,
+          88.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_skyline_window_fl",
+        "pivot": [
+          81.0,
+          -78.0,
+          80.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_skyline_window_fr",
+        "pivot": [
+          81.0,
+          78.0,
+          80.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_skyline_wheel_fl",
+        "pivot": [
+          139.7725,
+          -76.5625,
+          35.525
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_skyline_wheel_fr",
+        "pivot": [
+          139.7725,
+          76.5625,
+          35.525
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_skyline_wheel_rl",
+        "pivot": [
+          -137.56750000000002,
+          -78.27750000000002,
+          35.525
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_skyline_wheel_rr",
+        "pivot": [
+          -137.56750000000002,
+          78.27750000000002,
+          35.525
+        ]
+      }
+    ],
+    "seat": [
+      5,
+      35,
+      118
+    ],
+    "steeringAxis": [
+      0.939064,
+      0,
+      -0.343741
+    ],
+    "wheelRadius": 0.354,
+    "author": {
+      "author": "LePoint_BAT (https://sketchfab.com/LePointBAT)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/toon-japan-nissan-skyline-r34-30c3e10eeed64f30b65786bc3ca9cbdb",
+      "title": "TOON Japan : Nissan Skyline R34"
+    }
+  }
+}

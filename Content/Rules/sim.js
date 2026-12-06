@@ -38,6 +38,7 @@
     entry('five_lakes','Пять Озёр','Водка, 40%.',true,{alcohol:55}),
     entry('nemiroff','Nemiroff Original','Водка украинского происхождения, 40%.',true,{alcohol:58}),
     entry('cigarettes','Сигареты','Пачка из магазина. Курение ненадолго снимает дрожь, но отнимает здоровье и силы.',true)
+    ,entry('beer_crate','Ящик «Охоты»','12 бутылок. Можно переносить и класть в багажник.',true)
   ]);
   const recipes=[
     {id:'cord',name:'Шнур',cost:{fiber:2},station:'field',description:'Сплести связку для дома или удочки.'},
@@ -77,7 +78,10 @@
     [0,87,0,49,6],[0,49,-18,20,5],[0,49,12,38,5],[12,38,37,-12,6],[37,-12,39,-28,6],
     [39,-28,39,-54,6],[39,-54,69,-68,7],[69,-68,73,-105,6],[69,-68,107,-68,6],
     [-18,20,-11,-10,4],[-11,-10,-47,-26,5],[-47,-26,-79,-8,5],[-79,-8,-84,3,4],
-    [-47,-26,10,-66,4],[10,-66,39,-54,4],[0,49,-45,42,4],[-45,42,-85,42,4]
+    [-47,-26,10,-66,4],[10,-66,39,-54,4],[0,49,-45,42,4],[-45,42,-85,42,4],
+    [0,80,20,105,9],[20,105,52,105,9],[52,105,58,116,9],[58,116,72,116,9],[72,116,80,105,9],
+    [52,105,58,94,9],[58,94,72,94,9],[72,94,80,105,9],[80,105,124,70,9],[124,70,124,-112,9],
+    [124,-78,91,-78,9]
   ];
   const fixed=[
     ['camp','camp',0,69,'Лесная стоянка'],['bench','bench',7,61,'Стол обходчицы'],
@@ -85,7 +89,8 @@
     ['water','water',-17,29,'Родник'],['dock','fish',-17,17,'Рыбацкий настил'],['dock-city','fish',62,-29,'Понтон протоки'],
     ['mill','mill',-47,-26,'Мельница с динамо'],['gate','gate',39,-28,'Мостовая вахта'],['town','town',69,-68,'Где-то на Урале'],
     ['fasol','store',88,-78,'Магазин «Фасоль» 24 часа'],['garage','garage',54,-84,'Гараж «Автосервис»'],
-    ['banya','banya',103,-99,'Русская баня'],['tennis','tennis',78,-96,'Стол для настольного тенниса']
+    ['banya','banya',103,-99,'Русская баня'],['tennis','tennis',78,-96,'Стол для настольного тенниса'],
+    ['highway','sign',124,40,'А-310 · Троицк — Челябинск'],['motherland','monument',65,105,'Родина-мать · развязка']
   ];
   // The plot marker is on the veranda. Only the closed cabin behind it is solid.
   const homeShell=Object.freeze({width:4.7,depth:4.9,setback:3});
@@ -147,7 +152,7 @@
   function create(seed=Math.floor(Math.random()*4294967296)){
     seed=seed>>>0;
     const bag=Object.fromEntries(Object.keys(items).map(id=>[id,0]));Object.assign(bag,{water:2,berry:3,can:1,cloth:1,cash:14});
-    return {version:RULES.version,seed,status:'playing',elapsed:0,day:1,hour:RULES.startHour,season:'spring',weather:'clear',
+    return FleetRules.prepare({version:RULES.version,seed,status:'playing',elapsed:0,day:1,hour:RULES.startHour,season:'spring',weather:'clear',
       player:{x:0,z:73,heading:0,moving:false,sprinting:false},stats:{health:100,food:83,water:88,warmth:91,stamina:100,intoxication:0},
       inventory:bag,home:{siteId:null,cellar:false,food:0,stock:[],coldUntil:0},completed:false,animals:anims(seed),depleted:{},
       skills:[],points:1,notes:[],achievements:[],observed:[],events:[],milestones:[],reputation:{keepers:0,shore:0,depot:0},
@@ -157,7 +162,11 @@
         {id:'car-lada',model:'lada',name:'ВАЗ-2107',x:3,z:69,heading:0,health:100,speed:0,steer:0},
         {id:'car-niva',model:'niva',name:'Лада Нива',x:58,z:-88,heading:1.57,health:100,speed:0,steer:0},
         {id:'car-uaz',model:'uaz',name:'УАЗ-452 «Буханка»',x:48,z:-80,heading:-1.57,health:100,speed:0,steer:0}
-      ],drive:{id:null}};
+        ,{id:'car-skyline',model:'skyline',name:'Nissan Skyline R34',x:-4,z:76,heading:0,health:100,speed:0,steer:0}
+      ],drive:{id:null},held:'',drops:[
+        {id:'spawn-vodka',item:'five_lakes',x:1.1,z:73,h:0,vh:0,vx:0,vz:0},
+        {id:'spawn-crate',item:'beer_crate',x:-1.3,z:73,h:0,vh:0,vx:0,vz:0},
+        {id:'spawn-smokes',item:'cigarettes',x:.6,z:74,h:0,vh:0,vx:0,vz:0}]});
   }
   const clockDay=e=>Math.floor(e/RULES.daySeconds+RULES.startHour/24)+1;
   function weatherAt(seed,t){
@@ -234,6 +243,7 @@
     if(id===undefined&&typeof w==='string'){id=w;}
     if(s.status!=='playing'||!s.inventory[id]||!items[id]?.usable)return result(false,'Предмет недоступен.');
     if(id==='lamp'){s.effects.lamp=!s.effects.lamp;return result(true,s.effects.lamp?'Фонарь включён.':'Фонарь выключен.');}
+    if(id==='beer_crate'){s.inventory.beer_crate--;s.inventory.okhota=Math.min(99,s.inventory.okhota+12);return result(true,'Открыт ящик: 12 бутылок «Охоты».');}
     if(id==='cigarettes'){
       s.inventory[id]--;s.effects.smokeUntil=s.elapsed+24;s.stats.health=Math.max(0,s.stats.health-2);s.stats.stamina=Math.max(0,s.stats.stamina-6);
       return result(true,'Вы закурили. Дрожь на время стихла, но здоровье −2 и силы −6.');
@@ -338,7 +348,7 @@
   }
   function step(s,w,input={},dt=0){
     if(s.status!=='playing'||!Number.isFinite(dt)||dt<=0)return;
-    const time=Math.min(.5,dt),parts=Math.ceil(time/.09),part=time/parts;
+    const time=Math.min(.5,dt),parts=Math.ceil(time/.025),part=time/parts;
     // Подшаг движения сохраняет коллизии на слабом устройстве.
     for(let i=0;i<parts;i++){
       const p=s.player,st=s.stats,oldDay=s.day;
@@ -346,17 +356,7 @@
       const car=s.drive.id&&s.vehicles.find(v=>v.id===s.drive.id);
       let run=false;
       if(car){
-        const throttle=forward,brake=forward<0,traction=s.weather==='rain'?.62:s.weather==='snow'?.42:.82;
-        car.speed=clamp(car.speed+part*(throttle>0?8.8:throttle<0?-11.5:-2.2*Math.sign(car.speed)), -5, car.health>0?18:0);
-        if(Math.abs(forward)<.01)car.speed*=Math.max(0,1-part*(1.1-traction*.55));
-        car.steer+=(side-car.steer)*(1-Math.exp(-7*part));
-        const steer=car.steer,turn=steer*part*Math.min(1,Math.abs(car.speed)/2)*(.42+Math.min(1,Math.abs(car.speed)/8))*Math.sign(car.speed);
-        car.heading+=turn;const drift=(1-traction)*steer*car.speed*.36;
-        const nx=car.x+Math.sin(car.heading)*car.speed*part+Math.cos(car.heading)*drift*part;
-        const nz=car.z-Math.cos(car.heading)*car.speed*part+Math.sin(car.heading)*drift*part;
-        const hit=!walkable(s,nx,car.z)||!walkable(s,car.x,nz);
-        if(!hit){car.x=nx;car.z=nz;}else if(Math.abs(car.speed)>3){car.health=clamp(car.health-Math.abs(car.speed)*1.8,0,100);record(s,car.name+': удар, состояние '+Math.round(car.health)+'%.');car.speed*=-.24;}
-        p.x=car.x;p.z=car.z;p.heading=car.heading;p.moving=Math.abs(car.speed)>.2;p.sprinting=false;
+        FleetRules.drive(s,w,input,part);
       }else{
         const drunk=st.intoxication/100,wobble=Math.sin(s.elapsed*2.7)*drunk*.48;
         const norm=Math.max(1,Math.hypot(forward,side)),vx=(forward*Math.sin(yaw+wobble)+side*Math.cos(yaw))/norm,vz=(-forward*Math.cos(yaw+wobble)+side*Math.sin(yaw))/norm;
@@ -366,7 +366,7 @@
         if(walkable(s,nx,p.z))p.x=nx;if(walkable(s,p.x,nz))p.z=nz;
         p.moving=dist(p,{x,z})>.0001;p.sprinting=run&&p.moving;
       }
-      s.elapsed+=part;sync(s);newDay(s,oldDay);
+      FleetRules.drops(s,part);s.elapsed+=part;sync(s);newDay(s,oldDay);
       const sheltered=inCover(s,w),night=s.hour<6||s.hour>=20;
       const cold=(s.season==='winter'?.24:s.season==='autumn'?.09:.015)+(night?.105:0)+(s.weather==='rain'?(s.inventory.raincoat?.04:.15):s.weather==='snow'?.12:0);
       st.warmth=clamp(st.warmth+part*(sheltered?1.4:(s.season!=='winter'&&!night&&s.weather==='clear'?.05:0)-cold*(s.inventory.coat?.45:1)),0,100);
@@ -449,6 +449,7 @@
       buy('garage_lemon','Купить Garage Lemon',2);buy('okhota','Купить «Охота Крепкое»',2);buy('baltika9','Купить «Балтика 9»',2);
       buy('russian_standard','Купить «Русский Стандарт»',6);buy('five_lakes','Купить «Пять Озёр»',5);buy('nemiroff','Купить Nemiroff',6);
       buy('cigarettes','Купить сигареты',2);
+      buy('beer_crate','Купить ящик «Охоты»',20);
     }
     if(t.kind==='banya')a('steam','Поддать пихтового настоя на стены',canPay(s,{water:1,fir_bough:1}));
     if(t.kind==='tennis')a('pingpong','Сыграть партию в настольный теннис',s.stats.stamina<12?'Нужно 12 сил':null);
@@ -456,9 +457,9 @@
       const car=s.vehicles.find(v=>v.id===t.id),garage=w.sites.find(v=>v.id==='garage'),atGarage=car&&garage&&dist(car,garage)<9;
       if(s.drive.id===t.id){
         a('exit-car','Выйти из машины');a('horn','Посигналить');
-        if(car.health<100)a('repair-car','Починить машину в гараже',!atGarage?'Нужно загнать машину в гараж':canPay(s,{scrap:2,bolt:2}));
       }else if(car.health>0)a('enter-car','Сесть за руль');
       else a('tow-car','Вызвать эвакуатор в гараж',s.inventory.cash<3?'Нужно 300 ₽':null);
+      if(car.health<100)a('repair-car','Починить машину в гараже',!atGarage?'Нужно загнать машину в гараж':canPay(s,{scrap:2,bolt:2}));
     }
     if(t.kind==='garage')a('garage-info','Осмотреть мастерскую');
     if(t.kind==='animal'){
@@ -535,7 +536,7 @@
     if(id==='barter'){spend(s,{fish:2});add(s,{salt:2,belt:1});s.reputation.depot++;s.reputation.shore++;milestone(s,'trade');return result(true,'Обмен состоялся: соль ×2, ремень ×1. Два двора запомнили сделку.');}
     if(id==='supplies'){add(s,{glass:1,salt:2,can:2,cloth:1});s.depleted.town=s.day+3;return result(true,'Из кладовой: стекло, две порции соли, две банки и ткань.');}
     if(id.startsWith('buy-')){
-      const product=id.slice(4),prices={garage_lemon:2,okhota:2,baltika9:2,russian_standard:6,five_lakes:5,nemiroff:6,cigarettes:2},price=prices[product];
+      const product=id.slice(4),prices={garage_lemon:2,okhota:2,baltika9:2,russian_standard:6,five_lakes:5,nemiroff:6,cigarettes:2,beer_crate:20},price=prices[product];
       if(!price||inv.cash<price)return result(false,'Покупка не прошла.');inv.cash-=price;add(s,{[product]:1});return result(true,'Куплено: '+items[product].name+'.');
     }
     if(id==='steam'){
@@ -546,13 +547,20 @@
       st.stamina-=12;const won=hash(s.seed,Math.floor(s.elapsed*10)+s.day)%100 < 52+Math.round(st.stamina*.22);grant(s,'pingpong');milestone(s,'tennis');
       return result(true,won?'Партия 11:8 — победа за вами.':'Партия 9:11 — соперник забрал концовку. Можно сыграть ещё.');
     }
-    if(id==='garage-info')return result(true,'Здесь ремонтируют ВАЗ, Ниву и УАЗ. Загоните повреждённую машину внутрь и приготовьте лом ×2 и болты ×2.');
+    if(id==='garage-info')return result(true,'Здесь ремонтируют ВАЗ, Ниву, УАЗ и Skyline. Поставьте машину на площадке у гаража и приготовьте лом ×2 и болты ×2.');
     const car=s.vehicles.find(v=>v.id===t.id);
     if(id==='enter-car'&&car){s.drive.id=car.id;car.speed=0;p.x=car.x;p.z=car.z;p.heading=car.heading;grant(s,'driver');return result(true,'W/S — газ и тормоз, A/D — руль, Q — камера, H — гудок, E — действия.');}
     if(id==='exit-car'&&car){s.drive.id=null;car.speed=0;p.x=clamp(car.x+Math.cos(car.heading)*2,-133,133);p.z=clamp(car.z+Math.sin(car.heading)*2,-133,133);return result(true,'Вы вышли из '+car.name+'.');}
     if(id==='horn'&&car)return result(true,car.name+' громко гудит.');
-    if(id==='repair-car'&&car){const garage=w.sites.find(v=>v.id==='garage');if(!garage||dist(car,garage)>=9)return result(false,'Ремонт возможен только в гараже.');spend(s,{scrap:2,bolt:2});car.health=100;return result(true,car.name+' полностью отремонтирован.');}
-    if(id==='tow-car'&&car){if(inv.cash<3)return result(false,'Нужно 300 ₽.');inv.cash-=3;car.x=54;car.z=-84;car.heading=0;car.speed=0;return result(true,car.name+' доставлен эвакуатором к гаражу. Ремонт всё ещё требует лом и болты.');}
+    if(id==='repair-car'&&car){const garage=w.sites.find(v=>v.id==='garage');if(!garage||dist(car,garage)>=9)return result(false,'Ремонт возможен только в гараже.');spend(s,{scrap:2,bolt:2});car.health=100;car.damage=0;return result(true,car.name+' полностью отремонтирован.');}
+    if(id==='tow-car'&&car){
+      if(inv.cash<3)return result(false,'Нужно 300 ₽.');
+      const bay=[{x:61,z:-84},{x:61,z:-89}].find(p=>s.vehicles.every(v=>v===car||dist(v,p)>3.1));
+      if(!bay)return result(false,'Освободите ремонтную площадку возле гаража.');
+      inv.cash-=3;Object.assign(car,bay,{heading:0,speed:0,slip:0});
+      const site=w.sites.find(v=>v.id===car.id);if(site)Object.assign(site,bay);
+      return result(true,car.name+' доставлен эвакуатором на площадку у гаража. Подойдите к машине: Tab → ремонт (лом ×2, болты ×2).');
+    }
     const animal=s.animals.find(a=>a.id===t.id);
     if(id==='observe'){s.observed.push(t.species);milestone(s,'species-'+t.species);if(s.observed.length===5)grant(s,'fieldguide');return result(true,'Зарисовка добавлена. Описано видов: '+s.observed.length+'/5.');}
     if(id==='hunt'){st.stamina-=20;animal.active=false;animal.respawn=s.day+3;add(s,{meat:3,hide:1});milestone(s,'hunt');return result(true,'Промысел завершён: три порции мяса и шкура. Следующее стадо появится через три дня.');}
@@ -612,7 +620,7 @@
     if(!isObj(r.stats)||!isObj(r.player)||!isObj(r.inventory)||!isObj(r.home)||!isObj(r.reputation)||!isObj(r.effects)||!isObj(r.mill))return null;
     if(!Number.isFinite(r.stats.intoxication))r.stats.intoxication=0;
     // Only newly introduced items may be absent in an older save; reject damaged core inventory.
-    for(const k of ['cash','fir_bough','garage_lemon','okhota','baltika9','russian_standard','five_lakes','nemiroff','cigarettes'])
+    for(const k of ['cash','fir_bough','garage_lemon','okhota','baltika9','russian_standard','five_lakes','nemiroff','cigarettes','beer_crate'])
       if(r.inventory[k]===undefined)r.inventory[k]=0;
     if(!['x','z'].every(k=>num(r.player[k],-RULES.halfSize,RULES.halfSize))||!Number.isFinite(r.player.heading))return null;
     if(!Object.keys(s.stats).every(k=>num(r.stats[k],0,100))||!Object.keys(items).every(k=>Number.isInteger(r.inventory[k])&&num(r.inventory[k],0,99)))return null;
@@ -634,8 +642,13 @@
     s.skills=s.skills.filter(id=>id!=='vouch');
     s.events=r.events.filter(t=>typeof t==='string').slice(-35);s.depleted={...r.depleted};
     s.home={...r.home,stock:r.home.stock.slice()};s.mill={...r.mill};s.effects={...s.effects,...r.effects};s.reputation={...r.reputation};
-    if(Array.isArray(r.vehicles)&&r.vehicles.length===s.vehicles.length&&r.vehicles.every((v,i)=>v&&v.id===s.vehicles[i].id&&[v.x,v.z,v.heading,v.health,v.speed].every(Number.isFinite)))
-      s.vehicles=s.vehicles.map((v,i)=>({...v,...r.vehicles[i],steer:Number.isFinite(r.vehicles[i].steer)?clamp(r.vehicles[i].steer,-1,1):0,health:clamp(r.vehicles[i].health,0,100),speed:clamp(r.vehicles[i].speed,-20,20)}));
+    if(Array.isArray(r.vehicles))s.vehicles=s.vehicles.map(v=>{
+      const old=r.vehicles.find(q=>q&&q.id===v.id);if(!old||![old.x,old.z,old.heading,old.health,old.speed].every(Number.isFinite))return v;
+      return {...v,...old,steer:Number.isFinite(old.steer)?clamp(old.steer,-1,1):0,health:clamp(old.health,0,100),speed:clamp(old.speed,-7,48),
+        cargo:Array.isArray(old.cargo)?old.cargo.filter(k=>items[k]).slice(0,24):[],glovebox:Array.isArray(old.glovebox)?old.glovebox.filter(k=>items[k]).slice(0,4):[]};
+    });
+    if(Array.isArray(r.drops))s.drops=r.drops.filter(d=>d&&items[d.item]&&[d.x,d.z,d.h,d.vh,d.vx,d.vz].every(Number.isFinite)).slice(0,80);
+    s.held=items[r.held]?r.held:'';
     // Older saves placed the VAZ in town. Move that untouched legacy car beside the starting player.
     const starter=s.vehicles.find(v=>v.id==='car-lada');
     if(starter&&Math.abs(starter.x-63)<.01&&Math.abs(starter.z+76)<.01){starter.x=3;starter.z=69;starter.heading=0;starter.speed=0;}
@@ -643,7 +656,7 @@
     s.animals=s.animals.map((a,i)=>({...a,...r.animals[i]}));s.activeEvent=null;
     s.gate='open';s.secret=true;
     s.completed=Boolean(s.home.siteId&&s.home.cellar);s.status=s.stats.health===0?'lost':'playing';sync(s);recoverAtPorch(s);
-    return s;
+    return FleetRules.prepare(s);
   }
   window.Life={RULES,create,restore,world:createWorld,step,near:nearest,actions,interact,craftable,craft,use,learn,skill,objective,
     items,recipes,skills,achievements,homeCost,cellarCost,animalNames,seasonNames,weatherNames,forecast,eventDefs};

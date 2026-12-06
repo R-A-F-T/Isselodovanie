@@ -31,6 +31,7 @@ public:
     // Read-only view for Slate. All mutations go through the simulation bridge.
     bool bPlayingSession = false, bCanResume = false, bSoundOn = true, bRulesReady = false;
     FString ErrorText, Notice, WaypointId;
+    FString InteractionHint, VehicleStatus;
     FName Panel = TEXT("Title");
     int32 Revision = 0;
     TSharedPtr<FJsonObject> State, WorldData, Definitions, Objective, Nearest;
@@ -44,6 +45,9 @@ public:
     void SetWaypoint(FString Id);
     TSharedPtr<FJsonObject> Perform(FString Kind, FString Id);
     void SaveLife();
+    void ItemAction(FString Command,FString Id=FString());
+    void ImportMusic();
+    void OpenMusicFolder();
 
 protected:
     virtual void BeginPlay() override;
@@ -67,6 +71,7 @@ private:
     bool bThirdPersonVehicle = false;
     FString CameraVehicleId;
     double VehicleLookYaw = 0.;
+    int32 LastImpact=0;
     double Heading = 0.0, Pitch = 0.0, LastClock = 0.0, SaveTimer = 0.0, NoticeUntil = 0.0, ModelTime = 0.0;
     float EyeBob = 0.0f, JumpOffset = 0.0f, JumpVelocity = 0.0f;
 
@@ -86,6 +91,20 @@ private:
     void CrouchReleased();
     void HornKey();
     void VehicleCameraKey();
+    void RadioKey();
+    void LightsKey();
+    void WindowsKey();
+    void UseHeldKey();
+    void DropHeldKey();
+    void ActionsKey();
+    void DirectVehicle(FString Id,FString Part);
+#if WITH_DEV_AUTOMATION_TESTS
+    bool bVehicleReview=false;
+    int32 ReviewStage=0;
+    double ReviewClock=0;
+    void ReviewVehicle(const FString& Id);
+    void ReviewTick(float Dt);
+#endif
     void BagKey();
     void MapKey();
     void JournalKey();

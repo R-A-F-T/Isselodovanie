@@ -7,6 +7,8 @@
 class USoundWaveProcedural;
 class UAudioComponent;
 class USoundBase;
+class UMediaPlayer;
+class UMediaSoundComponent;
 
 UCLASS()
 class ALONGLIFE_API UAlderSoundscape : public UActorComponent
@@ -14,9 +16,16 @@ class ALONGLIFE_API UAlderSoundscape : public UActorComponent
     GENERATED_BODY()
 public:
     void SetEnabled(bool bNewValue);
-    void UpdateMix(const FString& Season, const FString& Weather, double Hour, double X, double Z, bool bDanger, bool bMoving, bool bSprinting, bool bMenu, bool bDriving, double VehicleSpeed);
+    void UpdateMix(const FString& Season, const FString& Weather, double Hour, double X, double Z, bool bDanger, bool bMoving, bool bSprinting, bool bMenu, bool bDriving, double VehicleSpeed, double Rpm=850);
     void Interaction(const FString& Kind, const FString& Id);
     void Pump();
+    FString ToggleRadio(bool bDriving);
+    FString ImportRadio();
+    void OpenMusicFolder();
+    static FString MusicDirectory();
+    FString RadioTrack;
+    UFUNCTION() void RadioEnded();
+    UFUNCTION() void RadioFailed(FString Url);
 protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
@@ -26,6 +35,13 @@ private:
     UPROPERTY(Transient) TObjectPtr<UAudioComponent> MotorSource;
     UPROPERTY(Transient) TObjectPtr<USoundBase> MotorSound;
     UPROPERTY(Transient) TObjectPtr<USoundBase> TennisSound;
+    UPROPERTY(Transient) TObjectPtr<UMediaPlayer> RadioPlayer;
+    UPROPERTY(Transient) TObjectPtr<UMediaSoundComponent> RadioSource;
+    TArray<FString> Tracks;
+    int32 TrackIndex=0;
+    bool bRadioWanted=false;
+    void* MacRadio=nullptr;
+    void PlayRadioTrack();
     bool bAudible = false, bNight = false, bCold = false, bThreat = false, bWalk = false, bRun = false, bEngine = false;
     int32 Region = 0, Quarter = 0, NoteIndex = 0;
     float RainTarget = 0.0f, WindTarget = .3f, Rain = 0.f, Wind = 0.f, Bed = 0.f, River = 0.f;

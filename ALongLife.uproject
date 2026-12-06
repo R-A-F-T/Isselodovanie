@@ -2,7 +2,7 @@
   "FileVersion": 3,
   "EngineAssociation": "5.8",
   "Category": "Games",
-  "Description": "A Long Life — Ольдер-Фолс, гидроузел на Канадском щите.",
+  "Description": "Где-то на Урале — свободная игра, автомобили и Троицкий тракт.",
   "Modules": [
     {
       "Name": "ALongLife",
@@ -16,6 +16,7 @@
     }
   ],
   "Plugins": [
+    { "Name": "AndroidFileServer", "Enabled": false },
     {
       "Name": "ProceduralMeshComponent",
       "Enabled": true

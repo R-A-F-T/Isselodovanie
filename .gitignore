@@ -23,3 +23,6 @@ __pycache__/
 # Reproducible derivatives of the original supplied GLB
 /Resources/Vehicles/lada_body.glb
 /Resources/Vehicles/lada_steering.glb
+/Resources/Vehicles/prepared_*.glb
+/Music/*.mp3
+/Music/*.MP3

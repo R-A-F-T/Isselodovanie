@@ -113,4 +113,28 @@ car.health=30;resources(driver,{scrap:10,bolt:10});assert(!L.interact(driver,roa
 const garage=target(road,'garage');car.x=garage.x;car.z=garage.z;driver.player.x=car.x;driver.player.z=car.z;
 perform(driver,road,'repair-car');assert.equal(car.health,100);
 perform(driver,road,'exit-car');tick(driver,road,1);assert(Math.abs(car.steer)<.002,'Unoccupied wheel recentres');
+// Road sweep: the centre cannot tunnel through a narrow tree between simulation frames.
+const crash=L.create(92),cw=L.world(crash),cc=crash.vehicles[0];Object.assign(cc,{x:124,z:80,speed:18});
+Object.assign(crash.player,{x:124,z:80});crash.drive.id=cc.id;cw.solids=[{x:124,z:74,radius:.2}];
+tick(crash,cw,.5,{forward:1});assert(cc.health<100&&cc.impact>0,'Tree collision damages car');assert(cc.z>74,'Car stopped before tree');
+cw.solids=[];Object.assign(cc,{x:124,z:90,speed:20,health:100});Object.assign(crash.player,{x:124,z:90});
+tick(crash,cw,.5,{forward:1});assert(cc.gear>=3&&cc.rpm>850,'Automatic gearbox and engine RPM');
+tick(crash,cw,.5,{forward:1,strafe:1,handbrake:true});assert(Math.abs(cc.slip)>.1,'Handbrake permits lateral slip');
+cc.speed=0;assert(FleetRules.action(crash,cw,cc.id,'trunk').ok);assert(cc.trunk);
+crash.inventory.five_lakes=2;assert(FleetRules.item(crash,cw,'hold','five_lakes').ok);
+assert(FleetRules.action(crash,cw,cc.id,'cargo').ok);assert.equal(cc.cargo[0],'five_lakes');assert.equal(crash.inventory.five_lakes,1);
+crash.held='';assert(FleetRules.action(crash,cw,cc.id,'cargo').ok);assert.equal(crash.inventory.five_lakes,2);
+assert(FleetRules.action(crash,cw,cc.id,'glove').ok);assert(FleetRules.action(crash,cw,cc.id,'glovebox').ok);
+const legacyThree=JSON.parse(JSON.stringify(crash));legacyThree.vehicles=legacyThree.vehicles.slice(0,3);
+const upgraded=L.restore(JSON.stringify(legacyThree));assert.equal(upgraded.vehicles.length,4);assert(upgraded.vehicles.find(c=>c.id==='car-skyline'));
+assert.equal(upgraded.vehicles[0].glovebox[0],'five_lakes');
+const pickup=L.create(8),pw=L.world(pickup);assert(FleetRules.item(pickup,pw,'pickup','spawn-vodka').ok);assert.equal(pickup.inventory.five_lakes,1);
+assert(FleetRules.item(pickup,pw,'use').ok);assert(pickup.stats.intoxication>0);
+assert(FleetRules.item(pickup,pw,'pickup','spawn-crate').ok);assert(FleetRules.item(pickup,pw,'use').ok);assert.equal(pickup.inventory.okhota,12);
+assert(FleetRules.item(pickup,pw,'hold','okhota').ok);assert(FleetRules.item(pickup,pw,'drop').ok);tick(pickup,pw,3);
+assert(pickup.drops.some(d=>d.item==='okhota'&&d.h===0),'Thrown bottle lands on ground');
+const wreck=L.create(27),ww=L.world(wreck),broken=wreck.vehicles[0];broken.health=0;
+resources(wreck,{cash:5,scrap:2,bolt:2});warp(wreck,ww,broken.id);perform(wreck,ww,'tow-car');
+warp(wreck,ww,broken.id);assert(!ww.obstacles.some(b=>Math.abs(broken.x-b.x)<b.w/2+.8&&Math.abs(broken.z-b.z)<b.d/2+.8),'Tow bay is outside buildings');
+perform(wreck,ww,'repair-car');assert.equal(broken.health,100,'A completely broken parked car can be repaired');
 })();

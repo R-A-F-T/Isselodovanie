@@ -5,6 +5,7 @@
 #include "AlderLandscape.generated.h"
 
 class FJsonObject;
+class FJsonValue;
 class FAlderScenery;
 class UDirectionalLightComponent;
 class USkyLightComponent;
@@ -28,6 +29,8 @@ public:
 #endif
     // UE centimetres. X is geographic north, Y is east. Includes walkable ice and bridge deck.
     float GroundAt(float X,float Y) const;
+    TArray<TSharedPtr<FJsonValue>> SolidObstacles() const;
+    TSharedPtr<FJsonObject> UseTarget(const FVector& Eye,const FVector& Direction,const TSharedPtr<FJsonObject>& State) const;
 private:
     friend class FAlderScenery;
     TSharedPtr<FAlderScenery> Scenery;

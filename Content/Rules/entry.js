@@ -17,9 +17,12 @@
             return !!previous && previous.status === 'playing';
         },
         lifeSave() { return JSON.stringify(state); },
-        lifeTick(forward, strafe, yaw, sprint, crouch, seconds) {
+        lifeSetSolids(solids) { valley.solids=solids; },
+        lifeVehicleAction(id,part) { return FleetRules.action(state,valley,id,part); },
+        lifeItemAction(command,id) { return FleetRules.item(state,valley,command,id); },
+        lifeTick(forward, strafe, yaw, sprint, crouch, seconds, handbrake=false) {
             if (seconds === undefined) { seconds = crouch; crouch = false; }
-            Life.step(state, valley, {forward, strafe, yaw, sprint, crouch}, seconds);
+            Life.step(state, valley, {forward, strafe, yaw, sprint, crouch,handbrake}, seconds);
         },
         lifeSnapshot() {
             return {state, objective:Life.objective(state,valley), near:Life.near(state,valley),

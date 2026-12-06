@@ -1,9 +1,19 @@
 #include "AlderSoundscape.h"
+#include "AlderRadioMac.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "MediaPlayer.h"
+#include "MediaSoundComponent.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/Paths.h"
+#if WITH_EDITOR
+#include "DesktopPlatformModule.h"
+#include "IDesktopPlatform.h"
+#endif
 
 namespace AlderMix
 {
@@ -37,13 +47,17 @@ void UAlderSoundscape::SetEnabled(bool bNewValue)
         Source->RegisterComponent();
         MotorSound = LoadObject<USoundBase>(nullptr,TEXT("/Game/Alder/Audio/S_V8Engine.S_V8Engine"));
         TennisSound = LoadObject<USoundBase>(nullptr,TEXT("/Game/Alder/Audio/S_TennisHit.S_TennisHit"));
-        if(MotorSound){MotorSource=NewObject<UAudioComponent>(GetOwner());MotorSource->bAutoActivate=false;MotorSource->bAutoDestroy=false;MotorSource->bIsUISound=false;MotorSource->SetSound(MotorSound);MotorSource->SetVolumeMultiplier(.58f);MotorSource->RegisterComponent();}
+        if(MotorSound){MotorSource=NewObject<UAudioComponent>(GetOwner());MotorSource->bAutoActivate=false;MotorSource->bAutoDestroy=false;MotorSource->bIsUISound=false;MotorSource->SetSound(MotorSound);MotorSource->SetVolumeMultiplier(.116f);MotorSource->RegisterComponent();}
     }
     if (!Source) return;
     if (!bAudible)
     {
         Source->Stop();
         if(MotorSource)MotorSource->Stop();
+        if(RadioPlayer)RadioPlayer->Pause();
+#if PLATFORM_MAC
+        AlderMacRadio::SetPlaying(MacRadio,false);
+#endif
         Wave->ResetAudio();
     }
     else
@@ -54,19 +68,23 @@ void UAlderSoundscape::SetEnabled(bool bNewValue)
 }
 
 void UAlderSoundscape::UpdateMix(const FString& Season,const FString& Weather,double Hour,double X,double Z,
-    bool bDanger,bool bMoving,bool bSprinting,bool bMenu,bool bDriving,double VehicleSpeed)
+    bool bDanger,bool bMoving,bool bSprinting,bool bMenu,bool bDriving,double VehicleSpeed,double Rpm)
 {
     using namespace AlderMix;
     bNight = Hour < 6. || Hour >= 20.;
     Quarter = Season == TEXT("summer") ? 1 : Season == TEXT("autumn") ? 2 : Season == TEXT("winter") ? 3 : 0;
     bCold = Quarter == 3;
-    bWalk = bMoving; bRun = bSprinting; bThreat = bDanger;
+    bWalk = bMoving&&!bDriving; bRun = bSprinting; bThreat = bDanger;
     bEngine = bDriving; EngineHz = 43.f + FMath::Abs(float(VehicleSpeed))*4.2f;
     if(MotorSource){
         if(bDriving&&!MotorSource->IsPlaying())MotorSource->Play();else if(!bDriving&&MotorSource->IsPlaying())MotorSource->Stop();
-        MotorSource->SetPitchMultiplier(FMath::Clamp(.72f+FMath::Abs(float(VehicleSpeed))*.035f,.72f,1.42f));
-        MotorSource->SetVolumeMultiplier(.38f+FMath::Min(.34f,FMath::Abs(float(VehicleSpeed))*.018f));
+        MotorSource->SetPitchMultiplier(FMath::Clamp(.65f+float(Rpm)/6500.f,.72f,1.5f));
+        MotorSource->SetVolumeMultiplier(.2f*(.38f+FMath::Min(.34f,FMath::Abs(float(VehicleSpeed))*.018f)));
     }
+    if(RadioPlayer){if(bDriving&&bRadioWanted&&bAudible){if(RadioPlayer->IsPaused())RadioPlayer->Play();}else if(RadioPlayer->IsPlaying())RadioPlayer->Pause();}
+#if PLATFORM_MAC
+    AlderMacRadio::SetPlaying(MacRadio,bDriving&&bRadioWanted&&bAudible);
+#endif
     if (bMenu) Region = Cover;
     else if (X > 25. && Z < -24.) Region = Town;
     else if (X < -24. && Z < -7.) Region = Mill;
@@ -82,7 +100,7 @@ void UAlderSoundscape::UpdateMix(const FString& Season,const FString& Weather,do
 void UAlderSoundscape::Interaction(const FString& Kind, const FString& Id)
 {
     if (!bAudible) return;
-    if (Id == TEXT("pingpong") && TennisSound) UGameplayStatics::PlaySound2D(this,TennisSound,.82f);
+    if ((Id == TEXT("pingpong")||Id==TEXT("impact")) && TennisSound) UGameplayStatics::PlaySound2D(this,TennisSound,Id==TEXT("impact")?.35f:.82f);
     if (Id == TEXT("horn")) { Horn = .72f; return; }
     // The impact body is constant; a different resonance suggests glass, wood or metal.
     if (Id == TEXT("fish") || Id == TEXT("water")) StrikeHz = 390.f;
@@ -96,6 +114,9 @@ void UAlderSoundscape::Interaction(const FString& Kind, const FString& Id)
 void UAlderSoundscape::Pump()
 {
     using namespace AlderMix;
+#if PLATFORM_MAC
+    if(bRadioWanted&&bEngine&&bAudible&&AlderMacRadio::Finished(MacRadio))RadioEnded();
+#endif
     if (!bAudible || !Wave || !Source) return;
     constexpr int32 AheadBytes = Rate * int32(sizeof(int16)) / 6;
     // UE consumes on the mixer thread. Limit the work in this game-thread tick even after focus loss.
@@ -128,7 +149,7 @@ void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
         Signal += Water * (.07f*River+.012f*FMath::Sin(Clock*44.+2.*FMath::Sin(Clock*.24)));
         Signal += Rain * (.043f*Noise+.032f*River);
         Engine += .0007f*((bEngine?1.f:0.f)-Engine);
-        if(Engine>.001f&&!MotorSound)Signal += Engine*(.050f*FMath::Sin(Clock*Tau*EngineHz)+.026f*FMath::Sin(Clock*Tau*EngineHz*2.03)+.018f*Noise);
+        if(Engine>.001f&&!MotorSound)Signal += .2f*Engine*(.050f*FMath::Sin(Clock*Tau*EngineHz)+.026f*FMath::Sin(Clock*Tau*EngineHz*2.03)+.018f*Noise);
         if(Horn>.0001f){Signal += Horn*(.12f*FMath::Sin(Clock*Tau*315.f)+.08f*FMath::Sin(Clock*Tau*392.f));Horn*=.99972f;}
         if (Region == Mill || Region == Cover)
             Signal += .009f * FMath::Sin(Clock * Tau * 48. + .8 * FMath::Sin(Clock *.26));
@@ -161,7 +182,7 @@ void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
         if (OverPhase > Tau) OverPhase -= Tau;
         const float Tone = .68f*FMath::Sin(VoicePhase) + .28f*FMath::Sin(OverPhase)
             + .09f*FMath::Sin(2.*VoicePhase);
-        Signal += Tone * MusicAmp;
+        Signal += Tone * MusicAmp*(bRadioWanted?.12f:1.f);
         MusicAmp *= bThreat ? .99991f : .99995f;
 
         if (bWalk && Clock >= NextStep)
@@ -193,5 +214,66 @@ void UAlderSoundscape::EndPlay(const EEndPlayReason::Type Reason)
         Source = nullptr;
     }
     if(MotorSource){MotorSource->Stop();MotorSource->DestroyComponent();MotorSource=nullptr;}
+    if(RadioPlayer)RadioPlayer->Close();
+#if PLATFORM_MAC
+    AlderMacRadio::Destroy(MacRadio);
+#endif
+    if(RadioSource){RadioSource->Stop();RadioSource->DestroyComponent();}
     Super::EndPlay(Reason);
 }
+
+FString UAlderSoundscape::MusicDirectory(){return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Music"));}
+void UAlderSoundscape::OpenMusicFolder(){IFileManager::Get().MakeDirectory(*MusicDirectory(),true);FPlatformProcess::ExploreFolder(*MusicDirectory());}
+FString UAlderSoundscape::ImportRadio()
+{
+    IFileManager::Get().MakeDirectory(*MusicDirectory(),true);
+#if WITH_EDITOR
+    TArray<FString> Files;
+    if(auto* Desktop=FDesktopPlatformModule::Get())if(Desktop->OpenFileDialog(nullptr,TEXT("Добавить музыку в автомобиль"),MusicDirectory(),TEXT(""),TEXT("MP3 (*.mp3)|*.mp3"),EFileDialogFlags::Multiple,Files)){
+        int32 Count=0;
+        for(const FString& File:Files){if(!FPaths::GetExtension(File).Equals(TEXT("mp3"),ESearchCase::IgnoreCase))continue;
+            FString Dest=MusicDirectory()/FPaths::GetCleanFilename(File);
+            if(FPaths::IsSamePath(File,Dest)){Count++;continue;}
+            const FString Base=FPaths::GetBaseFilename(File);
+            for(int32 I=2;IFileManager::Get().FileExists(*Dest);I++)Dest=MusicDirectory()/FString::Printf(TEXT("%s_%d.mp3"),*Base,I);
+            if(IFileManager::Get().Copy(*Dest,*File,false)==COPY_OK)Count++;
+        }
+        return FString::Printf(TEXT("Добавлено MP3: %d. В машине нажмите R."),Count);
+    }
+    return TEXT("Загрузка отменена.");
+#else
+    OpenMusicFolder();return TEXT("Положите MP3 в открытую папку Music. В машине нажмите R.");
+#endif
+}
+FString UAlderSoundscape::ToggleRadio(bool bDriving)
+{
+    if(!bDriving)return TEXT("Радио работает только в машине.");
+    if(bRadioWanted){bRadioWanted=false;if(RadioPlayer)RadioPlayer->Pause();
+#if PLATFORM_MAC
+        AlderMacRadio::SetPlaying(MacRadio,false);
+#endif
+        return TEXT("Радио выключено.");}
+    IFileManager::Get().MakeDirectory(*MusicDirectory(),true);
+    Tracks.Reset();IFileManager::Get().FindFiles(Tracks,*(MusicDirectory()/TEXT("*")),true,false);
+    Tracks.RemoveAll([](const FString& File){return !FPaths::GetExtension(File).Equals(TEXT("mp3"),ESearchCase::IgnoreCase);});Tracks.Sort();
+    if(Tracks.IsEmpty())return TEXT("Нет музыки. Esc → Добавить MP3. Папка: Music рядом с проектом.");
+#if PLATFORM_MAC
+    if(!MacRadio)MacRadio=AlderMacRadio::Create();
+#else
+    if(!RadioPlayer){RadioPlayer=NewObject<UMediaPlayer>(this);RadioPlayer->PlayOnOpen=true;
+        RadioPlayer->OnEndReached.AddDynamic(this,&UAlderSoundscape::RadioEnded);RadioPlayer->OnMediaOpenFailed.AddDynamic(this,&UAlderSoundscape::RadioFailed);
+        RadioSource=NewObject<UMediaSoundComponent>(GetOwner());RadioSource->SetMediaPlayer(RadioPlayer);RadioSource->SetVolumeMultiplier(.14f);RadioSource->RegisterComponent();RadioSource->Start();}
+#endif
+    bRadioWanted=true;TrackIndex=TrackIndex%Tracks.Num();PlayRadioTrack();return bRadioWanted?TEXT("Радио: ")+RadioTrack:RadioTrack;
+}
+void UAlderSoundscape::PlayRadioTrack(){
+    if(Tracks.IsEmpty())return;RadioTrack=Tracks[TrackIndex];
+#if PLATFORM_MAC
+    if(!AlderMacRadio::Open(MacRadio,MusicDirectory()/RadioTrack,.14f)){bRadioWanted=false;RadioTrack=TEXT("Не удалось воспроизвести MP3");}
+    else if(!bAudible)AlderMacRadio::SetPlaying(MacRadio,false);
+#else
+    if(RadioPlayer)RadioPlayer->OpenFile(MusicDirectory()/RadioTrack);
+#endif
+}
+void UAlderSoundscape::RadioEnded(){if(bRadioWanted&&!Tracks.IsEmpty()){TrackIndex=(TrackIndex+1)%Tracks.Num();PlayRadioTrack();}}
+void UAlderSoundscape::RadioFailed(FString Url){bRadioWanted=false;RadioTrack=TEXT("Не удалось воспроизвести MP3");UE_LOG(LogTemp,Warning,TEXT("Car radio could not decode selected MP3"));}

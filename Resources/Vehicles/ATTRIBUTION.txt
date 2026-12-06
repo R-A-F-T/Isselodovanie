@@ -2,6 +2,16 @@ Lada 2107 by Aslan (https://sketchfab.com/Aslan_)
 Source: https://sketchfab.com/3d-models/lada-2107-55bd23c141284e758e4eacc01df14037
 License: Creative Commons Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
-The GLB was supplied by the user. Imported into Unreal Engine with combined
-body geometry and the original interior/materials; steering wheel separated at
-its original pivot for animation. Runtime placement, steering and cameras added.
+The GLB was supplied by the user. Original materials and interior retained.
+Wheels, steering, doors, side windows, hood and trunk separated for animation;
+spatial cuts approximate the panel seams. Scale, pivots, cameras and controls added.
+
+Toon Japan - Nissan Skyline R34 by LePoint_BAT
+Author: https://sketchfab.com/LePointBAT
+Source: https://sketchfab.com/3d-models/toon-japan-nissan-skyline-r34-30c3e10eeed64f30b65786bc3ca9cbdb
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+The GLB was supplied by the user; attribution and licence taken from its metadata.
+Normalized scale/orientation, separated wheels, doors, side windows, hood and
+trunk. Original materials retained. Added simplified dashboard, steering wheel,
+glovebox, lights, cameras and controls. This is a stylized model, not an OEM asset.

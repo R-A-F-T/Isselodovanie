@@ -20,6 +20,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UnrealClient.h"
 
 namespace AlderControl
 {
@@ -29,7 +30,7 @@ namespace AlderControl
     {
 #if WITH_DEV_AUTOMATION_TESTS
         // Packaged-player QA must never read or replace a player's real expedition.
-        static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("AlderPackagedSmoke"));
+        static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("AlderPackagedSmoke"))||FParse::Param(FCommandLine::Get(), TEXT("AlderVehicleReview"));
         if (bSmoke)
         {
             static const FString Prefix = TEXT("AlderSmoke_") + FGuid::NewGuid().ToString();
@@ -133,6 +134,9 @@ void AAlderController::BeginPlay()
     MenuCamera();
     LastClock = FPlatformTime::Seconds();
     ++Revision;
+#if WITH_DEV_AUTOMATION_TESTS
+    if(FParse::Param(FCommandLine::Get(),TEXT("AlderVehicleReview"))){StartLife(false);bVehicleReview=true;ReviewClock=FPlatformTime::Seconds()+6;ReviewVehicle(TEXT("car-lada"));}
+#endif
 }
 
 void AAlderController::ReadSlot()
@@ -192,6 +196,7 @@ bool AAlderController::LoadLife(const FString& Serialized)
         Landscape->Build(WorldData, static_cast<int32>(BuiltSeed));
     }
     Landscape->Sync(State, 0.f);
+    Call(TEXT("lifeSetSolids"),{MakeShared<FJsonValueArray>(Landscape->SolidObstacles())});
     return true;
 }
 
@@ -375,14 +380,46 @@ void AAlderController::SetupInputComponent()
     InputComponent->BindKey(EKeys::C, IE_Released, this, &AAlderController::CrouchReleased);
     InputComponent->BindKey(EKeys::H, IE_Pressed, this, &AAlderController::HornKey);
     InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &AAlderController::VehicleCameraKey);
+    InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AAlderController::RadioKey);
+    InputComponent->BindKey(EKeys::L, IE_Pressed, this, &AAlderController::LightsKey);
+    InputComponent->BindKey(EKeys::V, IE_Pressed, this, &AAlderController::WindowsKey);
+    InputComponent->BindKey(EKeys::F, IE_Pressed, this, &AAlderController::UseHeldKey);
+    InputComponent->BindKey(EKeys::G, IE_Pressed, this, &AAlderController::DropHeldKey);
+    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AAlderController::ActionsKey);
 }
 
 void AAlderController::InteractKey()
 {
     if (Panel != TEXT("Play") || !Refresh()) return;
-    if (Actions.IsEmpty()) Tell(TEXT("Подойдите к объекту ближе."));
-    else OpenPanel(TEXT("Actions"));
+    const auto Target=Landscape->UseTarget(ExpeditionCamera->GetActorLocation(),ExpeditionCamera->GetActorForwardVector(),State);
+    if(Target){const FString Action=String(Target,TEXT("action")),Id=String(Target,TEXT("id"));
+        if(Action==TEXT("pickup"))ItemAction(TEXT("pickup"),Id);else DirectVehicle(Id,Action);return;}
+    if (Actions.IsEmpty()) Tell(TEXT("Наведитесь на предмет или подойдите ближе."));
+    else Perform(TEXT("interact"),FString());
 }
+
+void AAlderController::ActionsKey(){if(Panel==TEXT("Play")&&Refresh()&&!Actions.IsEmpty())OpenPanel(TEXT("Actions"));}
+void AAlderController::DirectVehicle(FString Id,FString Part)
+{
+    if(Panel!=TEXT("Play"))return;
+    const FObj Answer=AsObject(Call(TEXT("lifeVehicleAction"),{Str(Id),Str(Part)}));
+    if(!Answer||!Refresh())return;Tell(String(Answer,TEXT("message")));
+    if(Bool(Answer,TEXT("ok"))){bNeedsSave=true;Landscape->Sync(State,.016f);PositionCamera(0);SaveLife();}
+}
+void AAlderController::ItemAction(FString Command,FString Id)
+{
+    if(!bPlayingSession)return;
+    const FObj Answer=AsObject(Call(TEXT("lifeItemAction"),{Str(Command),Str(Id)}));
+    if(!Answer||!Refresh())return;Tell(String(Answer,TEXT("message")));
+    if(Bool(Answer,TEXT("ok"))){bNeedsSave=true;Landscape->Sync(State,.016f);Soundscape->Interaction(Command,Id);SaveLife();}++Revision;
+}
+void AAlderController::UseHeldKey(){if(Panel==TEXT("Play"))ItemAction(TEXT("use"));}
+void AAlderController::DropHeldKey(){if(Panel==TEXT("Play"))ItemAction(TEXT("drop"));}
+void AAlderController::RadioKey(){if(Panel==TEXT("Play"))Tell(Soundscape->ToggleRadio(!String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty()));}
+void AAlderController::LightsKey(){DirectVehicle(String(Child(State,TEXT("drive")),TEXT("id")),TEXT("lights"));}
+void AAlderController::WindowsKey(){DirectVehicle(String(Child(State,TEXT("drive")),TEXT("id")),TEXT("windows"));}
+void AAlderController::ImportMusic(){Tell(Soundscape->ImportRadio(),8.f);LastClock=FPlatformTime::Seconds();}
+void AAlderController::OpenMusicFolder(){Soundscape->OpenMusicFolder();}
 
 void AAlderController::JumpKey()
 {
@@ -447,7 +484,7 @@ void AAlderController::PositionCamera(float DeltaSeconds)
             Eye.Z=FMath::Max(Eye.Z,double(Landscape->GroundAt(Eye.X,Eye.Y)+55.));
         }else{
             const bool bLada=String(Car,TEXT("model"))==TEXT("lada");
-            FVector Seat=bLada?FVector(17.,-32.5,116.):FVector(18.,-40.,String(Car,TEXT("model"))==TEXT("uaz")?166.:134.);
+            FVector Seat=bLada?FVector(17.,-32.5,116.):String(Car,TEXT("model"))==TEXT("skyline")?FVector(5.,35.,118.):FVector(18.,-40.,String(Car,TEXT("model"))==TEXT("uaz")?166.:134.);
             Seat.Z*=.92+.08*FMath::Clamp(Number(Car,TEXT("health"))/100.,0.,1.);
             Eye=Origin+FRotator(0,FMath::RadiansToDegrees(CarHeading),0).RotateVector(Seat);
         }
@@ -479,6 +516,9 @@ void AAlderController::PlayerTick(float DeltaSeconds)
 {
     Super::PlayerTick(DeltaSeconds);
     if (!IsLocalController()) return;
+#if WITH_DEV_AUTOMATION_TESTS
+    if(bVehicleReview){ReviewTick(DeltaSeconds);return;}
+#endif
 
     const double Now = FPlatformTime::Seconds();
     const double Elapsed = LastClock > 0. ? FMath::Max(0.,Now-LastClock) : 0.;
@@ -504,12 +544,14 @@ void AAlderController::PlayerTick(float DeltaSeconds)
         if (JumpOffset > 0.f || JumpVelocity > 0.f) { JumpVelocity -= 980.f*DeltaSeconds; JumpOffset = FMath::Max(0.f,JumpOffset+JumpVelocity*DeltaSeconds); if(JumpOffset<=0.f)JumpVelocity=0.f; }
         // lifeTick caps one step at 0.5s. Retain all active wall time even on a slow frame.
         for (double Left = Elapsed; Left > 0.; Left -= .5)
-            Call(TEXT("lifeTick"),{Forward,Strafe,Num(Heading),Sprint,Crouch,Num(FMath::Min(.5,Left))});
+            Call(TEXT("lifeTick"),{Forward,Strafe,Num(Heading),Sprint,Crouch,Num(FMath::Min(.5,Left)),Flag(Down(EKeys::SpaceBar))});
         bNeedsSave = true;
         if (!Refresh()) return;
         ModelTime = Number(State,TEXT("elapsed"));
         PositionCamera(DeltaSeconds);
         Landscape->Sync(State,DeltaSeconds);
+        const auto Target=Landscape->UseTarget(ExpeditionCamera->GetActorLocation(),ExpeditionCamera->GetActorForwardVector(),State);
+        InteractionHint=Target?String(Target,TEXT("label")):String(Nearest,TEXT("name"));
         const FString Event = LatestEvent(State);
         if (!Event.IsEmpty() && Event != LastEvent) { LastEvent = Event; Tell(Event); }
         SaveTimer += Elapsed;
@@ -517,7 +559,7 @@ void AAlderController::PlayerTick(float DeltaSeconds)
         else if (SaveTimer >= 5.) { SaveTimer = 0.; SaveLife(); }
     }
 
-    if (bSoundOn && Soundscape && State)
+    if (Soundscape && State)
     {
         const FObj Player = Child(State,TEXT("player"));
         const bool bField = Panel == TEXT("Play");
@@ -527,17 +569,23 @@ void AAlderController::PlayerTick(float DeltaSeconds)
             const FString Behavior = String(AsObject(Value),TEXT("mode"));
             if (Behavior == TEXT("chase") || Behavior == TEXT("charge")) { bThreat = true; break; }
         }
-        const FString DriveId=String(Child(State,TEXT("drive")),TEXT("id"));double VehicleSpeed=0.;
-        for(const auto& V:Array(Field(State,TEXT("vehicles")))){const FObj Car=AsObject(V);if(String(Car,TEXT("id"))==DriveId){VehicleSpeed=Number(Car,TEXT("speed"));break;}}
-        Soundscape->UpdateMix(String(State,TEXT("season")),String(State,TEXT("weather")),Number(State,TEXT("hour")),
+        const FString DriveId=String(Child(State,TEXT("drive")),TEXT("id"));double VehicleSpeed=0.,Rpm=850.;VehicleStatus.Reset();
+        for(const auto& V:Array(Field(State,TEXT("vehicles")))){const FObj Car=AsObject(V);if(String(Car,TEXT("id"))==DriveId){VehicleSpeed=Number(Car,TEXT("speed"));Rpm=Number(Car,TEXT("rpm"));
+            const int Gear=int(Number(Car,TEXT("gear"))),Impact=int(Number(Car,TEXT("impact")));
+            VehicleStatus=FString::Printf(TEXT("%d км/ч   %s   %d об/мин   Авто %d%%"),FMath::RoundToInt(FMath::Abs(VehicleSpeed)*3.6),*(Gear<0?FString(TEXT("R")):Gear==0?FString(TEXT("N")):TEXT("D")+FString::FromInt(Gear)),FMath::RoundToInt(Rpm),int(Number(Car,TEXT("health"))));
+            if(Impact>LastImpact)Soundscape->Interaction(TEXT("vehicle"),TEXT("impact"));LastImpact=Impact;break;}}
+        if(bSoundOn)Soundscape->UpdateMix(String(State,TEXT("season")),String(State,TEXT("weather")),Number(State,TEXT("hour")),
             Number(Player,TEXT("x")),Number(Player,TEXT("z")),bThreat && bField,bField && Bool(Player,TEXT("moving")),
-            bField && Bool(Player,TEXT("sprinting")),!bPlayingSession,!DriveId.IsEmpty(),VehicleSpeed);
+            bField && Bool(Player,TEXT("sprinting")),!bPlayingSession,!DriveId.IsEmpty(),VehicleSpeed,Rpm);
         Soundscape->Pump();
     }
 }
 
 void AAlderController::OnApplicationActive(bool bActive)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+    if(bVehicleReview)return;
+#endif
     // Saving and opening the pause sheet stops elapsed wall time while the app is in the background.
     if (!bActive && Panel == TEXT("Play")) OpenPanel(TEXT("Pause"));
     LastClock = FPlatformTime::Seconds();
@@ -551,3 +599,7 @@ void AAlderController::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Model.Reset();
     Super::EndPlay(EndPlayReason);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "AlderVehicleReview.inl"
+#endif

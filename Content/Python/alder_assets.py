@@ -44,6 +44,8 @@ def prepare():
     alder_materials.build()
     import alder_vehicle
     alder_vehicle.prepare()
+    import alder_fleet
+    alder_fleet.prepare()
     missing=[name for name in MATERIALS if not lib.does_asset_exist(ASSET_DIR+'/Surfaces/M_Alder_'+name)]
     if missing:
         raise RuntimeError('Отсутствуют материалы: '+', '.join(missing))

@@ -63,6 +63,7 @@ void FAlderScenery::Update(const JPtr& State,float Dt){
     if(!State)return;
     Climate(Str(State,TEXT("season")),Str(State,TEXT("weather")),Num(State,TEXT("hour"),8.0),Dt);
     Wildlife(State,Dt);WeatherFX(State,Dt);
+    UpdateVehicles(State,Dt);UpdateItems(State);
     if(Wheel&&Flag(Obj(State,TEXT("mill")),TEXT("fixed"))){WheelAngle=FMath::Fmod(WheelAngle+Dt*22,360.f);Wheel->SetRelativeRotation(FRotator(WheelAngle,0,0));}
     if(Gate){float Angle=Str(State,TEXT("gate"))==TEXT("open")?85.f:0.f;
         Gate->SetRelativeRotation(FMath::RInterpTo(Gate->GetRelativeRotation(),FRotator(0,Angle,0),Dt,3.f));}

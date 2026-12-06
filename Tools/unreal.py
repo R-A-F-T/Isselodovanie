@@ -54,6 +54,7 @@ def main():
     p=argparse.ArgumentParser(description='A Long Life / Unreal Engine 5')
     p.add_argument('action',choices=['play','editor','package','test'],nargs='?',default='play')
     p.add_argument('--engine',help='папка установки UE, содержащая Engine')
+    p.add_argument('--ready',action='store_true',help='быстрый запуск уже собранного проекта без сборки и импорта')
     args=p.parse_args()
     if HOST is None:raise RuntimeError('Требуется настольная система Windows, macOS или Linux.')
     full_xcode=Path('/Applications/Xcode.app/Contents/Developer')
@@ -71,7 +72,17 @@ def main():
         editor=binaries/'UnrealEditor';cmd=editor
     builder=scripts/SUBDIR[HOST]/('Build.bat' if HOST=='Win64' else 'Build.sh')
     if not editor.is_file() or not builder.is_file():raise RuntimeError('В указанной установке отсутствуют редактор или скрипт сборки.')
+    if args.ready:
+        if args.action!='play':raise RuntimeError('--ready применим только к play.')
+        if not (ROOT/'Binaries'/HOST/'UnrealEditor.modules').is_file() or not (ROOT/'Content/Alder/Vehicles/skyline/SM_skyline_body.uasset').is_file():
+            raise RuntimeError('Сначала запустите Play.command для сборки и импорта ресурсов.')
+        checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode','-game','-windowed','-ResX=1440','-ResY=900'])
+        return
     checked([builder,'ALongLifeEditor',HOST,'Development','-Project='+str(UPROJECT),'-WaitMutex','-NoHotReloadFromIDE'])
+    if not (ROOT/'Resources/Vehicles/prepared_skyline.glb').is_file():
+        checked([sys.executable,ROOT/'Tools/vehicle_parts.py'])
+    if not (ROOT/'Resources/Vehicles/lada_body.glb').is_file():
+        checked([sys.executable,ROOT/'Tools/prepare_lada.py'])
     marker=ROOT/'Saved/AlderAssets.ready'
     if marker.is_file():marker.unlink()
     checked([cmd,UPROJECT,'-run=pythonscript',"-script=__import__('alder_assets').prepare_for_launch()",

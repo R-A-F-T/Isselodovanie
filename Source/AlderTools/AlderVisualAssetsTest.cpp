@@ -45,6 +45,17 @@ bool FAlderVisualAssetsTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Steering wheel diameter about 38 cm"),FMath::IsNearlyEqual(Wheel->GetBoundingBox().GetSize().Y,38.18f,1.f));
         TestEqual(TEXT("Steering material retained"),Wheel->GetStaticMaterials().Num(),1);
     }
+    for(const TCHAR* Model:{TEXT("lada"),TEXT("skyline")}){
+        for(const TCHAR* Part:{TEXT("body"),TEXT("door_fl"),TEXT("door_fr"),TEXT("hood"),TEXT("trunk"),TEXT("window_fl"),TEXT("window_fr"),TEXT("wheel_fl"),TEXT("wheel_fr"),TEXT("wheel_rl"),TEXT("wheel_rr")}){
+            const FString Path=FString::Printf(TEXT("/Game/Alder/Vehicles/%s/SM_%s_%s.SM_%s_%s"),Model,Model,Part,Model,Part);
+            auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
+            if(TestNotNull(*Path,Mesh)){
+                TestTrue(TEXT("Vehicle part has nonempty geometry"),Mesh->GetBounds().SphereRadius>1.f);
+                TestTrue(TEXT("Vehicle part retains materials"),Mesh->GetStaticMaterials().Num()>0);
+                if(FString(Part)==TEXT("body"))TestTrue(TEXT("Vehicle body is full-scale"),Mesh->GetBoundingBox().GetSize().X>350.f&&Mesh->GetBoundingBox().GetSize().X<520.f);
+            }
+        }
+    }
     return true;
 }
 #endif

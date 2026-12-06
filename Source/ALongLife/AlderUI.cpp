@@ -91,6 +91,10 @@ TArray<J> MapSites(AAlderController* C)
         const J P=Obj(V);
         if(!P || Str(P,TEXT("kind"))==TEXT("lore")) continue;
         if(Str(P,TEXT("id"))==TEXT("secret") && (!Flag(C->State,TEXT("secret")) || Flag(C->State,TEXT("secretTaken")))) continue;
+        if(Str(P,TEXT("kind"))==TEXT("vehicle")){
+            const J Car=ById(Array(C->State,TEXT("vehicles")),Str(P,TEXT("id")));
+            if(Car){P->SetNumberField(TEXT("x"),Num(Car,TEXT("x")));P->SetNumberField(TEXT("z"),Num(Car,TEXT("z")));}
+        }
         Out.Add(P);
     }
     return Out;
@@ -357,10 +361,11 @@ private:
         Tools->AddSlot().AutoWidth().Padding(0,0,6,0)[Button(TEXT("Управление"),[C]{C->OpenPanel(TEXT("Guide"));})];
         Tools->AddSlot().AutoWidth()[Button(C->bSoundOn?TEXT("Звук включён"):TEXT("Звук выключен"),[this,C]{C->ToggleSound();Rebuild();})];
         Add(Content,Tools,6);
+        Add(Content,Button(TEXT("Добавить MP3 для радио"),[C]{C->ImportMusic();}),3);
         if(!C->ErrorText.IsEmpty())Add(Content,Label(C->ErrorText,13,Copper),4);
         Content->AddSlot().FillHeight(.7f)[SNullWidget::NullWidget];
         Add(Content,Line(),7);Add(Content,Label(TEXT("1 сутки  /  7 минут      •      4 сезона"),13,Aqua,true));
-        Add(Content,Label(TEXT("Модель ВАЗ-2107: Aslan / CC BY 4.0"),11,Muted));
+        Add(Content,Label(TEXT("Автомобили: Aslan, LePoint_BAT / CC BY 4.0"),11,Muted));
         Scene->AddSlot().HAlign(HAlign_Left)[SNew(SBox).WidthOverride(447)
             [Box(Content,RGB(12,33,45,237),FMargin(34,28))]];
         return Scene;
@@ -418,14 +423,16 @@ private:
         O->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(18)
             [Box(Live([C]{return Str(Child(C->State,TEXT("drive")),TEXT("id")).IsEmpty()
                 ?FString(TEXT("Space  Прыжок   Ctrl  Присесть   I  Рюкзак   M  Карта"))
-                :FString(TEXT("W/S  Газ/тормоз   A/D  Руль   Q  Камера   H  Гудок   E  Действия"));},13,Paper),RGB(11,32,45,218),FMargin(10,8))];
+                :FString(TEXT("Q  Камера   R  Радио   L  Фары   V  Стёкла   H  Гудок"));},13,Paper),RGB(11,32,45,218),FMargin(10,8))];
         auto Prompt=SNew(SVerticalBox);
+        Add(Prompt,Live([C]{return C->VehicleStatus;},15,Aqua,true),2);
+        Add(Prompt,Live([C]{const FString Held=Str(C->State,TEXT("held"));return Held.IsEmpty()?FString():Str(Child(Child(C->Definitions,TEXT("items")),Held),TEXT("name"))+TEXT("  ·  F использовать / G бросить");},13,Muted),1);
         Add(Prompt,Live([C]{return C->Notice;},15,Paper,true),2);
         Add(Prompt,Live([C]{
-            return C->Actions.Num()>0 ? FString(TEXT("[ E ]   "))+Str(C->Nearest,TEXT("name")) : FString();
+            return C->InteractionHint.IsEmpty()?FString():FString(TEXT("[ E ]   "))+C->InteractionHint;
         },17,Copper,true),2);
         O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0,0,0,73)
-            [SNew(SBox).MaxDesiredWidth(560).Visibility_Lambda([C]{return C->Actions.Num()||!C->Notice.IsEmpty()?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
+            [SNew(SBox).MaxDesiredWidth(640).Visibility_Lambda([C]{return !C->InteractionHint.IsEmpty()||!C->VehicleStatus.IsEmpty()||!C->Notice.IsEmpty()||!Str(C->State,TEXT("held")).IsEmpty()?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
                 [Box(Prompt,RGB(11,32,45,225),FMargin(12,5))]];
         return O;
     }
@@ -524,7 +531,10 @@ private:
                 if(Id==TEXT("lamp"))Verb=Flag(Child(C->State,TEXT("effects")),TEXT("lamp"))?TEXT("Выключить"):TEXT("Включить");
                 Use=Button(Verb,[this,Id]{Act(TEXT("use"),Id);});
             }
-            Row(List,Title,Str(Item,TEXT("description")),Use);
+            auto Buttons=SNew(SHorizontalBox);
+            Buttons->AddSlot().AutoWidth().Padding(3)[Button(TEXT("В руку"),[C,Id]{C->ItemAction(TEXT("hold"),Id);})];
+            if(Use)Buttons->AddSlot().AutoWidth().Padding(3)[Use.ToSharedRef()];
+            Row(List,Title,Str(Item,TEXT("description")),Buttons);
         }
         if(Ids.IsEmpty())Add(List,Label(TEXT("Рюкзак пуст. Начните с валежника у тропы.")));
     }
@@ -646,8 +656,12 @@ private:
             Add(List,Button(TEXT("Сохранить нынешний путь"),[C]{C->Back();},true));
             Add(List,Button(TEXT("Начать заново"),[C]{C->StartLife(false);}));
         }else if(P==TEXT("Guide")){
+            Row(List,TEXT("Взаимодействия"),TEXT("E — сразу выполнить действие под прицелом: дверь, багажник, предмет, сиденье. Tab — дополнительные действия (магазин, ремонт). I → В руку, F — выпить/курить, G — бросить. Открытый багажник рядом принимает брошенный предмет."));
+            Row(List,TEXT("Машина и радио"),TEXT("Space — ручник, R — радио, L — фары, V — стеклоподъёмники. MP3 хранятся в папке Music рядом с проектом. Передачи переключаются автоматически."));
+            Add(List,Button(TEXT("Добавить MP3"),[C]{C->ImportMusic();}));
+            Add(List,Button(TEXT("Открыть папку Music"),[C]{C->OpenMusicFolder();}));
             Row(List,TEXT("Свободная игра"),TEXT("Без сюжета и обязательных заданий. ВАЗ-2107 стоит рядом со стартом. Магазин «Фасоль», гараж, баня и теннисный стол отмечены на карте."));
-            Row(List,TEXT("Передвижение"),TEXT("WASD — шаг, Shift — бег, Space — прыжок, Ctrl/C — присесть. Обзор мышью. E открывает действия у объекта."));
+            Row(List,TEXT("Передвижение"),TEXT("WASD — шаг, Shift — бег, Space — прыжок, Ctrl/C — присесть. Обзор мышью. E сразу выполняет действие, Tab открывает дополнительные действия."));
             Row(List,TEXT("За рулём"),TEXT("W/S — газ и тормоз/задний ход, A/D — руль, H — гудок. По умолчанию вид из салона; Q переключает камеру. E — действия и выход. Ремонт только в гараже."));
             Row(List,TEXT("Полевое снаряжение"),TEXT("I — рюкзак и крафт, M — карта, K — активные умения, J — дневник. Esc закрывает окно или открывает привал. В меню время останавливается."));
             Row(List,TEXT("Сезонный маршрут"),TEXT("Сутки занимают семь минут. Сезон длится три дня. Зимой по льду можно срезать дорогу и собрать ледовую кассету для погреба."));
@@ -656,6 +670,8 @@ private:
             Add(List,Label(Clock(C->State)+TEXT("     ")+Conditions(C),18,Aqua,true));
             Add(List,Button(TEXT("Вернуться в долину"),[C]{C->OpenPanel(TEXT("Play"));},true));
             Add(List,Button(TEXT("Управление и первые шаги"),[C]{C->OpenPanel(TEXT("Guide"));}));
+            Add(List,Button(TEXT("Добавить MP3 для радио"),[C]{C->ImportMusic();}));
+            Add(List,Button(TEXT("Открыть папку Music"),[C]{C->OpenMusicFolder();}));
             Add(List,Button(C->bSoundOn?TEXT("Выключить звук"):TEXT("Включить звук"),[this,C]{C->ToggleSound();Rebuild();}));
             Add(List,Button(TEXT("Новая жизнь"),[C]{C->OpenPanel(TEXT("Restart"));}));
             Add(List,Button(TEXT("Сохранить и выйти в меню"),[C]{C->ToTitle();}));

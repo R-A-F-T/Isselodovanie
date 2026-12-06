@@ -10,6 +10,10 @@
 #include "Components/PointLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
 #include "Components/TextRenderComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
@@ -45,8 +49,16 @@ double Terrain(double X,double Y) {
     const double L=LakeRadius(X,Y);
     return FMath::Lerp(WaterLevel-1.6, Shelf, Ease(.91,1.15,L));
 }
+// Match the actual terrain triangles (36-m tiles, 13 cells), not the analytic
+// height between their vertices. Roads and vehicles must sit on rendered ground.
+double SurfaceHeight(double X,double Y){
+    constexpr double Step=36./13.;
+    const double X0=FMath::FloorToDouble((X+144.)/Step)*Step-144.,Y0=FMath::FloorToDouble((Y+144.)/Step)*Step-144.;
+    const double U=(X-X0)/Step,V=(Y-Y0)/Step,A=Terrain(X0,Y0),C=Terrain(X0+Step,Y0+Step);
+    return V<=U?A+(Terrain(X0+Step,Y0)-A)*(U-V)+(C-A)*V:A+(C-A)*U+(Terrain(X0,Y0+Step)-A)*(V-U);
+}
 double Ground(double X,double Y,bool Winter){
-    const double Natural=Terrain(X,Y);
+    const double Natural=SurfaceHeight(X,Y);
     if(X>=35.0 && X<=43.0 && Y>=-53. && Y<=-29.)return FMath::Max(Natural,DeckZ);
     if(X>=35.&&X<=43.&&Y> -29.&&Y< -24.5)return FMath::Lerp(Natural,DeckZ,Ease(-24.5,-29.,Y));
     if(X>=35.&&X<=43.&&Y< -53.&&Y> -57.5)return FMath::Lerp(Natural,DeckZ,Ease(-57.5,-53.,Y));
@@ -58,6 +70,7 @@ struct FRoad { FVector2D A,B;double W; };
 struct FBuilding { double X,Y,W,D,H; };
 struct FSite {FString Id,Kind,Sub;FVector2D P;int Note=-1;};
 struct FBeast {USceneComponent* Root=nullptr;UProceduralMeshComponent* Torso=nullptr;UProceduralMeshComponent* Legs[4]={};float Phase=0;bool Ready=false;};
+struct FVehicleRig {USceneComponent* Root=nullptr;TMap<FString,USceneComponent*> Parts;TMap<FString,FVector> Pivots;TArray<USpotLightComponent*> Lamps;FString Model;};
 struct FMatter {UMaterialInstanceDynamic* M=nullptr;bool Generated=false;};
 static FLinearColor Hue(int S,float V=1){return Base(S)*V;}
 
@@ -201,6 +214,11 @@ public:
     TMap<FString,UProceduralMeshComponent*> Resources;
     TMap<FString,USceneComponent*> Vehicles;
     TMap<FString,UStaticMeshComponent*> SteeringWheels;
+    TMap<FString,FVehicleRig> Rigs;
+    TMap<FString,UProceduralMeshComponent*> LooseItems;
+    TArray<FVector> SolidTrees;
+    UProceduralMeshComponent* HeldItem=nullptr;
+    FString HeldType;
     TMap<FString,FBeast> Beasts;
     UProceduralMeshComponent *Lake=nullptr,*IceCap=nullptr,*Wheel=nullptr,*Gate=nullptr,*Home=nullptr,*Cellar=nullptr,*SnowLeaves=nullptr;
     UInstancedStaticMeshComponent* Rain=nullptr;
@@ -218,6 +236,7 @@ public:
     void Reset(){
         for(int I=Owned.Num()-1;I>=0;--I)if(IsValid(Owned[I]))Owned[I]->DestroyComponent();
         Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Notes.Reset();Resources.Reset();Vehicles.Reset();SteeringWheels.Reset();Beasts.Reset();BirchGroves.Reset();
+        Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();HeldItem=nullptr;HeldType.Reset();
         LastPlot.Empty();Season.Empty();Weather.Empty();Lake=IceCap=Wheel=Gate=Home=Cellar=SnowLeaves=nullptr;Rain=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;
     }
     UProceduralMeshComponent* Emit(const FBatch& B,USceneComponent* Parent=nullptr,FVector P=FVector::ZeroVector){
@@ -253,7 +272,7 @@ public:
                     ||(Offset-FVector2D(-2.1,1.4)).SizeSquared()<FMath::Square(.45+M))return false;
                 continue;
             }
-            const double Gap=S.Kind==TEXT("lore")?1.8:S.Kind==TEXT("plot")?7.:S.Kind==TEXT("camp")?7.5:3.;
+            const double Gap=S.Kind==TEXT("monument")?20.:S.Kind==TEXT("lore")?1.8:S.Kind==TEXT("plot")?7.:S.Kind==TEXT("camp")?7.5:3.;
             if((S.P-FVector2D(X,Y)).SizeSquared()<FMath::Square(Gap+M))return false;
         }
         return true;
@@ -313,13 +332,14 @@ public:
                 if(!CanGrow(X,Y,1.05))continue;
                 double Patch=Dune(X*.032+13.,Y*.032),H=R.FRandRange(6.6,13.8);
                 if((X>31&&Y< -48&&R.FRand()<.73)||(Patch<-.45&&R.FRand()<.52))continue;
+                SolidTrees.Add(FVector(X,Y,FMath::Max(.16,H*.018)));
                 if(Patch>.02&&R.FRand()<.67)PaperBirch(Deciduous,Foot(X,Y),H*.85,R);
                 else Spruce(Grove,Foot(X,Y),H,R);
             }
             for(int I=0;I<25;I++){
                 double X=SX+R.FRandRange(0,Size),Y=SY+R.FRandRange(0,Size);
                 if(!CanGrow(X,Y,.35))continue;
-                if(I<5)Boulder(Grove,Foot(X,Y,-.07),R.FRandRange(.42,1.78),R,I<3);
+                if(I<5){const double Radius=R.FRandRange(.42,1.78);Boulder(Grove,Foot(X,Y,-.07),Radius,R,I<3);SolidTrees.Add(FVector(X,Y,Radius*.7));}
                 else {
                     FVector P=Foot(X,Y);const double Blade=R.FRandRange(.20,.87);
                     for(int J=0;J<6;J++){
@@ -357,11 +377,19 @@ public:
     void Paths(){
         FBatch B;
         for(const FRoad& R:Roads){
-            const FVector2D V=R.B-R.A,U=V.GetSafeNormal(),Side(-U.Y,U.X);const int N=FMath::Max(1,FMath::CeilToInt(V.Size()/1.75));
+            const FVector2D V=R.B-R.A,U=V.GetSafeNormal(),Side(-U.Y,U.X);const int N=FMath::Max(1,FMath::CeilToInt(V.Size()/(R.W>=9?.7:1.75)));
             for(int K=0;K<N;K++){
                 FVector2D A=R.A+V*(double(K)/N),D=R.A+V*(double(K+1)/N);
                 if((A.X>34&&A.X<44&&A.Y< -27&&A.Y> -55)||LakeRadius(A.X,A.Y)<.985)continue;
-                auto P=[&](FVector2D C,double L){C+=Side*L;return Foot(C.X,C.Y,.065);};
+                auto P=[&](FVector2D C,double L){C+=Side*L;return FVector(C.X,C.Y,SurfaceHeight(C.X,C.Y)+.10);};
+                if(R.W>=9){
+                    for(int Lane=0;Lane<18;Lane++){const double L=-5.1+10.2*Lane/18.,H=-5.1+10.2*(Lane+1)/18.;B.Quad(Rock,P(A,L),P(A,H),P(D,H),P(D,L),FVector::UpVector,Ink(0x7B786E));}
+                    for(int Lane=0;Lane<14;Lane++){const double L=-3.6+7.2*Lane/14.,H=-3.6+7.2*(Lane+1)/14.;B.Quad(Rust,P(A,L)+Lift(.02),P(A,H)+Lift(.02),P(D,H)+Lift(.02),P(D,L)+Lift(.02),FVector::UpVector,Ink(0x252A2D));}
+                    for(double Line:{-3.35,3.35})B.Quad(Paper,P(A,Line-.055)+Lift(.04),P(A,Line+.055)+Lift(.04),P(D,Line+.055)+Lift(.04),P(D,Line-.055)+Lift(.04),FVector::UpVector,Ink(0xE2DFCB));
+                    if(K%12<7)B.Quad(Paper,P(A,-.065)+Lift(.04),P(A,.065)+Lift(.04),P(D,.065)+Lift(.04),P(D,-.065)+Lift(.04),FVector::UpVector,Ink(0xE5DFBA));
+                    if(K%22==0)for(double Sign:{-1.,1.}){const FVector Post=P(A,Sign*5.25);B.Rod(Concrete,Post,Post+Lift(.9),.07,.06,6,Ink(0xDDD9C9));B.Box(Oxide,Post+Lift(.7),FVector(.15,.16,.18),Ink(0x9E3D2F));}
+                    continue;
+                }
                 B.Quad(Trail,P(A,-R.W*.39),P(A,R.W*.39),P(D,R.W*.39),P(D,-R.W*.39),FVector::UpVector,Hue(Trail,.73+.06*(K%3)));
                 // Ruts catch dark silt through rain; grass is left along each track's edge.
                 if(R.W>=5)for(double Sign:{-1.,1.}){
@@ -629,7 +657,17 @@ public:
             Static.Box(Canvas,P+Lift(1.02),FVector(.06,1.66,.35),Ink(0xE5E0D0));
             for(double Y=-.76;Y<.8;Y+=.18)Static.Box(Zinc,P+FVector(0,Y,1.02),FVector(.07,.012,.34),Hue(Zinc));
             Static.Rod(Oxide,P+FVector(1.65,-.25,.76),P+FVector(1.65,-.25,1.18),.13,.11,10,Ink(0xA83A32));
+        }else if(Kind==TEXT("monument")){
+            Monument(Static,P);
+        }else if(Kind==TEXT("sign")){
+            const FVector Sign=P+FVector(6,0,0);
+            for(double X:{-1.6,1.6})Static.Rod(Zinc,Sign+FVector(X,0,0),Sign+FVector(X,0,4.4),.065,.065,8,Hue(Zinc));
+            Static.Box(Oxide,Sign+Lift(3.6),FVector(4.5,.12,1.4),Ink(0x174F78));
+            Inscription(TEXT("А-310  ЧЕЛЯБИНСК"),Sign+FVector(0,.075,3.87),FRotator(0,180,0),22);
+            Inscription(TEXT("ТРОИЦК   /   40"),Sign+FVector(0,.075,3.35),FRotator(0,180,0),22);
+            SolidTrees.Add(FVector(Sign.X-1.6,Sign.Y,.1));SolidTrees.Add(FVector(Sign.X+1.6,Sign.Y,.1));
         }else if(Kind==TEXT("vehicle")){
+            if(ImportVehicle(S,P))return;
             if(S.Sub==TEXT("lada")){
                 auto* BodyAsset=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Alder/Vehicles/Lada2107/SM_LadaBody.SM_LadaBody"));
                 auto* WheelAsset=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Alder/Vehicles/Lada2107/SM_LadaSteering.SM_LadaSteering"));
@@ -818,6 +856,11 @@ public:
     void Climate(const FString& Now,const FString& Front,double Hour,float DeltaSeconds);
     void WeatherFX(const JPtr& State,float Dt);
     void Update(const JPtr& State,float Dt);
+    bool ImportVehicle(const FSite& Site,const FVector& P);
+    void UpdateVehicles(const JPtr& State,float Dt);
+    UProceduralMeshComponent* ItemMesh(const FString& Item,USceneComponent* Parent=nullptr);
+    void UpdateItems(const JPtr& State);
+    void Monument(FBatch& B,const FVector& P);
 };
 AAlderLandscape::AAlderLandscape()
 {
@@ -856,5 +899,6 @@ void AAlderLandscape::Sync(const TSharedPtr<FJsonObject>& State,float Dt){if(Sce
 float AAlderLandscape::GroundAt(float X,float Y)const{return float(100.*Ground(Y*.01,-X*.01,Scenery&&Scenery->Winter));}
 
 #include "AlderWildlife.inl"
+#include "AlderVehicles.inl"
 #include "AlderWeather.inl"
 #include "AlderLandmarkEntry.inl"

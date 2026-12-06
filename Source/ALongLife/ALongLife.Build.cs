@@ -8,7 +8,9 @@ public class ALongLife : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         bUseUnity = false;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "Json", "ProceduralMeshComponent" });
-        PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "ApplicationCore", "RenderCore", "RHI", "ImageCore", "ImageWrapper" });
+        PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "ApplicationCore", "RenderCore", "RHI", "ImageCore", "ImageWrapper", "MediaAssets", "AudioMixer" });
+        if(Target.bBuildEditor) PrivateDependencyModuleNames.Add("DesktopPlatform");
+        if(Target.Platform==UnrealTargetPlatform.Mac) PublicFrameworks.AddRange(new[] { "AVFoundation", "Foundation" });
         string Root = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", ".."));
         string Rules = Path.Combine(Root, "ThirdParty", "AlderRules");
         PrivateIncludePaths.Add(Path.Combine(Rules, "src"));
