@@ -33,7 +33,9 @@ public:
     FString ErrorText, Notice, WaypointId;
     FString InteractionHint, VehicleStatus;
     bool bHideHUD=false, bNearKnob=false;
-    int32 Quality=1;
+    int32 Quality=1, PixelMode=1;
+    bool bIndieLook=true;
+    void ApplyLook(bool bEnabled,int32 Pixels);
     FVector2D KnobUV=FVector2D::ZeroVector;
     TSharedPtr<FJsonObject> FocusTarget;
     FString Lesson;
@@ -137,6 +139,8 @@ private:
     void PositionCamera(float DeltaSeconds);
     void MenuCamera();
     void OnApplicationActive(bool bActive);
+    enum class ETap { None, Aim, Hand, List, Nearby, Blocked };
+    ETap ResolveTap(const TSharedPtr<FJsonObject>& Target,FString& Label) const;
     void InteractKey();
     void BeginUse();
     void EndUse();

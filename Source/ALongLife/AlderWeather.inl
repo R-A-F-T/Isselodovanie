@@ -10,7 +10,8 @@ void FAlderScenery::Climate(const FString& SeasonNow,const FString& Front,double
     const float TargetLight=Front==TEXT("storm")?.37f:Wet?.55f:Mist?.70f:1.f;
     const float Dawn=float(1.-Ease(.3,1.9,FMath::Abs(Hour-(Winter?7.3:4.))));
     const float TargetFog=(Mist?.075f:Wet?.040f:.014f+.024f*Dawn)*(Winter?1.12f:1.f);
-    FrostDepth=FirstLight?(Winter?1.:0.):FMath::Clamp(FrostDepth+DeltaSeconds*(Winter?.105:-.073),0.,1.);
+    // Ground cover follows traction immediately, then settles over several seconds.
+    FrostDepth=Winter?FMath::Clamp(FrostDepth+DeltaSeconds*.18,.74,1.):0.;
     const float OldLight=WeatherLight,OldFog=FogDensity;
     WeatherLight=FirstLight?TargetLight:FMath::FInterpTo(WeatherLight,TargetLight,DeltaSeconds,.65f);
     FogDensity=FirstLight?TargetFog:FMath::FInterpTo(FogDensity,TargetFog,DeltaSeconds,.55f);
@@ -18,17 +19,21 @@ void FAlderScenery::Climate(const FString& SeasonNow,const FString& Front,double
         const float Pitch=Solar>=0?float(-FMath::Max(2.,Solar*(Winter?31:54))):-float(7+FMath::Abs(Solar)*25.);
         const float Yaw=float(90.+(Hour-6.)*15.+(Solar<0?180.:0.));
         Owner->Sun->SetWorldRotation(FRotator(Pitch,Yaw,0.f));
-        // Keep scene illumination on the same scale as the EV0 reference camera.
-        // At 8am, 7.5 lux gives an 18%-grey level surface about .19 cd/m².
-        const float DayLux=4.f+7.f*float(FMath::Max(0.,Solar));
-        Owner->Sun->SetIntensity(FMath::Lerp(.48f,DayLux,float(Day))*WeatherLight);
-        Owner->Grade->Settings.AutoExposureBias=FMath::Lerp(.75f,-.05f,float(Day))+.22f*(1.f-WeatherLight);
-        const FLinearColor Dusk=Ink(0xFFC288), Noon=Ink(Winter?0xEBF4FB:0xFFF2D4), Moon=Ink(0xA8C7F5);
-        FLinearColor SunColor=FMath::Lerp(Moon,FMath::Lerp(Dusk,Noon,float(Ease(.16,.76,Solar))),float(Day));
+        const bool Indie=Owner->bIndieLook;
+        const auto Light=AlderLook::Compute(Indie,Owner->bSkyProbe,float(Solar),float(Day),WeatherLight);
+        Owner->Sun->SetIntensity(Light.Lux);
+        Owner->Sun->SetDiffuseScale(Light.Diffuse);
+        Owner->Sun->SetSpecularScale(Light.Specular);
+        Owner->Grade->Settings.AutoExposureBias=Light.Bias;
+        const FLinearColor Dusk=Ink(Indie?0xFFAB78:0xFFC288), Noon=Ink(Winter?0xEBF4FB:0xFFF2D4), Moon=Ink(0xA8C7F5);
+        const float High=float(Ease(.16,.76,Solar));
+        const FLinearColor SunColor=FMath::Lerp(Moon,FMath::Lerp(Dusk,Noon,High),float(Day));
         Owner->Sun->SetLightColor(SunColor,false);
-        Owner->Sky->SetIntensity(FMath::Lerp(.76f,1.12f,float(Day)));
+        const FLinearColor SkyTint=FMath::Lerp(Ink(0x86A5D5),FMath::Lerp(Ink(0xE0E2FA),Ink(0xF9FBFF),High),float(Day));
+        Owner->Sky->SetLightColor(Indie?SkyTint:FLinearColor::White);
+        Owner->Sky->SetIntensity(Light.Fill);
         Owner->Fog->SetFogDensity(FogDensity);
-        const FLinearColor DayFog=FMath::Lerp(Ink(0xA0AAAB),Ink(0xB8C6C5),WeatherLight);
+        const FLinearColor DayFog=FMath::Lerp(Ink(0xA0AAAB),Ink(Indie?0xB1C2CE:0xB8C6C5),WeatherLight);
         Owner->Fog->SetFogInscatteringColor(FMath::Lerp(Ink(0x29354A),DayFog,float(Day)));
         if(Lamp)Lamp->SetIntensity(FMath::Lerp(30.f,1.f,float(Day)));
         SkyClock=Hour;
@@ -41,12 +46,15 @@ void FAlderScenery::Climate(const FString& SeasonNow,const FString& Front,double
         FLinearColor Shift=FLinearColor::White;
         if(M==Alder)Shift=SeasonNow==TEXT("autumn")?FLinearColor(1.47,.66,.28):SeasonNow==TEXT("summer")?FLinearColor(.71,1.,.72):FLinearColor(1.04,1.08,.88);
         if(M==Soil&&SeasonNow==TEXT("autumn"))Shift=FLinearColor(1.12,.85,.66);
-        float Frost=(M==Asphalt||M==Soil||M==Trail||M==Rock||M==Seam||M==Needles||M==Pine||M==Board||M==Concrete||M==Oxide||M==Zinc||M==Wood)?float(FrostDepth)*(M==Asphalt?.37f:M==Pine||M==Needles?.51f:.87f):0.f;
+        const float Cover=M==Asphalt?.59f:M==Trail?.81f:M==Soil?.98f:
+            M==Pine||M==Needles?.66f:M==Reeds?.54f:
+            M==Rock||M==Seam||M==Board||M==Concrete||M==Oxide||M==Zinc||M==Wood?.91f:0.f;
+        const float Frost=float(FrostDepth)*Cover;
         if(L.Generated&&(M==Alder||M==Needles)){
             L.M->SetScalarParameterValue(TEXT("Wind"),Front==TEXT("storm")?4.7f:Wet?2.15f:1.04f);
             L.M->SetScalarParameterValue(TEXT("WindSpeed"),Front==TEXT("storm")?.51f:.23f);
         }
-        if(L.Generated){L.M->SetVectorParameterValue(TEXT("Color"),Shift);L.M->SetScalarParameterValue(TEXT("Snow"),Frost);L.M->SetScalarParameterValue(TEXT("RoughScale"),Wet?(M==Asphalt||M==Trail||M==Concrete?.32f:.61f):1.f);}
+        if(L.Generated){L.M->SetVectorParameterValue(TEXT("Color"),Shift);L.M->SetScalarParameterValue(TEXT("Snow"),Frost);L.M->SetScalarParameterValue(TEXT("RoughScale"),Wet&&Front!=TEXT("snow")?(M==Asphalt||M==Trail||M==Concrete?.32f:.61f):1.f);}
         else{FLinearColor C=Base(M)*Shift;L.M->SetVectorParameterValue(TEXT("Color"),FMath::Lerp(C,Ink(0xDCE4E7),Frost*.85f));}
     }
     if(Lake)Lake->SetHiddenInGame(Winter);
@@ -79,8 +87,8 @@ void FAlderScenery::WeatherFX(const JPtr& State,float Dt){
         if(!Show)continue;
         // Move each arc outside its shelter. Avoid dropping through roofs.
         const double A=I*PI*.25,R=Roof?830.:Cabin?205.:0.;
-        const double H=320.-FMath::Fmod(SkyAge*(Snow?89.:1030.)+I*183.,640.);
-        const double Gust=FMath::Sin(.92*SkyAge+I*.44)*(Snow?58.:23.);
+        const double H=320.-FMath::Fmod(SkyAge*(Snow?74.+(I%5)*14.:1030.)+I*183.,640.);
+        const double Gust=FMath::Sin((Snow?.72+I*.074:.92)*SkyAge+I*.44)*(Snow?63.:23.);
         const double Sweep=-H*(Weather==TEXT("storm")?.28:Snow?.18:.11);
         Mesh->SetWorldLocation(Eye+FVector(-R*FMath::Sin(A)+Gust*.38,R*FMath::Cos(A)+Gust+Sweep,H));
     }

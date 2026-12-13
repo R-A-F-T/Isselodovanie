@@ -157,6 +157,7 @@ void AAlderController::ClientRoomSnapshot_Implementation(const TArray<uint8>& Pa
         Landscape=GetWorld()->SpawnActor<AAlderLandscape>();
         if(!Landscape){LeaveGame();return;}
         BuiltSeed=static_cast<uint32>(Seed);
+        Landscape->SetIndieLook(bIndieLook);
         Landscape->Build(WorldData,static_cast<int32>(BuiltSeed));
     }
     const FObj Old=State;

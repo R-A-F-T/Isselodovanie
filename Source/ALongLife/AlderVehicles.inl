@@ -1,3 +1,5 @@
+#include "AlderCarEntry.h"
+
 // Imported pivots use UE centimetres. Procedural geometry uses world metres in FBatch.
 void FAlderScenery::Monument(FBatch& B,const FVector& P)
 {
@@ -281,7 +283,8 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
     const FString Active=Str(Obj(State,TEXT("drive")),TEXT("id"));
     const auto Player=Obj(State,TEXT("player"));
     const double PX=Num(Player,TEXT("x")),PZ=Num(Player,TEXT("z"));
-    for(int K=0;K<34;K++)if(TyrePrints.Seg[K]&&Clock-TyrePrints.Born[K]>19.)TyrePrints.Seg[K]->SetVisibility(false);
+    if(Winter||Wet)TyrePrints.Source.Reset();
+    for(int K=0;K<34;K++)if(TyrePrints.Seg[K]&&(Winter||Wet||Clock-TyrePrints.Born[K]>19.))TyrePrints.Seg[K]->SetVisibility(false);
     for(const auto& V:Array(State,TEXT("vehicles"))){
         const auto Car=V->AsObject();const FString VehicleId=Str(Car,TEXT("id"));
         auto* Rig=Rigs.Find(VehicleId);if(!Rig)continue;
@@ -316,7 +319,7 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
                 Extra.LiveMirrors=false;
             }
         }
-        if(bActive&&D.HalfWidth>=60.)TreadMarks(Car,*Rig,Clock);
+        if(bActive&&D.HalfWidth>=60.&&!Winter&&!Wet)TreadMarks(Car,*Rig,Clock);
         if(DistSq<100.*100.)Paintwork(Extra,*Rig,Car,Clock);
         const int Wipers=int(Num(Car,TEXT("wipers")));
         const bool Wiping=Flag(Car,TEXT("ignition"))&&((Wet&&Wipers==0)||Wipers>1);
@@ -652,11 +655,14 @@ TArray<TSharedPtr<FJsonValue>> AAlderLandscape::SolidObstacles() const
 TSharedPtr<FJsonObject> AAlderLandscape::UseTarget(const FVector& Eye,const FVector& Direction,const JPtr& State) const
 {
     JPtr Best;double Score=1e9;if(!Scenery||Flag(State,TEXT("thirdPerson")))return Best;
-    auto Candidate=[&](const FString& Id,const FString& Action,const FString& Label,const FVector& P,double Range,bool Control=false){
+    auto Candidate=[&](const FString& Id,const FString& Action,const FString& Label,const FVector& P,double Range,bool Control=false,const TCHAR* CloseAction=nullptr,bool Surface=false){
         const FVector Delta=P-Eye;const double Dist=Delta.Size();if(Dist>Range||Dist<1)return;
         const double Facing=FVector::DotProduct(Delta/Dist,Direction);if(Facing<.951)return;
-        const double Value=(1-Facing)*1800+Dist*.15;if(Value>=Score)return;Score=Value;
+        // A broad panel hit fills gaps between anchor points. A precise aim
+        // at a handle, pickup, seat or bonnet still wins along the same ray.
+        const double Value=(1-Facing)*1800+(Surface?Range:Dist)*.15;if(Value>=Score)return;Score=Value;
         Best=MakeShared<FJsonObject>();Best->SetStringField(TEXT("id"),Id);Best->SetStringField(TEXT("action"),Action);Best->SetStringField(TEXT("label"),Label);
+        if(CloseAction)Best->SetStringField(TEXT("closeAction"),CloseAction);
         if(Control){
             Best->SetBoolField(TEXT("control"),true);
             Best->SetNumberField(TEXT("wx"),P.X);Best->SetNumberField(TEXT("wy"),P.Y);Best->SetNumberField(TEXT("wz"),P.Z);
@@ -667,10 +673,20 @@ TSharedPtr<FJsonObject> AAlderLandscape::UseTarget(const FVector& Eye,const FVec
         const auto Car=V->AsObject();const FString Id=Str(Car,TEXT("id"));const auto* Rig=Scenery->Rigs.Find(Id);if(!Rig||(!Ride.IsEmpty()&&Ride!=Id))continue;
         const bool Driving=Ride==Id;
         const auto D=FAlderScenery::CabinLayout(Rig->Model);
-        auto C=[&](const TCHAR* A,const TCHAR* Label,FVector P){Candidate(Id,A,Label,Rig->Root->GetComponentTransform().TransformPosition(P),Driving?125:265);};
+        const auto& BodyFrame=Rig->Root->GetComponentTransform();
+        const FVector LocalEye=BodyFrame.InverseTransformPosition(Eye);
+        if(!Driving&&(LocalEye.Size2D()>580.||FMath::Square(Num(Car,TEXT("speed")))+FMath::Square(Num(Car,TEXT("slip")))>FMath::Square(.55)))continue;
+        auto Occupied=[&](const TCHAR* Place){
+            for(const auto& FriendValue:Array(State,TEXT("friends"))){
+                const auto OtherRide=Obj(FriendValue->AsObject(),TEXT("drive"));
+                if(Str(OtherRide,TEXT("id"))==Id&&Str(OtherRide,TEXT("seat"))==Place)return true;
+            }
+            return false;
+        };
+        auto C=[&](const TCHAR* A,const TCHAR* Label,FVector P){Candidate(Id,A,Label,BodyFrame.TransformPosition(P),Driving?125:265);};
         if(Driving&&Str(Obj(State,TEXT("drive")),TEXT("seat"))==TEXT("boot"))continue;
         if(Rig->Model==TEXT("bike")||Rig->Model==TEXT("moped")||Rig->Model==TEXT("quad")){
-            C(TEXT("seat"),Driving?TEXT("Слезть"):TEXT("Сесть"),{-10,0,81});
+            if(Driving||!Occupied(TEXT("driver")))C(TEXT("seat"),Driving?TEXT("Слезть"):TEXT("Сесть"),{-10,0,81});
             if(Driving&&Rig->Model!=TEXT("bike"))
                 C(TEXT("ignition"),Flag(Car,TEXT("ignition"))?TEXT("Заглушить"):TEXT("Завести"),D.Hub);
             continue;
@@ -681,20 +697,49 @@ TSharedPtr<FJsonObject> AAlderLandscape::UseTarget(const FVector& Eye,const FVec
             continue;
         }
         const double DoorX=D.Eye.X+10,DoorZ=D.Eye.Z-27;
-        C(TEXT("door_fl"),Flag(Car,TEXT("door_fl"))?TEXT("Закрыть дверь"):TEXT("Открыть дверь"),{DoorX,-D.HalfWidth,DoorZ});
-        C(TEXT("door_fr"),Flag(Car,TEXT("door_fr"))?TEXT("Закрыть дверь"):TEXT("Открыть дверь"),{DoorX,D.HalfWidth,DoorZ});
+        if(Driving){
+            C(TEXT("door_fl"),Flag(Car,TEXT("door_fl"))?TEXT("Закрыть дверь"):TEXT("Открыть дверь"),{DoorX,-D.HalfWidth,DoorZ});
+            C(TEXT("door_fr"),Flag(Car,TEXT("door_fr"))?TEXT("Закрыть дверь"):TEXT("Открыть дверь"),{DoorX,D.HalfWidth,DoorZ});
+        }else{
+            const bool RightSide=LocalEye.Y>0.,DriverSide=AlderCarEntry::DriverSide(LocalEye.Y,D.Eye.Y);
+            const TCHAR* Door=RightSide?TEXT("door_fr"):TEXT("door_fl");
+            const bool Open=Flag(Car,Door),Taken=Occupied(DriverSide?TEXT("driver"):TEXT("passenger"));
+            auto FrontTarget=[&](const FVector& Point,bool AimAtSeat,bool Surface=false){
+                using AlderCarEntry::Action;
+                switch(AlderCarEntry::Target(DriverSide,Open,Taken,AimAtSeat)){
+                    case Action::Open:Candidate(Id,Door,TEXT("Открыть дверь"),Point,265.,false,nullptr,Surface);break;
+                    case Action::Close:Candidate(Id,Door,TEXT("Место занято · закрыть дверь"),Point,265.,false,nullptr,Surface);break;
+                    case Action::Driver:Candidate(Id,TEXT("seat"),TEXT("Сесть за руль"),Point,265.,false,Open?Door:nullptr,Surface);break;
+                    case Action::Passenger:Candidate(Id,TEXT("passenger"),TEXT("Сесть пассажиром"),Point,265.,false,Open?Door:nullptr,Surface);break;
+                    case Action::Ignore:break;
+                }
+            };
+            FrontTarget(BodyFrame.TransformPosition({DoorX,RightSide?D.HalfWidth:-D.HalfWidth,DoorZ}),false);
+            FrontTarget(BodyFrame.TransformPosition({D.Eye.X,DriverSide?D.Eye.Y:-D.Eye.Y,D.Eye.Z-14.}),true);
+            if(const auto* Panel=Rig->Parts.FindRef(Door)){
+                const FVector Hinge=Panel->GetRelativeLocation();
+                const auto* Rear=Rig->Pivots.Find(RightSide?TEXT("door_rr"):TEXT("door_rl"));
+                const double Width=Rear?Hinge.X-Rear->X:110.;
+                auto HitPanel=[&](const FTransform& Frame,const FVector& Offset){
+                    const FVector Start=Frame.InverseTransformPosition(Eye);
+                    const FVector Ray=Frame.InverseTransformPosition(Eye+Direction)-Start;
+                    const double Hit=AlderCarEntry::DoorHit(Start-Offset,Ray,Width,D.FloorHeight()-Hinge.Z,(Open?D.Roof-5.:D.WindHeight)-Hinge.Z);
+                    if(Hit>0.)FrontTarget(Eye+Direction*Hit,false,true);
+                };
+                HitPanel(BodyFrame,Hinge);
+                if(Open)HitPanel(Panel->GetComponentTransform(),FVector::ZeroVector);
+            }
+        }
         if(!Driving&&Rig->Parts.Contains(TEXT("door_rl"))){
             C(TEXT("door_rl"),TEXT("Открыть / закрыть заднюю дверь"),{-58,-80,95});
             C(TEXT("door_rr"),TEXT("Открыть / закрыть заднюю дверь"),{-58,80,95});
         }
         if(!Driving){
-            C(TEXT("seat"),TEXT("Сесть за руль"),D.Eye-Lift(14));
-            C(TEXT("passenger"),TEXT("Сесть пассажиром"),{D.Eye.X,-D.Eye.Y,D.Eye.Z-14});
             C(TEXT("trunk"),Flag(Car,TEXT("trunk"))?TEXT("Закрыть багажник"):TEXT("Открыть багажник"),{-D.HalfLength,0,92});
             C(TEXT("hood"),Flag(Car,TEXT("hood"))?TEXT("Закрыть капот"):TEXT("Открыть капот"),{D.HalfLength-23,0,D.WindHeight});
             if(Flag(Car,TEXT("trunk"))){
                 C(TEXT("cargo"),TEXT("Багажник · положить или взять"),{39.-D.HalfLength,0,D.CargoHeight()+9.});
-                C(TEXT("boot"),TEXT("Сесть в багажник"),{9.-D.HalfLength,D.HalfWidth*.59,D.CargoHeight()+9.});
+                if(!Occupied(TEXT("boot")))C(TEXT("boot"),TEXT("Сесть в багажник"),{9.-D.HalfLength,D.HalfWidth*.59,D.CargoHeight()+9.});
             }
         }else{
             // The camera is the pointer. Reject the large outer selection

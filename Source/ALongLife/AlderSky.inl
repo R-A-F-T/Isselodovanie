@@ -35,13 +35,14 @@ void BuildSky(){
     // An entire curtain moves as one object. Both pools stay alive while hidden.
     for(int K=0;K<2;++K)for(int L=0;L<8;++L){
         FBatch Field;
-        for(int I=0;I<(K?15:24);++I){
+        for(int I=0;I<(K?86:24);++I){
             const double Phi=Random.FRandRange(-.35f,.35f)+L*PI*.25;
-            const double R=Random.FRandRange(1.05f,9.3f);
+            const double R=Random.FRandRange(1.05f,K?13.5f:9.3f);
             const FVector P(R*FMath::Cos(Phi),R*FMath::Sin(Phi),Random.FRandRange(-3.2f,3.2f));
             const FLinearColor C=K?Ink(0xE2ECFA):Ink(0xBFD5E0);
-            const FVector Tip=K?FVector(0,0,.033):FVector(-.032,0,Random.FRandRange(.115f,.245f));
-            for(const FVector Side:{FVector(K?.016:.006,0,0),FVector(0,K?.016:.006,0)}){
+            const double Flake=K?Random.FRandRange(.009f,.026f):.006;
+            const FVector Tip=K?FVector(.18*Flake,0,1.9*Flake):FVector(-.032,0,Random.FRandRange(.115f,.245f));
+            for(const FVector Side:{FVector(Flake,0,0),FVector(0,Flake,0)}){
                 const auto N=FVector::CrossProduct(Tip,Side).GetSafeNormal();
                 Field.Face(Canvas,P-Side,P+Side,P+Tip,N,C);
                 Field.Face(Canvas,P+Side,P-Side,P+Tip,-N,C);

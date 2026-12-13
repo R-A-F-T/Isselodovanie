@@ -33,7 +33,7 @@ FAtlasPlace ReadPlace(const J& Site)
     const auto& Id=P.Id;
     auto Set=[&](EPlace Group,EArt Art,const TCHAR* Hint){P.Group=Group;P.Art=Art;P.Hint=Hint;};
     if(!Str(Site,TEXT("model")).IsEmpty())
-        Set(EPlace::Ride,EArt::Auto,TEXT("Подойдите к транспорту и удерживайте E для выбора действия."));
+        Set(EPlace::Ride,EArt::Auto,TEXT("E на двери — открыть, ещё раз E — сесть. Удерживайте E для других действий."));
     else if(Kind==TEXT("leisure")||Id.StartsWith(TEXT("le-"))){
         const auto Art=Id==TEXT("le-dacha")?EArt::Home:Id==TEXT("le-race")?EArt::Race:
             Id==TEXT("le-beach")?EArt::Beach:Id==TEXT("le-dk")?EArt::Bowling:

@@ -30,7 +30,7 @@ FString AAlderController::HandHint()const{
     if(Id.IsEmpty()||IsOptical())return {};
     const auto Info=Child(Child(Definitions,TEXT("items")),*Id);
     if(Id==TEXT("cigarette")||Id==TEXT("cigarettes")||Id==TEXT("lighter"))
-        return Bool(Smoke,TEXT("lit"))?TEXT("Затянуться  ·  Z пепел  ·  X потушить"):TEXT("Закурить");
+        return Bool(Smoke,TEXT("lit"))?TEXT("Затянуться"):TEXT("Закурить");
     if(Id==TEXT("beer_crate"))return Number(Hand,TEXT("left"))>0?TEXT("Достать бутылку"):FString();
     if(Number(Info,TEXT("alcohol"))>0&&Number(Hand,TEXT("left"))>0)
         return Bool(Hand,TEXT("open"))?TEXT("Отпить"):TEXT("Открыть бутылку");

@@ -7,6 +7,7 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const ease=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const groundSpeed=c=>Math.hypot(c.speed,c.slip);
 const ok=message=>({ok:true,message}), fail=message=>({ok:false,message});
 const pedestrian=.31;
 const small=c=>c.model==='bike'||c.model==='moped'||c.model==='quad';
@@ -46,12 +47,13 @@ function collect(s,w,id,others=[]){
   const desk=w.sites.find(t=>t.id==='dealer');
   const c=s.vehicles.find(v=>id==='get-'+v.model&&showroom.some(a=>a[0]===v.model));
   if(!desk||!c||s.drive.id||distance(s.player,desk)>4.25||aboveRoad(s.player)||s.player.boat||s.player.relax||s.bath?.seated||s.tennis?.active)return fail('Подойдите к стойке автосалона.');
-  if(others.some(p=>p.drive.id===c.id)||Math.abs(c.speed)>.3||c.tow||s.vehicles.some(v=>v.tow===c.id))return fail('Эту машину уже используют.');
+  if(others.some(p=>p.drive.id===c.id)||groundSpeed(c)>.3||c.tow||s.vehicles.some(v=>v.tow===c.id))return fail('Эту машину уже используют.');
   const grid=index(w);
   for(const x of [59,49,63,45]){
     const p={x,z:-102.5,heading:Math.PI};
     if(contact(s,w,grid,c,p)||[s,...others].some(q=>!q.drive.id&&circleBox(q.player,pedestrian,rect(p,specs(c)))))continue;
     park(c);Object.assign(c,p);syncSite(w,c);
+    roadContact(s,w,c,surface(grid,c.x,c.z));
     return ok(c.name+' · на выдаче '+(x>54?'к востоку':'к западу')+' от стойки, за рядами машин.');
   }
   return fail('Освободите одно из мест перед автосалоном.');
@@ -69,6 +71,7 @@ const defaults={
   frontDamage:0,rearDamage:0,brokenL:false,brokenR:false,plateIndex:0,
   spring:0,pitchRate:0,rollRate:0,swing:0,swingRate:0,sway:0,swayRate:0,load:0,
   speed:0,steer:0,slip:0,wheelAngle:0,gear:0,rpm:850,impact:0,lastImpact:-10,damage:0,
+  snowBank:0,snowDepth:0,iceFactor:0,
   door_fl:false,door_fr:false,door_rl:false,door_rr:false,trunk:false,hood:false,glove:false,windows:false,lights:false,
   pitch:0,roll:0,bounce:0,bounceRate:0,odometer:0,braking:false,throttle:0,brake:0,surface:'asphalt'
 };
@@ -86,7 +89,7 @@ function prepare(s){
     car.wipers=clamp(Math.trunc(car.wipers),0,3);
     car.mud=clamp(car.mud,0,1);car.fog=clamp(car.fog,0,1);
     car.stripe=clamp(Math.trunc(car.stripe),0,3);
-    car.yawKick=0;
+    car.yawKick=car.snowBank=car.snowDepth=car.iceFactor=0;
     for(const k of ['windowOpen','wetBody'])car[k]=clamp(car[k],0,1);
     car.washTime=0;
     car.signal=Math.sign(car.signal);
@@ -172,18 +175,130 @@ function index(w){
   indices.set(w,result);
   return result;
 }
+function laneDistanceSq(r,x,z){
+  const dx=x-r.x,dz=z-r.z,t=clamp(dx*r.u+dz*r.v,0,r.len);
+  return (dx-t*r.u)**2+(dz-t*r.v)**2;
+}
 function surface(grid,x,z){
   // The truck courts and runway extend past the narrow approach roads.
   if((x>=-51&&x<=-10&&Math.abs(z-349)<31)||(x>=-1621&&x<=-1580&&Math.abs(z+186)<31)||
      (x>=150&&x<=650&&Math.abs(z+148)<=7))return 'asphalt';
   let road=false;
   for(const r of grid.lanes.get(key(x,z))||empty){
-    const dx=x-r.x,dz=z-r.z,t=clamp(dx*r.u+dz*r.v,0,r.len);
-    const dist2=(dx-t*r.u)**2+(dz-t*r.v)**2;
+    const dist2=laneDistanceSq(r,x,z);
     if(r.width>=9&&dist2<=3.6**2)return 'asphalt';
     if(dist2<=(r.width>=9?5.1:r.width*.39)**2)road=true;
   }
   return road?'dirt':'grass';
+}
+
+// Shared by the renderer and the tyres. Keep these metre-space circles on
+// the map, never in the save or in a frame snapshot. Sample each chord of
+// the actual road so the ploughed edges follow bends and leave turnoffs open.
+function buildWinter(s,w){
+  const grid=index(w),cm=n=>Math.round(n*100)/100;
+  let seed=s.seed^0x738a4ef1;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  w.banks=[];w.ice=[];
+  function bank(x,z,r){
+    if(inWater(w,x,z)||onBridge(x,z)||Math.abs(x)<9&&z>59&&z<82)return;
+    const k=key(x,z);
+    for(const lane of grid.lanes.get(k)||empty){
+      const shoulder=lane.width>=9?Math.max(3.6,lane.width*.42):lane.width*.39;
+      if(laneDistanceSq(lane,x,z)<(shoulder+r)**2)return;
+    }
+    for(const b of grid.objects.get(k)||empty){
+      if(b.radius?Math.hypot(x-b.x,z-b.z)<r+b.radius:circleBox({x,z},r,b))return;
+    }
+    w.banks.push([cm(x),cm(z),cm(r)]);
+  }
+  // A visible patch on the way out of the starter courtyard on every seed.
+  const camp=w.sites?.find(t=>t.id==='camp');
+  if(camp)for(let j=-1;j<=1;j++){
+    const z=camp.z-14+j*1.9;
+    bank(camp.x-4.45,z,1.9-.3*Math.abs(j));
+    w.ice.push([camp.x+.55,z,2.1-.25*Math.abs(j)]);
+  }
+  for(const road of w.roads){
+    const dx=road.x2-road.x1,dz=road.z2-road.z1,len=Math.hypot(dx,dz);
+    if(len<14)continue;
+    const u=dx/len,v=dz/len,wide=road.width>=9;
+    const count=Math.max(1,Math.round(len/31));
+    for(let i=0;i<count;i++){
+      const t=(i+.33+.34*random())*len/count,sign=random()<.5?-1:1;
+      const x=road.x1+u*t,z=road.z1+v*t;
+      const shoulder=road.width*(wide?.46:.45)+.32*random();
+      const n=2+Math.floor(random()*4);
+      for(let j=0;j<n;j++){
+        const a=(j-(n-1)*.5)*1.8,r=1.16+random()*1.1,b=sign*(shoulder+r*.92);
+        bank(x+u*a-v*b,z+v*a+u*b,r);
+      }
+      if(random()>(wide?.24:.15)||onBridge(x,z)||inWater(w,x,z))continue;
+      const offset=sign*(wide?1.18:.45),radius=wide?2.8:1.75;
+      for(let j=-2;j<=2;j++){
+        const a=j*radius,b=offset+.36*random()-.18;
+        w.ice.push([cm(x+u*a-v*b),cm(z+v*a+u*b),cm(radius*(1.12-.12*Math.abs(j)))]);
+      }
+    }
+  }
+}
+
+// Buckets cover the longest bumper sweep. Build them lazily so clear
+// weather has no per-frame winter queries, even when streaming vegetation.
+const winterMaps=new WeakMap();
+function winterMap(w){
+  const banks=w.banks||empty,ice=w.ice||empty,prev=winterMaps.get(w);
+  if(prev&&prev.banks===banks&&prev.ice===ice&&prev.n===banks.length+ice.length)return prev;
+  const map={banks,ice,n:banks.length+ice.length,drifts:new Map(),patches:new Map()};
+  for(const p of banks)insert(map.drifts,p,p[0],p[1],p[2]+3,p[2]+3);
+  for(const p of ice)insert(map.patches,p,p[0],p[1],p[2]+2,p[2]+2);
+  winterMaps.set(w,map);
+  return map;
+}
+function roadContact(s,w,c,base,m=specs(c)){
+  if(s.season!=='winter'){
+    c.surface=base;
+    c.iceFactor=c.snowBank=c.snowDepth=0;
+    return null;
+  }
+  const map=winterMap(w),paved=base==='asphalt',dirt=base==='dirt';
+  const k=key(c.x,c.z),banks=map.drifts.get(k),ice=map.patches.get(k);
+  let bank=0,catchSide=0,left=0,right=0;
+  if(banks||ice){
+    const b=rect(c,m);
+    // Closest point on the *body*, including overhangs. Overlapping
+    // drifts are one mound, never several stacked collision impulses.
+    if(banks)for(const p of banks){
+      const x=p[0]-b.x,z=p[1]-b.z,r=p[2];
+      const side=x*b.v+z*b.u,along=z*b.v-x*b.u;
+      const dx=Math.max(0,Math.abs(side)-b.a),dz=Math.max(0,Math.abs(along)-b.b);
+      const d2=dx*dx+dz*dz;
+      if(d2>=r*r)continue;
+      const depth=(1-Math.sqrt(d2)/r)*Math.min(1,r*.6);
+      if(depth>bank){bank=depth;catchSide=clamp(side/b.a,-1,1);}
+    }
+    if(ice){
+      // Friction changes tyre by tyre, even if the body centre misses
+      // the patch. A soft rim avoids a sudden kick across a seam.
+      const tyre=(along,side)=>{
+        const x=b.x+b.u*along+b.v*side,z=b.z-b.v*along+b.u*side;
+        let amount=0;
+        for(const p of ice){
+          const d2=(x-p[0])**2+(z-p[1])**2;
+          amount=Math.max(amount,Math.min(1,3*(1-d2/(p[2]*p[2]))));
+        }
+        return amount;
+      };
+      const a=m.axles*.5,t=m.w<1?0:b.a-.105;
+      left=(tyre(a,-t)+tyre(-a,-t))*.5;
+      right=t?(tyre(a,t)+tyre(-a,t))*.5:left;
+    }
+  }
+  c.iceFactor=(left+right)*.5;
+  c.snowBank=bank;
+  c.snowDepth=Math.max(bank,(paved?.14:dirt?.42:.78)*(1-c.iceFactor));
+  c.surface=bank>.24?'deep':c.iceFactor>=.25?'ice':paved?'packed':dirt?'slush':'deep';
+  return {catchSide,split:right-left};
 }
 
 // Match AlderRoadbed::Scar. Evaluate the four tyre contacts, subtract
@@ -329,7 +444,7 @@ function vehicleContact(car,p,radius){
   return circleBox(p,radius,rect(car,car.w&&car.d?car:specs(car)));
 }
 function occupy(s,c){
-  Object.assign(s.player,{x:c.x,z:c.z,heading:c.heading,moving:Math.abs(c.speed)>.2,sprinting:false});
+  Object.assign(s.player,{x:c.x,z:c.z,heading:c.heading,moving:groundSpeed(c)>.2,sprinting:false});
 }
 function park(c){
   Object.assign(c,{speed:0,slip:0,steer:0,gear:0,rpm:850,braking:false,brake:0,throttle:0,pitch:0,roll:0,spring:0,pitchRate:0,rollRate:0,bounce:0,bounceRate:0});
@@ -495,11 +610,11 @@ function integrate(s,w,grid,c,input,dt){
   c.braking=brake||hand;
   c.brake=hand?1:brake?Math.abs(pedal):0;
   c.throttle=c.braking?0:Math.abs(pedal);
-  c.surface=surface(grid,c.x,c.z);
-  const paved=c.surface==='asphalt',dirt=c.surface==='dirt';
+  const base=surface(grid,c.x,c.z),snow=roadContact(s,w,c,base);
+  const paved=base==='asphalt',dirt=base==='dirt';
   const rough=paved?1:dirt?.5+.5*m.rough:m.rough;
-  const weather=(s.weather==='rain'||s.weather==='storm')?.77:s.weather==='snow'?.55:1;
-  const grip=rough*weather;
+  const weather=(s.weather==='rain'||s.weather==='storm')?.77:1;
+  const grip=snow?(.61-.15*c.snowDepth)*rough*(1-c.iceFactor)+.135*c.iceFactor:rough*weather;
   const load=1+c.load/m.mass;
   // F=P/v after first gear. At the mechanical limit the wheel force
   // balances drag, with the full torque curve available for hill starts.
@@ -507,12 +622,16 @@ function integrate(s,w,grid,c,input,dt){
   const power=(m.power||0)*1000/m.mass;
   const rolling=m.power?.17:.32;
   const air=m.power?(power/m.max-rolling)/m.max**2:.0012;
-  const drag=rolling+air*speed**2/load+(1-rough)*(.65+.16*speed);
+  // Ploughing snow dissipates energy, increasingly so at speed. There
+  // is no static barrier or damage event: reverse still has purchase.
+  const plough=c.snowBank?c.snowBank*(.62+.23*groundSpeed(c))*(1.38-.63*m.rough):0;
+  const churn=snow?c.snowDepth*(.28+speed*(.12+.21*(1-m.rough))):0;
+  const drag=(rolling+air*speed**2/load+(1-rough)*(.65+.16*speed)+churn)*(snow?Math.min(1,speed):1)+plough*speed;
   const engine=m.power?Math.min(m.accel,power/Math.max(1,speed)):m.accel;
   const limiter=pedal<0||!m.power?Math.max(0,1-(speed/limit)**3):1;
   const push=engine*limiter*Math.min(1,grip*1.22)/load;
   const effort=c.braking||!c.ignition?0:pedal*push*(c.tow?.53:1);
-  const loss=drag+(hand?7.4:brake?11.2*Math.abs(pedal):0)*(.38+.62*grip);
+  const loss=drag+(hand?7.4:brake?11.2*Math.abs(pedal):0)*(snow?grip:.38+.62*grip);
   c.speed=clamp(Math.sign(old)*Math.max(0,speed-loss*dt)+effort*dt,-7,m.max);
   if(!effort&&Math.abs(c.speed)<.08)c.speed=0;
 
@@ -524,12 +643,28 @@ function integrate(s,w,grid,c,input,dt){
   }
   const steering=c.steer*m.turn/(1+(speed*.048)**2);
   const requested=c.speed/m.axles*Math.tan(steering);
-  const turnLimit=(13*grip/(speed+2)+.18)*(hand?1.52:1);
-  const yaw=clamp(requested*(hand?1.45:1),-turnLimit,turnLimit)+c.yawKick;
+  const turnLimit=((snow?5+5*grip:13*grip)/(speed+2)+.18)*(hand?1.52:1);
+  let yaw=clamp(requested*(hand?1.45:1),-turnLimit,turnLimit)+c.yawKick;
   c.yawKick*=Math.exp(-4.2*dt);if(Math.abs(c.yawKick)<.0001)c.yawKick=0;
-  const damping=(hand?1.85:7.6)*grip;
-  const drift=clamp(-yaw*c.speed/damping,-speed*.52,speed*.52);
-  c.slip=ease(c.slip,drift,damping,dt);
+  if(snow){
+    // Drag at one corner pulls the nose towards a bank. Split traction
+    // pulls towards the grippier tyre under braking, away under power.
+    yaw+=clamp(old*.17,-1,1)*(.51*c.snowBank*snow.catchSide+
+      snow.split*(Math.min(.4,.14*Math.abs(effort))-.32*c.brake));
+    // Re-project the existing *world* velocity into the new body axes.
+    // Steering across the slide recovers it naturally. Only the unused
+    // lateral tyre force can bend the path, especially under hard braking.
+    const sin=Math.sin(yaw*dt),cos=Math.cos(yaw*dt);
+    const lateral=c.slip*cos-c.speed*sin;
+    c.speed=clamp(c.speed*cos+c.slip*sin,-7,m.max);
+    const traction=grip*(1-(hand?.64:.49*c.brake)*Math.min(1,speed*.3)-.17*c.throttle);
+    const scrub=traction*dt*Math.min(9.2,Math.abs(lateral)*7);
+    c.slip=clamp((lateral-Math.sign(lateral)*scrub)*Math.exp(-(plough+.85*c.snowDepth)*dt),-12,12);
+  }else{
+    const damping=(hand?1.85:7.6)*grip;
+    const drift=clamp(-yaw*c.speed/damping,-speed*.52,speed*.52);
+    c.slip=ease(c.slip,drift,damping,dt);
+  }
   if(speed<.08&&Math.abs(c.slip)<.08)c.slip=0;
   const heading=c.heading+yaw*dt,u=Math.sin(heading),v=Math.cos(heading);
   const dx=(u*c.speed+v*c.slip)*dt,dz=(-v*c.speed+u*c.slip)*dt;
@@ -539,11 +674,11 @@ function integrate(s,w,grid,c,input,dt){
   c.odometer+=travelled;
   c.wheelAngle=(c.wheelAngle+Math.sign(old||c.speed)*travelled/m.wheel)%(Math.PI*2);
   // Damped sprung mass, driven by distance rather than an idle time loop.
-  if(!paved)c.mud=Math.min(1,c.mud+travelled*((s.weather==='rain'||s.weather==='storm')?.008:.0017));
+  if(!paved&&!snow)c.mud=Math.min(1,c.mud+travelled*((s.weather==='rain'||s.weather==='storm')?.008:.0017));
   const phase=c.odometer;
   const amp=(paved?.002:dirt?.02:.037)*Math.min(1,speed*.18);
   const scar=paved?axleRoad(grid,c,m):null;
-  const bump=amp*(Math.sin(phase*1.15)+.43*Math.sin(phase*2.7))+(scar?.body||0);
+  const bump=amp*(Math.sin(phase*1.15)+.43*Math.sin(phase*2.7))+(scar?.body||0)+.07*c.snowBank;
   c.bounceRate+=((bump-.00016*c.load-c.spring)*160/load-17*c.bounceRate)*dt;
   c.spring=clamp(c.spring+c.bounceRate*dt,-.083,.083);
   c.bounce=c.spring-(scar?.centre||0);
@@ -658,7 +793,7 @@ function relocate(s,w,c,manual){
   park(c);
   Object.assign(c,target,{door_fl:false,door_fr:false,door_rl:false,door_rr:false,trunk:false,hood:false});
   if(manual){repair(c);c.tow='';c.ignition=true;}
-  c.surface=surface(grid,c.x,c.z);
+  roadContact(s,w,c,surface(grid,c.x,c.z));
   syncSite(w,c);
   if(s.drive.id===c.id)occupy(s,c);
   if((participants.get(w)||empty).some(q=>q.drive.id===c.id&&q.drive.seat==='boot')||(s.drive.id===c.id&&s.drive.seat==='boot'))c.trunk=true;
@@ -672,7 +807,7 @@ function recover(s,w){
   const grid=index(w);
   for(const car of s.vehicles){
     if(contact(s,w,grid,car,car))relocate(s,w,car,false);
-    car.surface=surface(grid,car.x,car.z);
+    roadContact(s,w,car,surface(grid,car.x,car.z));
   }
   const car=s.vehicles.find(v=>v.id===s.drive.id);
   if(car)occupy(s,car);
@@ -696,7 +831,7 @@ function towPoints(car,target){
   return {hitch,nose,len:distance(hitch,nose)};
 }
 function towable(s,w,c,other){
-  if(small(other)||other===c||other.tow||Math.abs(other.speed)>.3||s.vehicles.some(v=>v.tow===other.id||v.tow===c.id))return false;
+  if(small(other)||other===c||other.tow||groundSpeed(other)>.3||s.vehicles.some(v=>v.tow===other.id||v.tow===c.id))return false;
   if((participants.get(w)||empty).some(q=>q.drive.id===other.id&&q.drive.seat==='driver'))return false;
   const {hitch,nose,len}=towPoints(c,other);
   if(len>5.5||len<.2||Math.cos(c.heading-other.heading)<.2)return false;
@@ -738,12 +873,14 @@ function tickCabins(s,w,dt){
   const occupants=participants.get(w)||[s];
   for(const c of s.vehicles){
     if(c.tow)pull(s,w,c,dt);
+    if((s.season==='winter')!==!!(c.snowDepth||c.iceFactor))
+      roadContact(s,w,c,surface(index(w),c.x,c.z));
     if(small(c)||c.model==='camper')continue;
     c.blink=!!(c.hazards||c.signal)&&((s.elapsed-c.indicatorAt)%.68)<.34;
     c.windowOpen=clamp(c.windowOpen+(c.windows?1:-1)*dt*1.4,0,1);
 
     const wet=(s.weather==='rain'||s.weather==='storm')||s.weather==='snow'||s.weather==='fog';
-    if(c.washTime>0)c.washTime=Math.abs(c.speed)>.55?0:Math.max(0,c.washTime-dt);
+    if(c.washTime>0)c.washTime=groundSpeed(c)>.55?0:Math.max(0,c.washTime-dt);
     c.wetBody=wet||c.washTime>0?1:Math.max(0,c.wetBody-dt*.043);
     if(wet&&c.mud&&c.surface==='asphalt')c.mud=Math.max(0,c.mud-dt*.0009);
     let count=0,smoke=0;
@@ -756,11 +893,24 @@ function tickCabins(s,w,dt){
   }
 }
 const wipeNames=['Авто','Выкл.','Медленно','Быстро'];
+// Traffic stays on a lane spline. Sample its own wheelbase and body width,
+// but do not replicate extra weather fields for each background vehicle.
+function trafficSnow(s,w,v){
+  const lane={x:v.x,z:v.z,heading:v.heading};
+  const contact=roadContact(s,w,lane,'asphalt',{w:v.w,d:v.d,axles:v.d*.6});
+  return {ice:lane.iceFactor,bank:lane.snowBank,side:contact.catchSide,split:contact.split};
+}
+function openSeat(c,player){
+  if(!c||(!c.door_fl&&!c.door_fr)||small(c)||c.model==='camper')return '';
+  const right=(player.x-c.x)*Math.cos(c.heading)+(player.z-c.z)*Math.sin(c.heading)>0;
+  if(!(right?c.door_fr:c.door_fl))return '';
+  return right===rightHand(c)?'enter-car':'passenger';
+}
 function cabinActions(s,w){
   const c=s.vehicles.find(v=>v.id===s.drive.id);
   if(!c||s.drive.seat==='boot')return [];
   const out=[],add=(id,label,enabled=true,reason='')=>out.push({id,label,enabled,reason:enabled?'':reason});
-  const stopped=Math.abs(c.speed)<.55,driver=s.drive.seat!=='passenger';
+  const stopped=groundSpeed(c)<.55,driver=s.drive.seat!=='passenger';
   if(driver&&c.model!=='bike')add('ignition',c.ignition?'Заглушить двигатель':'Повернуть ключ',stopped,'Сначала остановитесь.');
   if(small(c))return out;
   if(driver){
@@ -851,7 +1001,7 @@ function action(s,w,id,part,slot){
   if(s.drive.id&&s.drive.id!==id)return fail('Сначала выйдите из своей машины.');
   if(s.player.relax||aboveRoad(s.player))return fail('Сначала выйдите во двор.');
   if(s.tennis?.active||s.bath?.seated)return fail('Сначала встаньте или завершите партию.');
-  const moving=Math.hypot(c.speed,c.slip)>.55;
+  const moving=groundSpeed(c)>.55;
   if(s.drive.seat==='boot'&&part!=='seat')return fail('Сначала вылезьте из багажника.');
   if(part==='trunk'&&c.trunk&&(participants.get(w)||empty).some(q=>q.drive.id===c.id&&q.drive.seat==='boot'))
     return fail('В багажнике сидит друг.');
@@ -869,6 +1019,11 @@ function action(s,w,id,part,slot){
     return relocate(s,w,c,true)?ok('Машина снова на ходу. Вещи на месте.'):fail('Не нашёл свободную площадку рядом.');
   }
   if(!s.drive.id&&!passage(s,w,c,s.player,c))return fail('Подойдите к машине без преграды.');
+  if(part==='close-door_fl'||part==='close-door_fr'){
+    if(moving)return fail('Сначала остановитесь.');
+    c[part.slice(6)]=false;
+    return ok('Дверь закрыта.');
+  }
   if(part==='boot'){
     if(s.drive.id||!c.trunk)return fail('Откройте багажник снаружи.');
     if(moving)return fail('Сначала остановитесь.');
@@ -901,7 +1056,7 @@ function action(s,w,id,part,slot){
       occupy(s,c);
     }
     if(small(c))return ok('W — вперёд · A / D — руль · S — тормоз · Q — вид');
-    return ok(s.drive.seat==='driver'?'W/S — газ и тормоз · Space — ручник · Q — вид · удерживайте E — радио · R — MP3':'Пассажирское место · удерживайте E — пересесть за руль');
+    return ok(s.drive.seat==='driver'?'W/S — газ и тормоз · Space — ручник · Q — вид · F1 — помощь':'Пассажирское место · удерживайте E — пересесть за руль');
   }
   if(['door_fl','door_fr','door_rl','door_rr','trunk','hood','glove','windows','lights'].includes(part)){
     if(moving&&!['glove','windows','lights'].includes(part))return fail('Сначала остановитесь.');
@@ -919,5 +1074,5 @@ function action(s,w,id,part,slot){
   return fail('Недоступно.');
 }
 
-window.FleetRules={showroom,build,collect,dealerActions,repair,cabinActions,tickCabins,advanceTraffic,prepare,drive,action,walkable,clear,recover,canMoveTraffic,setPlayers,vehicleContact};
+window.FleetRules={showroom,trafficSnow,openSeat,build,buildWinter,collect,dealerActions,repair,cabinActions,tickCabins,advanceTraffic,prepare,drive,action,walkable,clear,recover,canMoveTraffic,setPlayers,vehicleContact};
 })();

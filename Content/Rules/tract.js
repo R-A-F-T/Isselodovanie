@@ -361,12 +361,15 @@
       const vx=Math.sin(v.heading),vz=-Math.cos(v.heading);
       const centre=Math.max(Math.abs(v.x),Math.abs(v.z));
       let target=centre<145?6:Math.min(v.cruise,6+(centre-145)*.32);
+      const contact=s.season==='winter'?FleetRules.trafficSnow(s,w,v):null;
+      const grip=contact ? .68-.35*contact.ice : 1;
+      if(contact)target*=.80-.17*contact.ice;
       const brake=(q,clearance)=>{
         if(q===v)return;
         const x=q.x-v.x,z=q.z-v.z;
         if(Math.abs(x)>45||Math.abs(z)>45||Math.abs(x*vz-z*vx)>2.05)return;
         const front=x*vx+z*vz;
-        if(front>0)target=Math.min(target,Math.sqrt(Math.max(0,(front-clearance)*12)));
+        if(front>0)target=Math.min(target,Math.sqrt(Math.max(0,(front-clearance)*12*grip)));
       };
       for(const car of s.vehicles)brake(car,6.3);
       if(!s.drive?.id&&!s.player.bus&&!s.player.flat)brake(s.player,3.65);
@@ -374,16 +377,22 @@
       for(const other of s.traffic)brake(other,6.3);
       if(v.shock>0){target=0;v.shock=Math.max(0,v.shock-dt);}
       v.braking=v.speed>target+.2||v.shock>0;
-      v.speed=v.speed<0?Math.min(0,v.speed+dt*6.8):Math.min(v.speed+dt*2.35,Math.max(target,v.speed-dt*9));
+      v.speed=v.speed<0?Math.min(0,v.speed+dt*6.8*grip):Math.min(v.speed+dt*2.35*grip,Math.max(target,v.speed-dt*9*grip));
+      if(contact){
+        // A bank slows a deflected NPC without rebounding into the other lane.
+        v.speed*=Math.exp(-dt*contact.bank*(.65+.19*Math.abs(v.speed)));
+        const edge=contact.bank*contact.side+(v.braking?-.35*contact.split:0);
+        v.spin+=edge*Math.min(1,Math.abs(v.speed)*.18)*dt;
+      }
       if(!v.speed&&!v.slip&&!v.offset&&!v.skew&&!v.spin)continue;
       // Integrate an actual sideslip and yaw after a hit. Return to the lane
       // only once the car has started moving again, never by snapping back.
       const path=v.path,offset=v.offset,skew=v.skew;
       const drive=Math.min(1,Math.abs(v.speed)/5);
-      const decay=Math.exp(-dt*drive*1.22);
+      const decay=Math.exp(-dt*drive*1.22*grip);
       v.offset=Math.max(-3,Math.min(3,offset*decay+v.slip*dt));
       v.skew=Math.max(-.5,Math.min(.5,skew*decay+v.spin*dt));
-      v.slip*=Math.exp(-dt*2.9);v.spin*=Math.exp(-dt*3.4);
+      v.slip*=Math.exp(-dt*2.9*grip);v.spin*=Math.exp(-dt*3.4*grip);
       if(Math.abs(v.slip)<.003)v.slip=0;
       if(Math.abs(v.spin)<.003)v.spin=0;
       if(Math.abs(v.offset)<.001&&!v.slip)v.offset=0;

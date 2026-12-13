@@ -27,6 +27,7 @@ public:
     AAlderLandscape();
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual ~AAlderLandscape() override;
+    void SetIndieLook(bool bEnabled);
     void Build(const TSharedPtr<FJsonObject>& World,int32 Seed);
     void Sync(const TSharedPtr<FJsonObject>& State,float Dt);
 #if WITH_EDITOR
@@ -40,6 +41,7 @@ public:
     TSharedPtr<FJsonObject> UseTarget(const FVector& Eye,const FVector& Direction,const TSharedPtr<FJsonObject>& State) const;
 private:
     friend class FAlderScenery;
+    bool bIndieLook=true, bLookApplied=false, bSkyProbe=false;
     UPROPERTY(Transient) TObjectPtr<UMediaPlayer> EstatePlayer;
     UPROPERTY(Transient) TObjectPtr<UMediaTexture> EstateVideo;
     UPROPERTY(Transient) TObjectPtr<UFileMediaSource> EstateSource;

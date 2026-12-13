@@ -42,6 +42,11 @@ def prepare():
             raise RuntimeError('Не удалось импортировать звук '+filename)
     import alder_materials
     alder_materials.build()
+    try:
+        import alder_daylight
+        alder_daylight.prepare()
+    except Exception as exc:
+        unreal.log_warning("Using captured skylight (" + str(exc) + ")")
     import alder_vehicle
     alder_vehicle.prepare()
     import alder_fleet

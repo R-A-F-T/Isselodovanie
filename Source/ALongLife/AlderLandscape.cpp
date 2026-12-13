@@ -1,4 +1,6 @@
 #include "AlderLandscape.h"
+#include "AlderLook.h"
+#include "Engine/TextureCube.h"
 #include "AlderGeometry.h"
 #include "MediaPlayer.h"
 #include "MediaTexture.h"
@@ -378,6 +380,7 @@ public:
     }
     void ReadMap(const JPtr& World){
         ReadResidents(World);
+        ReadWinter(World);
         for(const auto& V:Array(World,TEXT("roads"))){JPtr J=V->AsObject();Roads.Add({{Num(J,TEXT("x1")),Num(J,TEXT("z1"))},{Num(J,TEXT("x2")),Num(J,TEXT("z2"))},Num(J,TEXT("width")),Flag(J,TEXT("ring"))});}
         for(const auto& V:Array(World,TEXT("obstacles"))){JPtr J=V->AsObject();Buildings.Add({Num(J,TEXT("x")),Num(J,TEXT("z")),Num(J,TEXT("w")),Num(J,TEXT("d")),Num(J,TEXT("h")),Str(J,TEXT("kind"))});}
         for(const auto& V:Array(World,TEXT("sites"))){JPtr J=V->AsObject();Sites.Add({Str(J,TEXT("id")),Str(J,TEXT("kind")),Str(J,TEXT("subtype")),{Num(J,TEXT("x")),Num(J,TEXT("z"))}});}
@@ -830,16 +833,36 @@ AAlderLandscape::AAlderLandscape()
     Grade->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure=true;Grade->Settings.AutoExposureApplyPhysicalCameraExposure=false;
     Grade->Settings.bOverride_AutoExposureBias=true;Grade->Settings.AutoExposureBias=0.f;
     Grade->Settings.bOverride_AutoExposureBiasCurve=true;Grade->Settings.AutoExposureBiasCurve=nullptr;
-    Grade->Settings.bOverride_ColorSaturation=true;Grade->Settings.ColorSaturation=FVector4(1.,.96,.98,.955);
-    Grade->Settings.bOverride_ColorContrast=true;Grade->Settings.ColorContrast=FVector4(1.,1.,1.,1.035);
-    Grade->Settings.bOverride_BloomIntensity=true;Grade->Settings.BloomIntensity=.36f;
-    Grade->Settings.bOverride_BloomThreshold=true;Grade->Settings.BloomThreshold=1.15f;
-    Grade->Settings.bOverride_LensFlareIntensity=true;Grade->Settings.LensFlareIntensity=.13f;
-    Grade->Settings.bOverride_ScreenSpaceReflectionIntensity=true;Grade->Settings.ScreenSpaceReflectionIntensity=64.f;
-    Grade->Settings.bOverride_ScreenSpaceReflectionQuality=true;Grade->Settings.ScreenSpaceReflectionQuality=35.f;
-    Grade->Settings.bOverride_ScreenSpaceReflectionMaxRoughness=true;Grade->Settings.ScreenSpaceReflectionMaxRoughness=.46f;
-    Grade->Settings.bOverride_VignetteIntensity=true;Grade->Settings.VignetteIntensity=.16f;
-    Grade->Settings.bOverride_MotionBlurAmount=true;Grade->Settings.MotionBlurAmount=.08f;
+}
+void AAlderLandscape::SetIndieLook(bool bEnabled)
+{
+    if(bLookApplied&&bIndieLook==bEnabled)return;
+    bIndieLook=bEnabled;
+    bLookApplied=true;
+    auto* Dome=bEnabled?LoadObject<UTextureCube>(nullptr,
+        TEXT("/Game/Alder/Surfaces/T_Alder_Overcast1.T_Alder_Overcast1"),nullptr,LOAD_NoWarn):nullptr;
+    bSkyProbe=Dome!=nullptr;
+    Sky->SourceType=Dome?SLS_SpecifiedCubemap:SLS_CapturedScene;
+    Sky->SetCubemap(Dome);
+    Sky->SetLowerHemisphereColor(bEnabled?FLinearColor(.57f,.55f,.59f):FLinearColor::Black);
+    auto& Post=Grade->Settings;
+    Post.bOverride_ColorSaturation=true;
+    Post.ColorSaturation=bEnabled?FVector4(1.,.985,1.,.98):FVector4(1.,.96,.98,.955);
+    Post.bOverride_ColorContrast=true;Post.ColorContrast=FVector4(1.,1.,1.,bEnabled?1.:1.035);
+    Post.bOverride_BloomIntensity=true;Post.BloomIntensity=bEnabled?.10f:.36f;
+    Post.bOverride_BloomThreshold=true;Post.BloomThreshold=bEnabled?1.65f:1.15f;
+    Post.bOverride_LensFlareIntensity=true;Post.LensFlareIntensity=bEnabled?0.f:.13f;
+    Post.bOverride_ScreenSpaceReflectionIntensity=true;Post.ScreenSpaceReflectionIntensity=bEnabled?24.f:64.f;
+    Post.bOverride_ScreenSpaceReflectionQuality=true;Post.ScreenSpaceReflectionQuality=35.f;
+    Post.bOverride_ScreenSpaceReflectionMaxRoughness=true;Post.ScreenSpaceReflectionMaxRoughness=.46f;
+    Post.bOverride_VignetteIntensity=true;Post.VignetteIntensity=bEnabled?.04f:.16f;
+    Post.bOverride_MotionBlurAmount=true;Post.MotionBlurAmount=bEnabled?0.f:.08f;
+    // Regrade the paused scene without stepping weather, wheels or particles.
+    if(Scenery&&Scenery->SkyClock>=0.f){
+        const double CurrentHour=Scenery->SkyClock;
+        Scenery->SkyClock=48.f;
+        Scenery->Climate(Scenery->Season,Scenery->Weather,CurrentHour,0.f);
+    }
 }
 AAlderLandscape::~AAlderLandscape()=default;
 void AAlderLandscape::EndPlay(const EEndPlayReason::Type Reason){
@@ -849,6 +872,7 @@ void AAlderLandscape::EndPlay(const EEndPlayReason::Type Reason){
 void AAlderLandscape::Build(const TSharedPtr<FJsonObject>& World,int32 Seed)
 {
     if(!World)return;
+    if(!bLookApplied)SetIndieLook(true);
     if(!Scenery)Scenery=MakeShared<FAlderScenery>(this);else Scenery->Reset();
     Scenery->Seed=Seed;Scenery->Materials();Scenery->ReadMap(World);
     Scenery->Land();Scenery->Paths();Scenery->District();

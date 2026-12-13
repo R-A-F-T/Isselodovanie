@@ -46,6 +46,7 @@
     Estate.build(s,w);
     Yard.build(s,w);globalThis.Leisure?.build(s,w);
     w.boxes.push(...Pastimes.boxes(w));
+    FleetRules.buildWinter(s,w);
     FleetRules.recover(s,w);
     Boat.build(s,w);Nature.build(s,w);Outing.world(s,w);
     updateLocations(s,w);
@@ -218,7 +219,7 @@
       for(const p of players){
         if(p.drive.id){
           const c=s.vehicles.find(v=>v.id===p.drive.id);
-          if(c)Object.assign(p.player,{x:c.x,z:c.z,heading:c.heading,moving:Math.abs(c.speed)>.2,sprinting:false});
+          if(c)Object.assign(p.player,{x:c.x,z:c.z,heading:c.heading,moving:Math.hypot(c.speed,c.slip||0)>.2,sprinting:false});
         }
       }
       FleetRules.tickCabins(s,w,part);

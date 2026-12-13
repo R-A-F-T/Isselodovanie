@@ -117,6 +117,7 @@ void WetFootprint(const FVector& Position,const FQuat& Angle,double Now)
 {
     if(Now>WetUntil||FVector::DistSquared(Position,LastPrintPos)<2100.)return;
     LastPrintPos=Position;
+    if(Winter){SnowFootprint(Position,Angle.GetForwardVector());return;}
     auto& Stamp=Prints[PrintIndex];PrintIndex=(PrintIndex+1)%40;
     if(!Stamp.Mark){
         auto* Mist=VapourMaterial();if(!Mist)return;
@@ -681,7 +682,7 @@ void UpdateBody(const JPtr& State,float Dt)
         Fragments->SetWorldLocation(FVector(Z,X,Owner->GroundAt(Z,X)+100.*Num(Broken,TEXT("h"))+1.));
     }
     if(Fragments)Fragments->SetVisibility(Broken.IsValid());
-    for(auto& Stamp:Prints)if(Stamp.Mark&&Clock-Stamp.Born>(Winter?28.:6.))Stamp.Mark->SetHiddenInGame(true);
+    for(auto& Stamp:Prints)if(Stamp.Mark&&(Winter||Clock-Stamp.Born>6.))Stamp.Mark->SetHiddenInGame(true);
     auto* PC=Owner->GetWorld()->GetFirstPlayerController();
     AActor* View=PC?PC->GetViewTarget():nullptr;
     const auto Person=Obj(State,TEXT("player"));

@@ -188,6 +188,8 @@ struct FAlderAcoustics {
     bool bDoor=false,bBlink=false,bRunning=false,bMuffled=false,bRoof=false;
     float Cabin=0.f, Shelter=0.f, OutsideFilter=0.f, OpenAir=1.f, RadioFilter=0.f;
     float JetSpeed=0.f, Slip=0.f, Road=0.f, Grass=0.f, Dirt=0.f;
+    float IceTarget=0.f, DepthTarget=0.f, PloughTarget=0.f;
+    float IceBlend=0.f, DepthBlend=0.f, PloughBlend=0.f;
     float Highway=0.f, OtherSpeed=1.f, MotorRate=1.f, WantMotorRate=1.f, RPM=0.f;
     float Lamp=0.f, Fridge=0.f, Power=0.f, Relay=0.f, Duck=0.f;
     float RemoteRate=1.f, MotorFilter=0.f, RailPan=0.f, DogPan=0.f;
@@ -244,6 +246,7 @@ float UAlderSoundscape::Listener(const TSharedPtr<FJsonObject>& State,double Hea
     A.Voice=FMath::Clamp(int32(Num(State,TEXT("radioCue"))),0,11);
     A.Receiver={}; A.Disco={}; A.Playlist={}; A.Away={}; A.Traffic={};
     A.bMuffled=false;A.bOpen=false;A.Slip=0.f;
+    A.IceTarget=A.DepthTarget=A.PloughTarget=0.f;
     bool bCabRadio=false,bClosedCar=false;
     if(!bPlaying){
         bRadioWanted=false;
@@ -295,6 +298,9 @@ float UAlderSoundscape::Listener(const TSharedPtr<FJsonObject>& State,double Hea
             const bool bEngineOn=Flag(Car,TEXT("ignition"))&&Model!=TEXT("bike");
             if(!bChanged&&bEngineOn!=A.bRunning)A.Clip[bEngineOn?Start:Stop].Fire(.34f);
             A.bRunning=bEngineOn;
+            A.IceTarget=FMath::Clamp(float(Num(Car,TEXT("iceFactor"))),0.f,1.f);
+            A.DepthTarget=FMath::Clamp(float(Num(Car,TEXT("snowDepth"))),0.f,1.f);
+            A.PloughTarget=FMath::Clamp(float(Num(Car,TEXT("snowBank"))),0.f,1.f);
             A.Slip=FMath::Clamp(float(FMath::Abs(Num(Car,TEXT("slip")))/6.),0.f,1.f);
         }else if(Near(PX,PZ,34.)>0.f&&Flag(Car,TEXT("ignition"))&&Str(Car,TEXT("model"))!=TEXT("bike")){
             const float Moving=FMath::Min(1.f,float(FMath::Abs(Num(Car,TEXT("speed"))))*.10f);
@@ -446,6 +452,7 @@ void UAlderSoundscape::UpdateMix(const FString& Season,const FString& Weather,do
     const float SpeedRpm=A.bJet?1050.f+A.JetSpeed*5300.f:float(Rpm);
     EngineHz=Timbre*FMath::Clamp(SpeedRpm/30.f,28.f,220.f);
     Tyre=bDriving?FMath::Min(1.f,FMath::Abs(float(VehicleSpeed))*.055f):0.f;
+    if(bDriving&&bCold)Tyre=FMath::Min(1.f,FMath::Sqrt(Tyre*Tyre+.109f*A.Slip*A.Slip));
     A.RPM=FMath::Clamp((SpeedRpm-800.f)/5000.f,0.f,1.f);
     A.WantMotorRate=FMath::Min(2.24f,Timbre*(.87f+A.RPM*1.35f));
     // Keep the original UE sound as a fallback for builds without a field bank.
@@ -644,6 +651,10 @@ void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
         A.Road+=.00065f*(Tyre-A.Road);
         if(A.Road>.001f){
             const double RateWheel=.61+.73*A.Road;
+            // The wheels crossing one edge of an ice patch should not click.
+            A.IceBlend+=.0012f*(A.IceTarget-A.IceBlend);
+            A.DepthBlend+=.0012f*(A.DepthTarget-A.DepthBlend);
+            A.PloughBlend+=.0025f*(A.PloughTarget-A.PloughBlend);
             const float Soft=1.f-A.Grass-A.Dirt;
             const float DirtGain=A.Dirt+.26f*A.Grass+(bCold?.25f:0.f);
             const float Rubber=Bank[Tyres].Loop(RateWheel);
@@ -652,6 +663,12 @@ void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
             Wheel+=A.Grass*(.11f*Rubber+.048f*River)+(.025f+.022f*Rain)*Noise;
             Wheel+=A.Slip*(.16f*Rubber+.055f*Noise);
             if(DirtGain>0.f&&Noise>.994f)Wheel+=DirtGain*.085f;
+            if(bCold){
+                const float Powder=(.15f+.21f*A.DepthBlend)*River+.07f*Rubber+.027f*Noise;
+                const float Glaze=.035f*Rubber+.008f*Noise+A.Slip*(.06f*(Noise-River)+.16f*Rubber);
+                const float Plough=A.PloughBlend*(.48f*Bed+.21f*River);
+                Wheel=FMath::Lerp(Powder,Glaze,A.IceBlend)+Plough;
+            }
             Signal+=A.Road*(.62f+.38f*A.OpenAir)*Wheel;
         }
         if(Horn>.0001f){Signal+=Horn*(.12f*FMath::Sin(Clock*Tau*315.f)+.08f*FMath::Sin(Clock*Tau*392.f));Horn*=.99972f;}

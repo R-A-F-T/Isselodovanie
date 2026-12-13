@@ -40,7 +40,36 @@
       const free=count===1;
       return [{id:'tennis-duel',label:free?'Играть вдвоём':'Стол занят',enabled:free,reason:free?'':'Дождитесь окончания партии.'}];
     }
-    return Life.actions(s,world,site);
+    const list=Life.actions(s,world,site);
+    if(site?.kind==='vehicle'){
+      const car=s.vehicles.find(v=>v.id===site.id);
+      const moving=car&&Math.hypot(car.speed,car.slip)>.55;
+      const intended=s.drive.id?'exit-car':FleetRules.openSeat(car,s.player);
+      const seats={'enter-car':'driver',passenger:'passenger',boot:'boot',
+        'switch-seat':s.drive.seat==='driver'?'passenger':'driver'};
+      for(const row of list){
+        const seat=seats[row.id];
+        if(moving&&(seat||row.id==='exit-car')){
+          row.moving=true;
+          row.enabled=false;
+          row.reason='Сначала остановитесь.';
+        }else if(seat&&occupied(s,site.id,seat)){
+          row.enabled=false;
+          row.reason='Место уже занято.';
+        }
+      }
+      // A tap can take the free seat. Never fall through to opening the
+      // boot or moving the car just because both front seats are taken.
+      const preferred=list.findIndex(a=>a.id===intended&&a.enabled);
+      if(preferred>=0){
+        if(preferred>0)list.unshift(...list.splice(preferred,1));
+        list[0].priority=true;
+      }else if(list[0]?.id==='enter-car'&&!list[0].enabled){
+        const rider=list.findIndex(a=>a.id==='passenger'&&a.enabled);
+        if(rider>0)list.unshift(...list.splice(rider,1));
+      }
+    }
+    return list;
   }
   function interact(s,id){
     const site=Life.near(s,world),list=actions(s,site);

@@ -96,16 +96,31 @@ void AAlderController::ApplyPreset(int32 Choice){
         if(auto* CVar=IConsoleManager::Get().FindConsoleVariable(Name))
             CVar->Set(Value,ECVF_SetByCode);
     };
-    Set(TEXT("r.ScreenPercentage"),Quality==0?70:Quality==1?86:100);
+    const int32 Smooth=Quality==0?70:Quality==1?86:100;
+    const int32 Fine=Quality==0?60:Quality==1?80:100;
+    Set(TEXT("r.ScreenPercentage"),PixelMode==0?Smooth:PixelMode==1?Fine:50);
+    Set(TEXT("r.AntiAliasingMethod"),PixelMode==0?4:0);
+    Set(TEXT("r.Upscale.Quality"),PixelMode==0?3:0);
     Set(TEXT("r.ShadowQuality"),Quality==0?0:Quality==1?2:3);
     Set(TEXT("r.Shadow.MaxResolution"),Quality==0?512:Quality==1?1024:1536);
     Set(TEXT("r.SSR.Quality"),Quality==0?0:Quality==1?2:3);
     Set(TEXT("r.BloomQuality"),Quality==0?2:4);
-    Set(TEXT("r.LensFlareQuality"),Quality==0?0:1);
+    Set(TEXT("r.LensFlareQuality"),(bIndieLook||Quality==0)?0:1);
     if(auto* Distance=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ViewDistanceScale")))
         Distance->Set(Quality==0?.72f:Quality==1?1.f:1.24f,ECVF_SetByCode);
-    if(GConfig){GConfig->SetInt(TEXT("Ural.Video"),TEXT("Profile"),Quality,GGameUserSettingsIni);GConfig->Flush(false,GGameUserSettingsIni);}
+    if(GConfig){
+        GConfig->SetInt(TEXT("Ural.Video"),TEXT("Profile"),Quality,GGameUserSettingsIni);
+        GConfig->SetInt(TEXT("Ural.Video"),TEXT("Pixels"),PixelMode,GGameUserSettingsIni);
+        GConfig->SetBool(TEXT("Ural.Video"),TEXT("Indie"),bIndieLook,GGameUserSettingsIni);
+        GConfig->Flush(false,GGameUserSettingsIni);
+    }
     ++Revision;
+}
+void AAlderController::ApplyLook(bool bEnabled,int32 Pixels){
+    bIndieLook=bEnabled;
+    PixelMode=FMath::Clamp(Pixels,0,2);
+    ApplyPreset(Quality);
+    if(Landscape)Landscape->SetIndieLook(bIndieLook);
 }
 void AAlderController::UseWorldTarget(const FObj& Target){
     if(!Target)return;
@@ -123,6 +138,12 @@ void AAlderController::WheelSelect(int32 Index){
     if(Index==-5){OpenPanel(TEXT("Phone"));return;}
     if(Index==-6){OpenPanel(TEXT("Map"));return;}
     if(Index==-7){OpenPanel(TEXT("Play"));UseHeldKey();return;}
+    if(Index==-8){
+        const FString Id=String(FocusTarget,TEXT("id")),Door=String(FocusTarget,TEXT("closeAction"));
+        OpenPanel(TEXT("Play"));
+        if(!Door.IsEmpty())DirectVehicle(Id,TEXT("close-")+Door);
+        return;
+    }
     if(!Actions.IsValidIndex(Index))return;
     const auto Row=AsObject(Actions[Index]);
     if(!Bool(Row,TEXT("enabled")))return;

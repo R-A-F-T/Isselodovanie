@@ -127,7 +127,12 @@ void AAlderController::BeginPlay()
     AlderFinderSmoke::Start();
 #endif
     if (GConfig) GConfig->GetBool(TEXT("AlderFalls.Audio"), TEXT("Enabled"), bSoundOn, GGameUserSettingsIni);
-    if(GConfig)GConfig->GetInt(TEXT("Ural.Video"),TEXT("Profile"),Quality,GGameUserSettingsIni);
+    if(GConfig){
+        GConfig->GetInt(TEXT("Ural.Video"),TEXT("Profile"),Quality,GGameUserSettingsIni);
+        GConfig->GetBool(TEXT("Ural.Video"),TEXT("Indie"),bIndieLook,GGameUserSettingsIni);
+        GConfig->GetInt(TEXT("Ural.Video"),TEXT("Pixels"),PixelMode,GGameUserSettingsIni);
+        PixelMode=FMath::Clamp(PixelMode,0,2);
+    }
     ApplyPreset(Quality);
     Soundscape->SetEnabled(bSoundOn);
     if (FSlateApplication::IsInitialized())
@@ -237,6 +242,7 @@ bool AAlderController::LoadLife(const FString& Serialized)
         Landscape = GetWorld()->SpawnActor<AAlderLandscape>();
         if (!Landscape) { SetFailure(TEXT("Не удалось создать ландшафт.")); return false; }
         BuiltSeed = NewSeed;
+        Landscape->SetIndieLook(bIndieLook);
         Landscape->Build(WorldData, static_cast<int32>(BuiltSeed));
     }
     Call(TEXT("lifeSetSolids"),{MakeShared<FJsonValueArray>(Landscape->SolidObstacles())});
@@ -265,7 +271,7 @@ void AAlderController::StartLife(bool bContinue)
     PositionCamera(0.f);
     OpenPanel(TEXT("Play"));
     SaveLife();
-    Tell(bContinue ? TEXT("Свободная игра продолжена.") : TEXT("ВАЗ рядом со стартом  •  E — сесть за руль  •  M — карта"), 6.f);
+    Tell(bContinue ? TEXT("Свободная игра продолжена.") : TEXT("ВАЗ рядом  ·  E на двери — открыть, ещё раз — сесть  ·  M — карта"), 6.f);
 }
 
 void AAlderController::SaveLife()
@@ -395,7 +401,7 @@ TSharedPtr<FJsonObject> AAlderController::Perform(FString Kind, FString Id)
     if(Kind==TEXT("interact")){
         if(Id.IsEmpty()&&!Actions.IsEmpty())Id=String(AsObject(Actions[0]),TEXT("id"));
         if(!AtTable()&&!Bool(Child(State,TEXT("club")),TEXT("active"))&&!Bool(Child(State,TEXT("fishing")),TEXT("active"))
-           &&OfferLesson(LessonFor(Id),Kind,Id,FString()))return nullptr;
+           &&Id!=TEXT("enter-car")&&Id!=TEXT("passenger")&&OfferLesson(LessonFor(Id),Kind,Id,FString()))return nullptr;
     }
     if(Kind==TEXT("phone")&&Id==TEXT("camp")&&OfferLesson(TEXT("outdoor"),Kind,Id,FString()))return nullptr;
     if(IsGuest()){
@@ -468,28 +474,60 @@ void AAlderController::SetupInputComponent()
     InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AAlderController::PrevSlot);
     InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AAlderController::NextSlot);
     InputComponent->BindKey(EKeys::F1, IE_Pressed, this, &AAlderController::HelpKey);
-    InputComponent->BindKey(EKeys::F2, IE_Pressed, this, &AAlderController::ToggleHUD);
+    InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &AAlderController::ToggleHUD);
     InputComponent->BindKey(EKeys::LeftBracket, IE_Pressed, this, &AAlderController::LeftSignal);
     InputComponent->BindKey(EKeys::RightBracket, IE_Pressed, this, &AAlderController::RightSignal);
 }
 
 #include "AlderUse.inl"
 
-void AAlderController::InteractKey()
+// The prompt and the key release share this priority, including when a
+// passenger changes seat or a door finishes opening between two frames.
+AAlderController::ETap AAlderController::ResolveTap(const FObj& Target,FString& Label) const
 {
-    if (Panel != TEXT("Play") || !Refresh()) return;
-    const auto Target=TargetUnderCursor();
     const auto Club=Child(State,TEXT("club"));
-    if(Bool(Club,TEXT("active"))&&String(Club,TEXT("kind"))!=TEXT("pool")){OpenPanel(TEXT("Actions"));return;}
-    // An equipped consumable always wins a tap, even over a pickup or door.
-    if(!HandHint().IsEmpty()){UseHeldKey();return;}
-    if(Target){UseWorldTarget(Target);return;}
+    if(Bool(Club,TEXT("active"))&&String(Club,TEXT("kind"))!=TEXT("pool")){
+        Label=TEXT("Действия за столом");return ETap::List;
+    }
+    if(Target&&String(Target,TEXT("action"))!=TEXT("pickup")){
+        Label=String(Target,TEXT("label"));return ETap::Aim;
+    }
+    if(!Target&&!Actions.IsEmpty()){
+        const auto First=AsObject(Actions[0]);
+        if(Bool(First,TEXT("priority"))&&Bool(First,TEXT("enabled"))){
+            Label=String(First,TEXT("label"));return ETap::Nearby;
+        }
+    }
+    Label=HandHint();
+    if(!Label.IsEmpty())return ETap::Hand;
+    if(Target){Label=String(Target,TEXT("label"));return ETap::Aim;}
     const FString Kind=String(Nearest,TEXT("kind"));
     if(Kind==TEXT("camp")||Kind==TEXT("store")||Kind==TEXT("outfit")||Kind==TEXT("dealer")){
-        OpenPanel(TEXT("Actions"));return;
+        Label=TEXT("Посмотреть ассортимент");return ETap::List;
     }
-    if (Actions.IsEmpty()) Tell(TEXT("Наведитесь на предмет или подойдите ближе."));
-    else Perform(TEXT("interact"),FString());
+    if(Actions.IsEmpty())return ETap::None;
+    const auto Row=AsObject(Actions[0]);
+    if(!Bool(Row,TEXT("enabled"))){
+        Label=String(Row,TEXT("reason"));
+        if(Label.IsEmpty())Label=TEXT("Действие недоступно");
+        return ETap::Blocked;
+    }
+    Label=String(Row,TEXT("label"));return ETap::Nearby;
+}
+
+void AAlderController::InteractKey()
+{
+    if(Panel!=TEXT("Play")||!Refresh())return;
+    const auto Target=TargetUnderCursor();
+    FString Label;
+    switch(ResolveTap(Target,Label)){
+        case ETap::Aim:UseWorldTarget(Target);break;
+        case ETap::Hand:UseHeldKey();break;
+        case ETap::List:OpenPanel(TEXT("Actions"));break;
+        case ETap::Nearby:Perform(TEXT("interact"),String(AsObject(Actions[0]),TEXT("id")));break;
+        case ETap::Blocked:Tell(Label);break;
+        case ETap::None:Tell(TEXT("Наведитесь на предмет или подойдите ближе."));break;
+    }
 }
 
 void AAlderController::ActionsKey(){
@@ -500,7 +538,6 @@ void AAlderController::ActionsKey(){
 void AAlderController::DirectVehicle(FString Id,FString Part)
 {
     if(Panel!=TEXT("Play"))return;
-    if(String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty()&&OfferLesson(LessonFor(Part),TEXT("vehicle"),Id,Part))return;
     if(IsGuest()){ServerRequestAction(TEXT("vehicle"),Id,Part);return;}
     const FObj Answer=AsObject(Call(TEXT("lifeVehicleAction"),{Str(Id),Str(Part)}));
     if(!Answer||!Refresh())return;
@@ -766,7 +803,6 @@ void AAlderController::PlayerTick(float DeltaSeconds)
         PositionCamera(DeltaSeconds);
         Landscape->Sync(State,DeltaSeconds);
         const auto Target=TargetUnderCursor();
-        const FString Use=HandHint();
         bNearKnob=false;
         if(Target&&Bool(Target,TEXT("control"))&&Field(Target,TEXT("wx"))){
             int32 W=0,H=0;GetViewportSize(W,H);
@@ -776,8 +812,7 @@ void AAlderController::PlayerTick(float DeltaSeconds)
                 bNearKnob=(KnobUV-FVector2D(.5,.5)).SizeSquared()<.016;
             }
         }
-        InteractionHint=!Use.IsEmpty()?Use:Target?String(Target,TEXT("label")):
-            Actions.IsEmpty()?FString():String(AsObject(Actions[0]),TEXT("label"));
+        ResolveTap(Target,InteractionHint);
         const FString Event = LatestEvent(State);
         if (!Event.IsEmpty() && Event != LastEvent) { LastEvent = Event; Tell(Event); }
         SaveTimer += Elapsed;
