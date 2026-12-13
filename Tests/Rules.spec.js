@@ -8,13 +8,25 @@
   assert(world.ringLength>6000);
   assert(!world.sites.some(t=>['lore','gate','plot','bench'].includes(t.kind)));
   assert(!('skills' in state)&&!('notes' in state)&&!('food' in state.stats));
-  assert.equal(state.settings.clock,'summer-evening');
+  assert.equal(state.settings.clock,'clock');
+  const start=state.hour;
+  for(let i=0;i<120;i++)Life.step(state,world,{},.5);
+  assert(state.hour!==start);
+  assert(Life.setting(state,'freeze').ok);
+  const frozen=state.hour;
+  Life.step(state,world,{},.4);
+  assert.equal(state.hour,frozen);
+  assert.equal(Life.restore(JSON.stringify(state)).hour,frozen);
+  assert(Life.setting(state,'clock').ok);
+  for(let i=0;i<360;i++)Life.step(state,world,{},.5);
+  assert(Math.abs(state.hour-18.75)<.00001);
+  assert(Life.setting(state,'summer-evening').ok);
   // Simulate one hour of idle time in the rules. No starvation, sleep, resets or forced tasks.
   for(let i=0;i<7200;i++)Life.step(state,world,{},.5);
   assert.equal(state.status,'playing');
   assert.equal(state.hour,18.75);
   assert(Life.setting(state,'rain').ok&&state.weather==='rain');
-  assert(Life.setting(state,'clock').ok);
+  assert(Life.setting(state,'clock').ok);Life.step(state,world,{},.4);
   assert(Life.setting(state,'fps30').ok);
   const saved=Life.restore(JSON.stringify(state));
   assert(saved&&saved.settings.fps===30&&saved.weather==='rain'&&saved.hour!==18.75);

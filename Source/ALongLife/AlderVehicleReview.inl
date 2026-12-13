@@ -14,6 +14,28 @@ void AAlderController::ReviewVehicle(const FString& Id)
 void AAlderController::ReviewTick(float Dt)
 {
     Landscape->Sync(State,Dt);
+    // Use regular scene ticks and the engine's deferred GC. Switch back to
+    // rain after unused palette entries have had a chance to be collected.
+    if(ReviewStage>=22&&ReviewStage<52&&!FScreenshotRequest::IsScreenshotRequested()){
+        const TCHAR* Fronts[]={TEXT("clear"),TEXT("rain"),TEXT("storm"),TEXT("fog"),TEXT("snow")};
+        const int32 Index=ReviewStage++-22;
+        if(!Index){
+            if(!Bool(Perform(TEXT("interact"),TEXT("tennis-quit")),TEXT("ok"))){
+                FPlatformMisc::RequestExitWithStatus(false,1);return;
+            }
+            ReviewVehicle(TEXT("car-lada"));
+        }
+        const TCHAR* Front=Fronts[Index%5];
+        const auto Answer=AsObject(Call(TEXT("lifeAction"),{Str(TEXT("setting")),Str(Front)}));
+        if(!Bool(Answer,TEXT("ok"))||!Refresh()||String(State,TEXT("weather"))!=Front){
+            UE_LOG(LogTemp,Error,TEXT("FLEET_REVIEW_WEATHER_FAILED"));
+            FPlatformMisc::RequestExitWithStatus(false,1);return;
+        }
+        Landscape->Sync(State,0.f);
+        if(Index%5==0&&GEngine)GEngine->ForceGarbageCollection(true);
+        ReviewClock=FPlatformTime::Seconds();
+        return;
+    }
     if(FScreenshotRequest::IsScreenshotRequested()||FPlatformTime::Seconds()-ReviewClock<2)return;
     ReviewClock=FPlatformTime::Seconds();
     auto Picture=[&](const TCHAR* Name){const FString Path=FPaths::ProjectSavedDir()/TEXT("VehicleReview")/Name;FScreenshotRequest::RequestScreenshot(Path,false,false,false);UE_LOG(LogTemp,Display,TEXT("FLEET_REVIEW %s camera=%s"),Name,*ExpeditionCamera->GetActorLocation().ToString());};
@@ -79,6 +101,15 @@ void AAlderController::ReviewTick(float Dt)
                 &&Bool(Perform(TEXT("interact"),TEXT("tennis-short")),TEXT("ok"))&&AtTable());
             break;
         case 21: Picture(TEXT("12-table.png"));break;
+        case 52: Check(Bool(Perform(TEXT("setting"),TEXT("rain")),TEXT("ok")));break;
+        case 53: Picture(TEXT("13-rain.png"));break;
+        case 54: VehicleCameraKey();Check(Bool(Perform(TEXT("setting"),TEXT("storm")),TEXT("ok")));break;
+        case 55: Picture(TEXT("14-storm.png"));break;
+        case 56:
+            Check(WalkTo(103.,-94.5,0.,-9.)&&Bool(Perform(TEXT("setting"),TEXT("snow")),TEXT("ok")));
+            break;
+        case 57: Picture(TEXT("15-bath-yard.png"));break;
+        case 58: Check(Bool(Perform(TEXT("setting"),TEXT("clear")),TEXT("ok")));break;
         default:UE_LOG(LogTemp,Display,TEXT("FLEET_REVIEW_COMPLETE"));bVehicleReview=false;FPlatformMisc::RequestExit(false);break;
     }
 }

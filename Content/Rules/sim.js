@@ -1,14 +1,14 @@
 // Free play. The host owns the world, each participant owns a separate pose and inventory.
 (() => {
   'use strict';
-  const RULES = Object.freeze({version:2, halfSize:1800, daySeconds:5400, walk:3.55, run:6.5});
+  const RULES = Object.freeze({version:2, halfSize:1800, daySeconds:240, walk:3.55, run:6.5});
   const result=(ok,message)=>({ok,message});
   const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
   const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
-  const weatherNames={clear:'Ясно',rain:'Дождь',fog:'Туман',snow:'Снег'};
+  const weatherNames={clear:'Ясно',rain:'Дождь',storm:'Гроза',fog:'Туман',snow:'Снег'};
   const seasonNames={spring:'Весна',summer:'Лето',autumn:'Осень',winter:'Зима'};
   const entry=(id,name,description,usable=true,extra={})=>[id,{name,description,usable,...extra}];
-  const items=Object.fromEntries([
+  const items={...Things.items,...Nature.items,...Outing.items,...Object.fromEntries([
     entry('lamp','Фонарь','Включить или выключить свет.'),
     entry('water','Вода','Бутылка воды.'),
     entry('fish','Рыба','Улов с берега.',false),
@@ -24,7 +24,7 @@
     entry('russian_standard','Русский Стандарт','Водка, 40%.',true,{alcohol:55}),
     entry('five_lakes','Пять Озёр','Водка, 40%.',true,{alcohol:55}),
     entry('nemiroff','Nemiroff Original','Водка украинского происхождения, 40%.',true,{alcohol:58}),
-  ]);
+  ])};
   const fixed=[
     ['camp','camp',0,69,'Гаражный двор'],
     ['dock','fish',-17,17,'Рыбацкий настил'], ['dock-city','fish',62,-29,'Понтон протоки'],
@@ -33,8 +33,9 @@
     ['highway','sign',124,40,'А-310 · Троицк — Челябинск'],['motherland','monument',65,105,'Развязка у памятника']
   ];
   const starts=[
-    ['lada','ВАЗ-2107',3,69,0],['niva','Лада Нива',61,-90,Math.PI/2],
-    ['uaz','УАЗ-452 «Буханка»',61,-84,Math.PI/2],['skyline','Nissan Skyline R34',-4,76,0]
+    ['lada','ВАЗ-2107',3,69,0],['niva','Лада Нива',47,-91,Math.PI/2],
+    ['uaz','УАЗ-452 «Буханка»',61,-84,Math.PI/2],['skyline','Nissan Skyline R34',-4,76,0],
+    ['bike','Велосипед «Урал»',5,63,0],['moped','Мопед «Рассвет»',7,63,0],['camper','Прицеп-дача',38,-91,Math.PI/2]
   ];
   function world(s) {
     const sites=fixed.map(([id,kind,x,z,name])=>({id,kind,x,z,name}));
@@ -42,9 +43,11 @@
     const w={halfSize:RULES.halfSize,homeShell:{width:4.7,depth:4.9,setback:3},sites,boxes:[],solids:[],
       roads:[],obstacles:[],lakes:[]};
     Tract.build(s,w);
+    Estate.build(s,w);
     Yard.build(s,w);
     w.boxes.push(...Pastimes.boxes(w));
     FleetRules.recover(s,w);
+    Boat.build(s,w);Nature.build(s,w);Outing.world(s,w);
     updateLocations(s,w);
     return w;
   }
@@ -54,7 +57,7 @@
       if(v){site.x=v.x;site.z=v.z;site.heading=v.heading;}
     }
   }
-  const starterSettings=()=>({clock:'summer-evening',weather:'clear',bob:true,effects:true,fps:60});
+  const starterSettings=()=>({clock:'clock',offset:151.875,fixed:18.75,weather:'clear',bob:true,effects:true,fps:60});
   function create(seed=Math.floor(Math.random()*4294967296),id='host'){
     const inventory=Object.fromEntries(Object.keys(items).map(key=>[key,0]));
     Object.assign(inventory,{water:2,rod:1,lamp:1,lighter:1});
@@ -90,10 +93,14 @@
       s.effects.lamp=!!r.effects?.lamp;
       const opts=r.settings||{};
       for(const field of ['effects','bob'])if(typeof opts[field]==='boolean')s.settings[field]=opts[field];
-      for(const k of [opts.clock,opts.weather,opts.fps===30?'fps30':'fps60'])if(k)setting(s,k);
+      if(['clock','freeze','summer-evening','day','night'].includes(opts.clock))s.settings.clock=opts.clock;
+      if(Number.isFinite(opts.offset))s.settings.offset=opts.offset%240;
+      if(Number.isFinite(opts.fixed))s.settings.fixed=clamp(opts.fixed,0,23.99999);
+      if(Object.hasOwn(weatherNames,opts.weather)||opts.weather==='auto-weather')s.settings.weather=opts.weather;
+      s.settings.fps=opts.fps===30?30:60;
       for(const k of Object.keys(items)){
         const n=r.inventory[k];
-        if(n===undefined&&r.version===1)continue;
+        if(n===undefined&&(r.version===1||Object.hasOwn(Things.items,k)||Object.hasOwn(Nature.items,k)||Object.hasOwn(Outing.items,k)))continue;
         if(!Number.isInteger(n)||n<0||n>(k==='cash'?999:99))return null;
         s.inventory[k]=n;
       }
@@ -101,8 +108,12 @@
         s.inventory.lighter=Math.max(1,s.inventory.lighter);
         delete s.bag;
       }else{
-        for(const k of ['bag','quick','itemSerial','smoke','gesture','hand','bath','tennis','traffic','cones'])if(r[k]!=null)s[k]=r[k];
+        for(const k of ['bag','quick','itemSerial','smoke','gesture','hand','bath','tennis','traffic','cones','estate','natureSave'])if(r[k]!=null)s[k]=r[k];
         // An interrupted session resumes on foot, never trapped on a bench or in a match.
+        if(r.player.boat&&[r.player.dockX,r.player.dockZ].every(v=>Number.isFinite(v)&&Math.abs(v)<1800))
+          Object.assign(s.player,{x:r.player.dockX,z:r.player.dockZ});
+        if(r.player.riding)Object.assign(s.player,{x:0,z:73});
+        if(r.player.upstairs||r.player.swimming||r.player.transit||r.player.relax)Object.assign(s.player,{x:103,z:-94.5});
         if(s.bath?.seated){s.player.x=101.6;s.bath.seated=false;}
       }
       if(Array.isArray(r.returns)){
@@ -125,14 +136,18 @@
         Object.assign(car,old,{id:car.id,name:car.name,model:car.model,speed:0,slip:0,health:clamp(old.health,0,100)});
         for(const k of ['cargo','glovebox'])car[k]=Array.isArray(old[k])?old[k].filter(key=>Object.hasOwn(items,key)).slice(0,k==='cargo'?24:4):[];
       }
-      if(s.vehicles.some(v=>v.id===r.drive?.id))s.drive={id:r.drive.id,seat:r.drive.seat==='passenger'?'passenger':'driver'};
+      if(s.vehicles.some(v=>v.id===r.drive?.id))s.drive={id:r.drive.id,seat:['passenger','boot'].includes(r.drive.seat)?r.drive.seat:'driver'};
       prepare(s);sync(s);return s;
     }catch(_){return null;}
   }
 
   function setting(s,id){
     const t=s.settings;
-    if(['clock','summer-evening','day','night'].includes(id))t.clock=id;
+    if(['clock','summer-evening','day','night','freeze'].includes(id)){
+      if(id==='freeze')t.fixed=s.hour;
+      if(id==='clock'&&t.clock!=='clock')t.offset=phaseAt(s.hour)-s.elapsed%240;
+      t.clock=id;
+    }
     else if(Object.hasOwn(weatherNames,id)||id==='auto-weather')t.weather=id;
     else if(id==='camera-bob')t.bob=!t.bob;
     else if(id==='effects')t.effects=!t.effects;
@@ -140,19 +155,29 @@
     else return result(false,'Настройка недоступна.');
     sync(s);return result(true,'Настройки изменены.');
   }
+  // 30 s dawn, 100 s daylight, 50 s dusk, 60 s night. Midnight
+  // falls during the last section. The phase survives a save/load.
+  const phases=[[0,4],[30,7],[130,17],[180,21],[240,28]];
+  function convert(v,axis){
+    const i=phases.findIndex(q=>q[axis]>v);
+    if(i<=0)return phases[0][1-axis];
+    const a=phases[i-1],b=phases[i];
+    return a[1-axis]+(v-a[axis])*(b[1-axis]-a[1-axis])/(b[axis]-a[axis]);
+  }
+  const phaseAt=hour=>convert(hour<4?hour+24:hour,1);
   function sync(s){
-    const t=s.settings,h=18.75+s.elapsed*24/RULES.daySeconds;
-    s.day=Math.floor(h/24)+1;
-    s.hour=({clock:h%24,'summer-evening':18.75,day:12.5,night:23.3})[t.clock];
-    s.weather=t.weather==='auto-weather'?['clear','rain','clear','fog'][(Math.floor(s.elapsed/360)+s.seed)%4]:t.weather;
+    const t=s.settings,phase=(s.elapsed+t.offset+240)%240;
+    s.day=Math.floor((s.elapsed+240-phaseAt(0)+151.875)/240)+1;
+    s.hour=({clock:convert(phase,0)%24,freeze:t.fixed,'summer-evening':18.75,day:12.5,night:23.3})[t.clock];
+    s.weather=t.weather==='auto-weather'?['clear','rain','clear','fog','clear','storm'][(Math.floor(s.elapsed/105)+s.seed)%6]:t.weather;
     s.season=s.weather==='snow'?'winter':'summer';
   }
-  function stepPlayer(s,w,input,dt){
+  function stepPlayer(s,w,input,dt,players){
     const p=s.player;
     const restricted=Pastimes.tick(s,w,input,dt);
-    if(!restricted){
+    if(!Estate.tick(s,w,input,dt,players)&&!Boat.tick(s,w,input,dt,players)&&!restricted&&!p.riding){
       if(s.drive.id){
-        if(s.drive.seat!=='passenger')FleetRules.drive(s,w,input,dt);
+        if(s.drive.seat==='driver')FleetRules.drive(s,w,input,dt);
       }else{
         const forward=clamp(input.forward||0,-1,1),side=clamp(input.strafe||0,-1,1),yaw=input.yaw||0;
         p.heading=yaw;
@@ -171,38 +196,48 @@
   function step(s,w,input={},dt=0,peers=[]){
     if(!Number.isFinite(dt)||dt<=0)return;
     const time=Math.min(.5,dt),n=Math.ceil(time/.02),part=time/n;
-    FleetRules.setPlayers(w,[s,...peers.map(p=>p.state)]);
+    const players=[s,...peers.map(p=>p.state)];
+    FleetRules.setPlayers(w,players);
+    Pastimes.pointer(s,input,time);
+    for(const peer of peers)Pastimes.pointer(peer.state,peer.input,time);
     for(let i=0;i<n;i++){
       s.elapsed+=part;sync(s);
       Tract.tick(s,w,part,peers);
-      stepPlayer(s,w,input,part);
+      stepPlayer(s,w,input,part,players);
       for(const peer of peers){
         share(s,peer.state);
-        stepPlayer(peer.state,w,peer.input,part);
+        stepPlayer(peer.state,w,peer.input,part,players);
         Things.tickPlayer(peer.state,w,part);
       }
-      for(const p of [s,...peers.map(v=>v.state)]){
+      for(const p of players){
         if(p.drive.id){
           const c=s.vehicles.find(v=>v.id===p.drive.id);
           if(c)Object.assign(p.player,{x:c.x,z:c.z,heading:c.heading,moving:Math.abs(c.speed)>.2,sprinting:false});
         }
       }
+      FleetRules.tickCabins(s,w,part);
+      Nature.tick(s,w,part,peers,input);
+      Outing.tick(s,w,part,players);
       Yard.tick(s,w,part,peers);
       Things.drops(s,w,part);
     }
     updateLocations(s,w);
   }
   function share(host,p){
+    Boat.share(host,p);Estate.share(host,p);Nature.share(host,p);
+    if(!p.social)Outing.init(p);
     for(const k of ['elapsed','weather','hour','season','day','traffic','vehicles','drops','settings','returns','cones'])p[k]=host[k];
   }
   function nearest(s,w){
     const key=s.drive.id||(s.tennis?.active?'tennis':s.bath?.seated?'banya':'');
     if(key)return w.sites.find(t=>t.id===key)||null;
+    const point=Estate.near(s,w)||Boat.near(s,w)||Nature.near(s,w);
+    if(point)return point;
     const cone=Yard.near(s);
     if(cone)return cone;
     let best=null,score=Infinity;
     for(const t of w.sites){
-      if(!['banya','tennis','store','vehicle','fish','garage','camp'].includes(t.kind))continue;
+      if(!['banya','tennis','store','vehicle','garage','camp','outfit'].includes(t.kind))continue;
       const d=dist(s.player,t);
       if(d>(t.kind==='banya'?5.2:t.kind==='store'||t.kind==='garage'?5.6:t.kind==='vehicle'?5.1:4.25))continue;
       const rank=d+(t.kind==='camp'?6:t.kind==='garage'?2:0);
@@ -210,11 +245,15 @@
     }
     return best;
   }
-  const goods=['beer_crate','okhota','garage_lemon','baltika9','cigarettes','lighter','russian_standard','five_lakes','nemiroff','water','lamp','rod'];
+  const goods=['beer_crate','okhota','garage_lemon','baltika9','cigarettes','lighter','russian_standard','five_lakes','nemiroff','water','lamp','rod','camera','speaker'];
   function actions(s,w,t=nearest(s,w)){
     const out=[];
     const a=(id,label)=>out.push({id,label,enabled:true,reason:''});
     if(!t)return out;
+    if(t.kind==='boat')return Boat.actions(s,w,t);
+    if(t.kind==='outfit')return Outing.shop();
+    if(t.kind==='estate')return Estate.actions(s,w,t);
+    if(t.kind==='nature')return Nature.actions(s,w,t);
     if(t.kind==='cone'){a('move-cone',s.carryCone?'Поставить конус':'Взять конус');return out;}
     if(t.kind==='camp'||t.kind==='store'){
       const seen=new Set();
@@ -224,22 +263,35 @@
     }
     if(t.kind==='banya'||t.kind==='tennis')return Pastimes.actions(s,w,t);
     if(t.kind==='vehicle'){
+      if(s.drive.id&&s.drive.seat==='boot'){a('exit-car','Вылезти из багажника');return out;}
+      if(t.subtype==='camper'){a('trunk','Открыть / закрыть ящик');a('recover','Вернуть прицеп на дорогу');return out;}
+      if(['moped','bike'].includes(t.subtype)){
+        if(s.drive.id){a('exit-car','Слезть');a('horn','Сигнал');a('lights','Фонарь');
+          out.push(...FleetRules.cabinActions(s,w).filter(action=>action.id==='ignition'&&t.subtype==='moped'));
+        }else a('enter-car','Сесть');
+        a('recover','Вернуть на дорогу');
+        return out;
+      }
       if(s.drive.id){
         a('exit-car','Выйти из машины');a('switch-seat','Пересесть');a('horn','Посигналить');
+        out.push(...FleetRules.cabinActions(s,w));
         a('station',s.vehicles.find(v=>v.id===t.id)?.station?'Выключить «Радио двора»':'Включить «Радио двора»');
         a('windows','Поднять / опустить стёкла');a('lights','Переключить фары');
-      }else{a('enter-car','Сесть за руль');a('passenger','Сесть пассажиром');a('trunk','Открыть / закрыть багажник');}
+      }else{a('enter-car','Сесть за руль');a('passenger','Сесть пассажиром');a('trunk','Открыть / закрыть багажник');if(s.vehicles.find(v=>v.id===t.id)?.trunk)a('boot','Залезть в багажник');}
       a('recover','Вернуть машину на дорогу и починить');
     }else if(t.kind==='garage')a('repair','Починить машины у гаража');
-    else if(t.kind==='fish')a('fish','Забросить удочку');
     else if(t.kind==='camp'||t.kind==='store')for(const key of goods)a('take-'+key,'Взять · '+items[key].name);
     return out;
   }
-  function interact(s,w,id){
+  function interact(s,w,id,others=[]){
     const t=nearest(s,w),list=actions(s,w,t);
     if(!id)id=list[0]?.id;
     const action=list.find(x=>x.id===id);
     if(!action||!action.enabled)return result(false,action?.reason||'Подойдите ближе.');
+    if(t.kind==='boat')return Boat.interact(s,w,id,others);
+    if(t.kind==='outfit')return Outing.collect(s,id);
+    if(t.kind==='estate')return Estate.interact(s,w,id,others);
+    if(t.kind==='nature')return Nature.interact(s,w,id,others);
     if(t.kind==='cone')return Yard.action(s,w,id);
     if(id.startsWith('return-')){
       const i=s.returns.findIndex(q=>q.item===id.slice(7));
@@ -257,9 +309,10 @@
       for(const v of cars){v.health=100;v.damage=0;}
       return result(!!cars.length,cars.length?'Машины у гаража отремонтированы.':'Подгоните машину ближе.');
     }
-    const key=id==='fish'?'fish':id.slice(5);
+    const key=id.slice(5);
     if(!Things.add(s,key))return result(false,'Свободных мест нет.');
-    return result(true,key==='fish'?'Клюёт! Улов в сумке.':'Взято · '+items[key].name);
+    Things.item(s,w,'hold',s.bag[s.bag.length-1].uid);
+    return result(true,'Взято · '+items[key].name);
   }
   globalThis.Life={RULES,create,restore,world,share,step,near:nearest,actions,interact,setting,items,weatherNames,seasonNames};
 })();

@@ -1,5 +1,9 @@
 #include "AlderLandscape.h"
 #include "AlderGeometry.h"
+#include "MediaPlayer.h"
+#include "MediaTexture.h"
+#include "MediaSoundComponent.h"
+#include "FileMediaSource.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Components/DirectionalLightComponent.h"
@@ -35,9 +39,21 @@ const TArray<TSharedPtr<FJsonValue>>& Array(const JPtr& O,const TCHAR* K){
 }
 double Ease(double A,double B,double X){double T=FMath::Clamp((X-A)/(B-A),0.,1.);return T*T*(3.-2.*T);}
 double Dune(double X,double Y){return FMath::PerlinNoise2D(FVector2D(X,Y));}
+// Keep in step with tract.js. The first two shorelines live in the detailed
+// central patch. Each rural lake has a gently sloping accessible beach.
+struct FShore { double X,Y,RX,RY; };
+constexpr FShore Shores[]={{-48,14,32,24},{67,-41,49,9},
+    {660,880,145,112},{-1320,-75,138,80},{1230,-690,148,122}};
 double LakeRadius(double X,double Y) {
-    return FMath::Min(FMath::Sqrt(FMath::Square((X+48)/32.)+FMath::Square((Y-14)/24.)),
-                      FMath::Sqrt(FMath::Square((X-67)/49.)+FMath::Square((Y+41)/9.)));
+    double Best=100.;
+    for(const FShore& L:Shores){
+        if(FMath::Abs(X-L.X)>L.RX*2.7||FMath::Abs(Y-L.Y)>L.RY*2.7)continue;
+        Best=FMath::Min(Best,FMath::Square((X-L.X)/L.RX)+FMath::Square((Y-L.Y)/L.RY));
+    }
+    return FMath::Sqrt(Best);
+}
+bool FinePlot(double X,double Y) {
+    return LakeRadius(X,Y)<2.4 || (X>=-1260&&X<=480&&FMath::Abs(Y+455.)<135.);
 }
 constexpr double WaterLevel=-.6,DeckZ=1.86;
 // The outer terrain is a grid of 24 m cells. Interpolate each axis separately
@@ -51,7 +67,22 @@ double FieldProfile(double Coord) {
 }
 double Terrain(double X,double Y) {
     const double Edge=FMath::Max(FMath::Abs(X),FMath::Abs(Y));
-    if(Edge>=144.)return 1.65+FieldProfile(X)+FieldProfile(Y);
+    if(Edge>=144.){
+        double Level=1.65+FieldProfile(X)+FieldProfile(Y);
+        const double L=LakeRadius(X,Y);
+        if(L<1.96){
+            const double Bank=WaterLevel+FMath::Clamp((L-1.)*7.,-1.6,1.);
+            Level=FMath::Lerp(Bank,Level,Ease(1.11,1.96,L));
+        }
+        // A flat rail bed by the rural station. The main road passes under
+        // a viaduct that carries the same track to the opposite ridge.
+        if(X>=-1260.&&X<=480.&&FMath::Abs(Y+455.)<124.){
+            const double Bed=(1.-Ease(38.,124.,FMath::Abs(Y+455.)))*
+                Ease(-1260.,-1120.,X)*(1.-Ease(290.,480.,X));
+            Level=FMath::Lerp(Level,6.65,Bed);
+        }
+        return Level;
+    }
     const double Fold=Dune(X*.016+33.,Y*.016-18.)*2.7 + Dune(X*.045-14.,Y*.045+9.)*.60 + Dune(X*.12,Y*.12)*.17;
     const double Crest=FMath::Max(0.,-.59*X+.32*Y-26.)*.092;
     // Level the village, garages, tennis court, bathhouse and the approaches
@@ -64,8 +95,9 @@ double Terrain(double X,double Y) {
 // Match the actual terrain triangles (36-m tiles, 13 cells), not the analytic
 // height between their vertices. Roads and vehicles must sit on rendered ground.
 double SurfaceHeight(double X,double Y){
-    if(FMath::Max(FMath::Abs(X),FMath::Abs(Y))>=144.)return Terrain(X,Y);
-    constexpr double Step=36./13.;
+    const bool Outer=FMath::Max(FMath::Abs(X),FMath::Abs(Y))>=144.;
+    if(Outer&&!FinePlot(X,Y))return Terrain(X,Y);
+    const double Step=Outer?6.:36./13.;
     const double X0=FMath::FloorToDouble((X+144.)/Step)*Step-144.,Y0=FMath::FloorToDouble((Y+144.)/Step)*Step-144.;
     const double U=(X-X0)/Step,V=(Y-Y0)/Step,A=Terrain(X0,Y0),C=Terrain(X0+Step,Y0+Step);
     return V<=U?A+(Terrain(X0+Step,Y0)-A)*(U-V)+(C-A)*V:A+(C-A)*U+(Terrain(X0,Y0+Step)-A)*(V-U);
@@ -172,26 +204,82 @@ void Spruce(FBatch& B,FVector P,double H,FRandomStream& R)
     }
     B.Rod(Needles,FMath::Lerp(P,Top,.85),Top,.19*Radius,.002,5,Hue(Needles,.8));
 }
-void PaperBirch(FBatch& B,FVector P,double H,FRandomStream& R)
+// Exposed silver birch twigs curve away from the crown, then turn down.
+// Each overlapping spray has a folded ridge and broken edges. The outer
+// tips carry the warm sunlit colour, the underside stays olive in shade.
+void LeafSpray(FBatch& B,const FVector& Node,double R,double Az,const FLinearColor& Tint,int Count,bool Detailed)
+{
+    const FVector Peak=Node+Lift(R*.62);
+    for(int K=0;K<Count;K++){
+        const double A=Az+K*2.39996;
+        const FVector Axis(FMath::Cos(A),FMath::Sin(A),0),S(-Axis.Y,Axis.X,0);
+        const double Reach=R*(.91+.24*FMath::Cos(A*4.28));
+        const double Rise=R*(.041+.42*FMath::Sin(A*2.7));
+        const FVector Bend=Node+Axis*(Reach*.72)+Lift(Rise);
+        const FVector Tip=Node+Axis*(Reach*1.04)+Lift(Rise-R*(.81+.38*FMath::Cos(A*7.26)));
+        const FVector Span=S*(R*(.243+.075*FMath::Sin(A*13.4)));
+        const FVector Ridge=K%3?Peak:Node+Lift(R*.15);
+        const FVector Out=Axis+FVector::UpVector;
+        const FLinearColor Tone=Tint*float(.88+.21*FMath::Sin(A*5.13));
+        B.Face(Alder,Ridge,Bend-Span,Bend+Span,Out,Tone*1.16f);
+        if(!Detailed){
+            B.Face(Alder,Bend-Span,Bend+Span,Tip,Axis,Tone*.86f);
+            continue;
+        }
+        const FVector Cleft=FMath::Lerp(Bend,Tip,.54)+Axis*(R*.17);
+        B.Face(Alder,Bend-Span,Bend+Span,Cleft,Axis,Tone*.91f);
+        B.Face(Alder,Bend-Span,Cleft,Tip-Span*.42,Axis,Tone*.82f);
+        B.Face(Alder,Bend+Span,Cleft,Tip+Span*.73+Lift(R*.19),Axis,Tone*.74f);
+        for(double Side:{-1.,1.}){
+            const FVector SideTip=Tip+Span*(Side*.99)+Lift(R*(.26+.26*Side));
+            const FVector Mid=Bend+Span*(Side*.40)+Axis*(.23*R);
+            B.Face(Alder,Bend+Span*Side,Ridge,Mid,Out,Tone*1.21f);
+            B.Face(Alder,Mid,Bend+Span*Side,SideTip,Axis,Tone*.93f);
+            B.Face(Alder,Mid,SideTip,Tip+Lift(R*.33),Axis,Tone*.73f);
+            const FVector Twig=FMath::Lerp(Mid,SideTip,.63);
+            B.Face(Alder,Twig,Twig+Span*(Side*.55),SideTip+Span*(Side*.57)-Lift(R*.31),Axis,Tone*1.05f);
+        }
+    }
+}
+
+void PaperBirch(FBatch& B,FVector P,double H,FRandomStream& R,bool Yard=false)
 {
     FVector Bend=P+FVector(R.FRandRange(-.3,.3),R.FRandRange(-.3,.3),H*.55);
     FVector Top=P+FVector(R.FRandRange(-.8,.8),R.FRandRange(-.7,.7),H);
     B.Rod(Birch,P,Bend,H*.016,H*.012,6,Hue(Birch));B.Rod(Birch,Bend,Top,H*.012,.025,6,Hue(Birch));
+    auto Trunk=[&](double F){return F<.55? FMath::Lerp(P,Bend,F/.55) : FMath::Lerp(Bend,Top,(F-.55)/.45);};
     for(int K=0;K<8;K++){
-        double F=R.FRandRange(.06,.68);FVector Spot=F<.55? FMath::Lerp(P,Bend,F/.55) : FMath::Lerp(Bend,Top,(F-.55)/.45);
+        const double F=R.FRandRange(.06,.68);
+        const FVector Spot=Trunk(F);
         const double R0=H*(.016-F*.009);
         B.Rod(Bark,Spot,Spot+Lift(.04+K%3*.033),R0*1.045,R0*1.025,5,Hue(Bark,.63));
     }
     const double Angle=R.FRandRange(0.,6.);
-    for(int K=0;K<8;K++){
-        double F=.39+K*.068,Az=Angle+K*2.41,Reach=H*(.21-.10*F)*R.FRandRange(.83,1.27);
-        FVector Hub=FMath::Lerp(P,Top,F),V(FMath::Cos(Az)*Reach,FMath::Sin(Az)*Reach,H*.14);
-        FVector Elbow=Hub+V*.53-Lift(H*.023),End=Hub+V;
+    // The local stream controls foliage only. Changing detail never displaces
+    // a rock, a tree or a collision capsule elsewhere in this world seed.
+    FRandomStream Detail(179+int(Angle*1937.));
+    const FLinearColor Tint=FMath::Lerp(Ink(0x567437),Ink(0x96AE45),Detail.FRand());
+    const int Arms=Yard?15:8;
+    for(int K=0;K<Arms;K++){
+        const double F=.315+K*.595/Arms,Az=Angle+K*2.41;
+        const double Reach=H*(.281-.187*F)*(K<8?R.FRandRange(.83f,1.27f):Detail.FRandRange(.83f,1.27f));
+        const FVector Hub=Trunk(F),Axis(FMath::Cos(Az),FMath::Sin(Az),0),Side(-Axis.Y,Axis.X,0);
+        const FVector V=Axis*Reach+Lift(H*(.168+.042*FMath::Sin(Az*3.1)));
+        const FVector Elbow=Hub+V*.53-Lift(H*.023),End=Hub+V;
         B.Rod(Birch,Hub,Elbow,H*.007,.032,4,Hue(Birch,.87));B.Rod(Bark,Elbow,End,.04,.01,4,Hue(Bark));
-        B.Blob(Alder,End+Lift(H*.045),FVector(Reach*.60,Reach*.49,H*.09),Hue(Alder,R.FRandRange(.77,1.17)),6,3,.18,Az);
+        const FLinearColor Shade=Tint*(K<8?R.FRandRange(.77f,1.17f):Detail.FRandRange(.77f,1.17f));
+        const double Size=H*((Yard?.116:.14)-.045*F);
+        LeafSpray(B,End,Size,Az,Shade,Yard?9:6,Yard||K%3==0);
+        if(Yard){
+            for(double Sign:{-1.,1.}){
+                const FVector Fork=Elbow+Side*(Sign*Size*.68)+Lift(H*Detail.FRandRange(.052f,.13f))+Axis*(Reach*.21);
+                B.Rod(Bark,Elbow,Fork,.025,.006,3,Hue(Bark,.75));
+                LeafSpray(B,Fork,Size*.68,Az+Sign,Shade*.91f,7,true);
+            }
+        }
     }
+    LeafSpray(B,Top,H*.106,Angle,Tint*1.11f,8,true);
 }
-
 // Two-sided leaf material and vertex tints give these small silhouettes depth without alpha cards.
 void GroundPlant(FBatch& Batch,const FVector& Root,FRandomStream& R,bool Fern)
 {
@@ -234,8 +322,7 @@ public:
     TMap<FString,UProceduralMeshComponent*> LooseItems;
     TArray<FVector> SolidTrees;
     TMap<FString,FBeast> Beasts;
-    UProceduralMeshComponent *Lake=nullptr,*IceCap=nullptr,*Wheel=nullptr;
-    UInstancedStaticMeshComponent* Rain=nullptr;
+    UProceduralMeshComponent *Lake=nullptr,*IceCap=nullptr,*MillWheel=nullptr;
     UPointLightComponent* Lamp=nullptr;
     FString Season,Weather;
     TArray<UProceduralMeshComponent*> BirchGroves;
@@ -250,31 +337,35 @@ public:
     void Reset(){
         for(int I=Owned.Num()-1;I>=0;--I)if(IsValid(Owned[I]))Owned[I]->DestroyComponent();
         Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Beasts.Reset();BirchGroves.Reset();
-        ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
+        ResetSky();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
         Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();
-        Season.Empty();Weather.Empty();Lake=IceCap=Wheel=nullptr;Rain=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;WeatherTime=0.f;WheelAngle=0.f;
+        Season.Empty();Weather.Empty();Lake=IceCap=MillWheel=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;WeatherTime=0.f;WheelAngle=0.f;
     }
     UProceduralMeshComponent* Emit(const FBatch& B,USceneComponent* Parent=nullptr,FVector P=FVector::ZeroVector){
         auto* Mesh=Make<UProceduralMeshComponent>(Parent);Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Mesh->SetRelativeLocation(Unreal(P)*100.); B.Install(Mesh,[this](int S)->UMaterialInterface*{return Palette[S].M;});return Mesh;
     }
     void Materials(){
+        Owner->RuntimeMaterials.Reset();
         UMaterialInterface* Fallback=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
         for(int S=0;S<SurfaceCount;S++){
             FString Name=TEXT("M_Alder_");Name+=Family(S);
             FString Path=FString::Printf(TEXT("/Game/Alder/Surfaces/%s.%s"),*Name,*Name);
             UMaterialInterface* Authored=LoadObject<UMaterialInterface>(nullptr,*Path,nullptr,LOAD_NoWarn);
             auto* M=UMaterialInstanceDynamic::Create(Authored?Authored:Fallback,Owner);
-            Palette[S]={M,Authored!=nullptr}; if(M)M->SetVectorParameterValue(TEXT("Color"),Authored?FLinearColor::White:Base(S));
+            Owner->RuntimeMaterials.Add(M);Palette[S]={M,Authored!=nullptr}; if(M)M->SetVectorParameterValue(TEXT("Color"),Authored?FLinearColor::White:Base(S));
         }
     }
     void ReadMap(const JPtr& World){
+        ReadResidents(World);
         for(const auto& V:Array(World,TEXT("roads"))){JPtr J=V->AsObject();Roads.Add({{Num(J,TEXT("x1")),Num(J,TEXT("z1"))},{Num(J,TEXT("x2")),Num(J,TEXT("z2"))},Num(J,TEXT("width")),Flag(J,TEXT("ring"))});}
         for(const auto& V:Array(World,TEXT("obstacles"))){JPtr J=V->AsObject();Buildings.Add({Num(J,TEXT("x")),Num(J,TEXT("z")),Num(J,TEXT("w")),Num(J,TEXT("d")),Num(J,TEXT("h")),Str(J,TEXT("kind"))});}
         for(const auto& V:Array(World,TEXT("sites"))){JPtr J=V->AsObject();Sites.Add({Str(J,TEXT("id")),Str(J,TEXT("kind")),Str(J,TEXT("subtype")),{Num(J,TEXT("x")),Num(J,TEXT("z"))}});}
     }
     bool CanGrow(double X,double Y,double M,bool GroundCover=false)const{
         if(LakeRadius(X,Y)<1.07)return false;
+        if(!GroundCover&&OnFootpath(X,Y,M+.51))return false;
+        if(FMath::Abs(Y+455.)<6.+M&&X>=-1160.&&X<=438.)return false;
         if((X>=40 && X<=117 && Y>=-124 && Y<=-54) || (X>=-36 && X<=37 && Y>=42 && Y<=98))return false;
         for(const FRoad& R:Roads){
             const double Gap=R.W*.5+M;
@@ -353,7 +444,7 @@ public:
             // Share the existing tile's opaque, non-colliding Reeds section. Separate RNG preserves trees and props.
             FRandomStream CoverR((Seed^0x19D72)+TX*431+TY*659);
             const bool NearCamp=(FVector2D(SX+Size*.5,SY+Size*.5)-Clearing).SizeSquared()<FMath::Square(39.);
-            int Budget=NearCamp?110:42;
+            int Budget=NearCamp?168:90;
             auto Patch=[&](FVector2D Centre,bool Verge){
                 const int Count=CoverR.RandRange(2,5);
                 const bool FernPatch=CoverR.FRand()<(Verge?.12f:.25f);
@@ -366,7 +457,7 @@ public:
                 }
             };
             for(const FVector2D& Centre:Verges[TX*Tiles+TY])Patch(Centre,true);
-            for(int K=0;K<(NearCamp?27:5)&&Budget>0;++K){
+            for(int K=0;K<(NearCamp?52:24)&&Budget>0;++K){
                 const FVector2D Centre(SX+CoverR.FRandRange(0.f,Size),SY+CoverR.FRandRange(0.f,Size));
                 Patch(Centre,false);
             }
@@ -382,11 +473,11 @@ public:
     }
     void Paths(){
         TractRoads();
-        FBatch Liquid,Frozen;const FVector2D C[]={{-48,14},{67,-41}},Radii[]={{32,24},{49,9}};
-        for(int L=0;L<2;L++)for(int I=0;I<112;I++){
+        FBatch Liquid,Frozen;
+        for(const FShore& L:Shores)for(int I=0;I<112;I++){
             double A=2*PI*I/112.,D=2*PI*(I+1)/112.;
-            auto P=[&](double Ang,double Scale){return FVector(C[L].X+FMath::Cos(Ang)*Radii[L].X*Scale,C[L].Y+FMath::Sin(Ang)*Radii[L].Y*Scale, WaterLevel);};
-            FVector Centre(C[L].X,C[L].Y,WaterLevel);
+            auto P=[&](double Ang,double Scale){return FVector(L.X+FMath::Cos(Ang)*L.RX*Scale,L.Y+FMath::Sin(Ang)*L.RY*Scale, WaterLevel);};
+            FVector Centre(L.X,L.Y,WaterLevel);
             Liquid.Face(Water,Centre,P(A,1.025),P(D,1.025),FVector::UpVector,Hue(Water));
             Frozen.Face(Ice,Centre+Lift(.055),P(A,1.025)+Lift(.055),P(D,1.025)+Lift(.055),FVector::UpVector,Hue(Ice));
             if(I%8!=0)Liquid.Quad(Foam,P(A,.976)+Lift(.006),P(D,.976)+Lift(.006),P(D,.980)+Lift(.006),P(A,.983)+Lift(.006),FVector::UpVector,Hue(Foam,.76));
@@ -438,7 +529,7 @@ public:
             W.Rod(Oxide,P,Q,.14,.14,5,Hue(Oxide));if(I%3==0)W.Rod(Board,FVector(X,0,0),P,.096,.096,4,Hue(Board,.77));
             if(X>0 && I%2==0)W.Rod(Board,P,FVector(-.58,P.Y,P.Z),.17,.17,4,Hue(Board));
         }
-        W.Rod(Rust,FVector(-.95,0,0),FVector(.95,0,0),.19,.19,8,Hue(Rust));Wheel=Emit(W,nullptr,Centre);
+        W.Rod(Rust,FVector(-.95,0,0),FVector(.95,0,0),.19,.19,8,Hue(Rust));MillWheel=Emit(W,nullptr,Centre);
         // A downhill, three-section penstock delivers to the upstream side of the wheel.
         const FVector Mouth(Centre.X-.31,Centre.Y-2.32,Centre.Z+.64);
         FVector A=Foot(-47.,-38.,1.65), D=Foot(-62.,-48.,3.38);
@@ -536,6 +627,7 @@ public:
     void SiteProp(const FSite& S, FBatch& Static){
         const FVector P=Foot(S.P.X,S.P.Y); const FString& Kind=S.Kind;
         if(Kind==TEXT("fish")){
+            if(S.Id.StartsWith(TEXT("tract-lake-")))return;
             const bool West=S.Id==TEXT("dock");
             auto Pier=[&](double D,double Across){
                 const double Z=PierHeight(West,D);
@@ -664,17 +756,17 @@ public:
         Emit(Static)->SetCullDistance(83000.f);
         Lamp=Make<UPointLightComponent>();Lamp->SetRelativeLocation(Unreal(Foot(35.1,-28.3,2.25))*100.);
         Lamp->SetAttenuationRadius(560);Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(12.f);Lamp->SetLightColor(Ink(0xF5A965));Lamp->SetCastShadows(false);
-        Rain=Make<UInstancedStaticMeshComponent>();Rain->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
-        Rain->SetCollisionEnabled(ECollisionEnabled::NoCollision);Rain->SetCastShadow(false);
-        UMaterialInterface* Basic=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-        if(auto* Precip=UMaterialInstanceDynamic::Create(Basic,Owner)){Precip->SetVectorParameterValue(TEXT("Color"),Ink(0xD4E1DD));Rain->SetMaterial(0,Precip);}
-        for(int I=0;I<100;I++)Rain->AddInstance(FTransform(FQuat::Identity,FVector::ZeroVector,FVector(.011,.011,.11)));
-        Rain->SetHiddenInGame(true);
+        BuildSky();
     }
+#include "AlderNature.inl"
+#include "AlderBoat.inl"
 #include "AlderTract.inl"
 #include "AlderYard.inl"
+#include "AlderEstate.inl"
 #include "AlderPastimes.inl"
+#include "AlderClub.inl"
 #include "AlderBody.inl"
+#include "AlderSky.inl"
 #include "AlderFriends.inl"
     FBeast MakeBeast(const FString& Kind);
     void Wildlife(const JPtr& State,float Dt);
@@ -692,7 +784,7 @@ AAlderLandscape::AAlderLandscape()
     PrimaryActorTick.bCanEverTick=false;
     auto* Origin=CreateDefaultSubobject<USceneComponent>(TEXT("DistrictOrigin"));SetRootComponent(Origin);
     Sun=CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("LowSun"));Sun->SetupAttachment(Origin);
-    Sun->SetMobility(EComponentMobility::Movable);Sun->bAtmosphereSunLight=true;Sun->SetCastShadows(false);
+    Sun->SetMobility(EComponentMobility::Movable);Sun->bAtmosphereSunLight=true;Sun->SetCastShadows(true);Sun->DynamicShadowDistanceMovableLight=3300.f;Sun->DynamicShadowCascades=1;
     Sky=CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyBounce"));Sky->SetupAttachment(Origin);
     Sky->SetMobility(EComponentMobility::Movable);Sky->SetRealTimeCaptureEnabled(false);Sky->SetIntensity(1.f);
     Atmosphere=CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("ShieldSky"));Atmosphere->SetupAttachment(Origin);
@@ -707,11 +799,20 @@ AAlderLandscape::AAlderLandscape()
     Grade->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure=true;Grade->Settings.AutoExposureApplyPhysicalCameraExposure=false;
     Grade->Settings.bOverride_AutoExposureBias=true;Grade->Settings.AutoExposureBias=0.f;
     Grade->Settings.bOverride_AutoExposureBiasCurve=true;Grade->Settings.AutoExposureBiasCurve=nullptr;
-    Grade->Settings.bOverride_BloomIntensity=true;Grade->Settings.BloomIntensity=.24f;
+    Grade->Settings.bOverride_BloomIntensity=true;Grade->Settings.BloomIntensity=.36f;
+    Grade->Settings.bOverride_BloomThreshold=true;Grade->Settings.BloomThreshold=1.15f;
+    Grade->Settings.bOverride_LensFlareIntensity=true;Grade->Settings.LensFlareIntensity=.13f;
+    Grade->Settings.bOverride_ScreenSpaceReflectionIntensity=true;Grade->Settings.ScreenSpaceReflectionIntensity=64.f;
+    Grade->Settings.bOverride_ScreenSpaceReflectionQuality=true;Grade->Settings.ScreenSpaceReflectionQuality=35.f;
+    Grade->Settings.bOverride_ScreenSpaceReflectionMaxRoughness=true;Grade->Settings.ScreenSpaceReflectionMaxRoughness=.46f;
     Grade->Settings.bOverride_VignetteIntensity=true;Grade->Settings.VignetteIntensity=.16f;
     Grade->Settings.bOverride_MotionBlurAmount=true;Grade->Settings.MotionBlurAmount=.08f;
 }
 AAlderLandscape::~AAlderLandscape()=default;
+void AAlderLandscape::EndPlay(const EEndPlayReason::Type Reason){
+    if(EstatePlayer)EstatePlayer->Close();
+    Super::EndPlay(Reason);
+}
 void AAlderLandscape::Build(const TSharedPtr<FJsonObject>& World,int32 Seed)
 {
     if(!World)return;

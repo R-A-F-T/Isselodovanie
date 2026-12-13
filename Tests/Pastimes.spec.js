@@ -141,4 +141,68 @@
     call('lifeLeave','p1');
     check(!call('lifeSnapshot').state.tennis.active,'Disconnect clears the match');
   }
+  {
+    function brush(x,y,fps=60){
+      const {s,w}=init('tennis');
+      act(s,w,'tennis-short');
+      for(let i=0;i<fps*.1;i++){
+        Pastimes.pointer(s,{mouseX:x/fps,mouseY:y/fps,hit:true},1/fps);
+        Pastimes.tick(s,w,{},1/fps);
+      }
+      const wrist=s.tennis.grip;
+      act(s,w,'tennis-hit');
+      const initial={...s.tennis.ball};
+      Pastimes.tick(s,w,{},.29);
+      return {initial,wrist,after:s.tennis.ball,t:s.tennis};
+    }
+    const cut=brush(0,-450),drive=brush(0,450),left=brush(-450,0),right=brush(450,0);
+    check(cut.initial.top<0&&drive.initial.top>0,'Opposite spin on up and down brush');
+    check(cut.wrist.h<drive.wrist.h&&cut.after.vx<drive.after.vx,'Topspin kicks forward off felt, cut slows');
+    check(left.after.z<0&&right.after.z>0&&left.after.vz<left.initial.vz,'Sidespin curves through the air');
+    check(brush(0,0).initial.vx<drive.initial.vx,'Racket speed adds power');
+    check(Math.abs(brush(0,450,30).initial.top-brush(0,450,120).initial.top)<.01,'Frame independent mouse motion');
+  }
+  for(const kind of ['net','out','double','stall']){
+    const {s,w}=init('tennis');
+    act(s,w,'pingpong');act(s,w,'tennis-hit');
+    const t=s.tennis,b=t.ball;t.ownBounce=false;t.serving=false;t.landed=kind==='double';
+    if(kind==='net')Object.assign(b,{x:-.005,z:0,h:.82,vh:.12,vx:3});
+    else if(kind==='out')Object.assign(b,{x:1.55,z:0,h:.79,vh:-2,vx:4});
+    else if(kind==='double')Object.assign(b,{x:.9,z:0,h:.79,vh:-2,vx:.9});
+    else Object.assign(b,{x:-.4,z:0,h:.79,vh:-2,vx:0,vz:0});
+    Pastimes.tick(s,w,{},.016);
+    check(t.phase==='fall'&&!t.you&&!t.bot&&b.h>.02,'No early point on '+kind);
+    for(let i=0;i<500&&t.phase==='fall';i++){
+      check(!t.you&&!t.bot,'Point deferred while above ground');
+      Pastimes.tick(s,w,{},1/240);
+    }
+    check(b.h<=.0201&&t.you+t.bot===1&&t.you===(kind==='double'?1:0),'One point at floor on '+kind);
+    Pastimes.tick(s,w,{},.45);
+    check(t.you+t.bot===1,'Floor bouncing never scores twice');
+  }
+  for(const count of [3,4]){
+    const {s,w,site}=init('tennis');
+    const players=[s];
+    while(players.length<count){
+      const p=Life.create(478,'p'+players.length);
+      Object.assign(p.player,{x:site.x+2,z:site.z});players.push(p);
+    }
+    act(s,w,'pingpong');
+    check(Pastimes.pair(players[1],s,w).ok,'Duel first');
+    for(let i=2;i<count;i++)check(Pastimes.circle(players[i],players.slice(0,i),w).ok,'Join circle');
+    act(s,w,'tennis-hit');
+    const turns=new Set();
+    for(let i=0;i<590;i++){
+      const playing=players.filter(p=>!p.tennis.waiting);
+      check(playing.length===1,'One active player in a circle');
+      const current=playing[0],t=current.tennis;
+      if(t.phase==='play'&&t.ball.x*t.last<-.74&&t.ball.x*t.last>-.96){
+        act(current,w,'tennis-hit');turns.add(current.player.id);
+      }
+      for(const player of players)Pastimes.tick(player,w,{},1/60);
+    }
+    check(turns.size===count&&s.tennis.rally>=8,'All circle players take turns');
+    Pastimes.leave(players[2]);
+    check(players.every(p=>!p.tennis.active),'Circle disconnect releases everyone');
+  }
 })();

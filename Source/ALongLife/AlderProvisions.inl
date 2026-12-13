@@ -1,0 +1,136 @@
+    // Small hand props also appear on seats, at the grill and inside the open boot.
+    }else if(Item==TEXT("shashlik")){
+        B.Rod(Zinc,{0,-.25,.04},{0,.16,.04},.003,.006,8,Steel);
+        B.Rod(Board,{0,.095,.04},{0,.195,.04},.013,.014,9,Amber);
+        for(int I=0;I<5;I++){
+            const double T=-.194+I*.058;
+            B.Blob(Board,{0,T,.042},{.036,.033,.031},Ink(I%2?0xA44823:0x83371B),9,7,.11);
+            B.Blob(Canvas,{0,T+.028,.04},{.031,.006,.029},Ink(0xE2B77A),9,6,.06);
+            B.Rod(Rust,{-.018,T,.069},{.016,T,.069},.002,.003,6,Ink(0x422316));
+        }
+    }else if(Item==TEXT("grilled_fish")){
+        B.Blob(Board,{0,0,.033},{.031,.126,.041},Ink(0xC8793D),12,8,.03);
+        for(double K:{-1.,1.})B.Rod(Canvas,{0,.095,.03},{0,.17,.028+K*.027},.016,.005,7,Ink(0x8B4628));
+        for(int I=-2;I<=2;I++)B.Rod(Rust,{-.023,I*.027-.008,.061},{.023,I*.027+.008,.061},.003,.003,6,Ink(0x5D2F17));
+    }else if(Item==TEXT("mors")||Item==TEXT("soup")||Item==TEXT("mushroom_mix")){
+        B.Rod(Canvas,{0,0,.004},{0,0,.096},.053,.06,18,Ivory);
+        B.Rod(Zinc,{0,0,.094},{0,0,.1},.061,.061,18,Ink(0x32677F));
+        B.Rod(Canvas,{0,0,.099},{0,0,.101},.056,.056,18,Item==TEXT("mors")?Ink(0x952336):Ink(0xA9652D));
+        for(int I=0;I<7;I++){
+            auto Grip=[](double A){return FVector(.054+.034*FMath::Sin(A),0,.05+.034*FMath::Cos(A));};
+            B.Rod(Zinc,Grip(PI*I/7.),Grip(PI*(I+1)/7.),.005,.005,7,Ivory);
+        }
+    }else if(Item==TEXT("mushroom")){
+        B.Rod(Canvas,{0,0,0},{.006,0,.067},.023,.015,10,Ivory);
+        B.Blob(Board,{.006,0,.071},{.059,.063,.029},Ink(0x9B4D26),12,7,.05);
+        B.Rod(Canvas,{.005,0,.051},{.005,0,.057},.043,.051,12,Ivory);
+    }else if(Item==TEXT("berries")){
+        for(int I=0;I<11;I++){
+            const double A=I*2.4,R=.014*FMath::Sqrt(double(I));
+            B.Blob(Glass,{R*FMath::Cos(A),R*FMath::Sin(A),.015+.003*(10-I)},{.016,.016,.018},Ink(I%3?0xA52936:0x6B1D36),8,5,.06);
+        }
+    }else if(Item==TEXT("antler")){
+        for(int I=0;I<4;I++){
+            FVector Tip(0,-.04*I,.011+.014*I);
+            B.Rod(Board,Tip+FVector(0,.04,-.014),Tip,.014-.002*I,.012-.002*I,9,Amber);
+            B.Rod(Board,Tip,Tip+FVector(.027,-.024,.062),.009,.002,8,Ivory);
+        }
+    }else if(Item==TEXT("fur")||Item==TEXT("mittens")){
+        for(double Side:{-1.,1.}){
+            B.Blob(Canvas,{Side*.052,0,.028},{.051,.109,.032},Ink(0x94613A),11,7,.07);
+            if(Item==TEXT("mittens")){
+                B.Blob(Canvas,{Side*.094,.005,.028},{.019,.044,.02},Ink(0xAF835F));
+                B.Rod(Canvas,{Side*.052,.074,.028},{Side*.052,.113,.028},.041,.039,10,Ivory);
+            }
+        }
+    }else if(Item==TEXT("feather")||Item==TEXT("case_rod")||Item==TEXT("lucky_charm")){
+        B.Rod(Board,{0,.076,.01},{0,-.084,.01},.003,.001,6,Ivory);
+        for(double Side:{-1.,1.})for(int I=0;I<13;I++){
+            const double T=.04-I*.008;
+            B.Rod(Canvas,{0,T,.01},{Side*.023,T-.017,.015},.005,.002,5,I%4?Ivory:Ink(0x536560));
+        }
+        if(Item!=TEXT("feather"))B.Blob(Canvas,{0,.039,.014},{.014,.028,.014},Ink(0xD04420),10,6,.02);
+    }else if(Item==TEXT("camera")){
+        // Enamel top plate, shutter, advance knob and a ridged lens barrel.
+        const auto Rubber=Ink(0x23262B),Trim=Ink(0xB4B7AF),Black=Ink(0x151A20);
+        B.Box(Canvas,{0,0,.044},{.146,.053,.077},Rubber);
+        for(double K:{-1.,1.}){
+            B.Box(Zinc,{0,0,.044+K*.038},{.147,.054,.009},Trim);
+            B.Rod(Canvas,{K*.071,0,.008},{K*.071,0,.08},.017,.017,12,Rubber);
+            B.Rod(Zinc,{K*.054,0,.087},{K*.054,0,.095},.012,.013,16,Black);
+            B.Rod(Zinc,{K*.054,0,.095},{K*.054,0,.097},.009,.009,14,K>0?Ink(0xCB4431):Trim);
+            B.Box(Zinc,{K*.079,.009,.067},{.014,.009,.009},Trim);
+            B.Rod(Canvas,{K*.083,.009,.066},{K*.091,.033,.015},.003,.003,6,Ink(0x744632));
+        }
+        B.Rod(Canvas,{-.091,.033,.015},{0,.068,.011},.003,.003,6,Ink(0x744632));
+        B.Rod(Canvas,{.091,.033,.015},{0,.068,.011},.003,.003,6,Ink(0x744632));
+        B.Box(Zinc,{0,0,.09},{.051,.045,.018},Trim);
+        B.Box(Glass,{0,.023,.09},{.03,.004,.013},Black);
+        B.Box(Glass,{0,-.023,.09},{.036,.003,.012},Ink(0xAED9E0));
+        B.Box(Zinc,{-.046,-.027,.058},{.024,.004,.008},Ivory);
+        B.Box(Glass,{0,.027,.044},{.081,.004,.049},Ink(0x203D45));
+        for(int I=0;I<4;I++)B.Box(Zinc,{.05,.027,.023+I*.012},{.008,.005,.006},Steel);
+        auto Ring=[&](double A,double Z,double Radius,FLinearColor Tint){
+            B.Rod(Zinc,{0,-A,.042},{0,-Z,.042},Radius,Radius,20,Tint);
+        };
+        Ring(.026,.034,.036,Steel);Ring(.034,.083,.032,Black);
+        for(int I=0;I<5;I++)Ring(.04+I*.007,.043+I*.007,.034,Rubber);
+        Ring(.078,.08,.033,Amber);Ring(.083,.084,.028,Ink(0x50687C));
+        Ring(.084,.085,.023,Ink(0x203241));Ring(.085,.086,.013,Black);
+        B.Blob(Glass,{-.013,-.086,.053},{.006,.002,.003},Ink(0x86B0DC),9,5,.02);
+    }else if(Item==TEXT("speaker")){
+        const auto Hull=Ink(0x243138),Trim=Ink(0x11191E),Face=Ink(0x343F42);
+        B.Box(Canvas,{0,0,.078},{.266,.091,.149},Hull);
+        B.Box(Canvas,{0,-.048,.078},{.247,.01,.131},Trim);
+        B.Box(Canvas,{0,.048,.077},{.243,.008,.125},Face);
+        for(double Side:{-1.,1.}){
+            B.Box(Canvas,{Side*.105,0,.011},{.034,.073,.021},Trim);
+            B.Rod(Canvas,{Side*.126,0,.012},{Side*.126,0,.144},.025,.025,12,Hull);
+            B.Rod(Rust,{Side*.084,0,.143},{Side*.074,0,.194},.009,.011,8,Trim);
+            const double X=Side*.061;
+            B.Rod(Zinc,{X,-.052,.078},{X,-.057,.078},.057,.057,20,Amber);
+            B.Rod(Canvas,{X,-.057,.078},{X,-.06,.078},.054,.052,20,Trim);
+            B.Rod(Canvas,{X,-.06,.078},{X,-.064,.078},.047,.024,18,Face);
+            B.Blob(Canvas,{X,-.064,.078},{.018,.006,.018},Trim,12,6,.01);
+            for(int I=-5;I<=5;I++){
+                const double Z=.078+.009*I;
+                const double Half=FMath::Sqrt(.051*.051-FMath::Square(.009*I));
+                B.Rod(Zinc,{X-Half,-.071,Z},{X+Half,-.071,Z},.00125,.00125,5,Ink(0x536064));
+            }
+        }
+        B.Rod(Canvas,{-.074,0,.194},{.074,0,.194},.013,.013,10,Trim);
+        for(int I=0;I<5;I++){
+            B.Box(Canvas,{.022*(I-2),-.010,.154},{.016,.016,.008},I==2?Ink(0xE79744):Face);
+            B.Box(Paper,{.022*(I-2),-.010,.158},{.007,.002,.001},Ivory);
+        }
+        B.Box(Canvas,{0,-.057,.026},{.036,.009,.012},Ink(0xDB6D31));
+        B.Box(Glass,{.101,0,.154},{.019,.005,.003},Ink(0x5DCCB2));
+        for(int I=0;I<7;I++)B.Box(Canvas,{.009*(I-3),.053,.081},{.005,.003,.041},Trim);
+    }else if(Item==TEXT("coupon")||Item==TEXT("trophy")){
+        const auto Brass=Ink(0xCE9347);
+        B.Rod(Zinc,{0,0,.001},{0,0,.007},.03,.03,22,Brass);
+        B.Rod(Canvas,{0,0,.007},{0,0,.008},.026,.026,22,Ink(0x1B4245));
+        for(int I=0;I<3;I++){
+            const double X=.012*(1-I*.25);
+            B.Rod(Zinc,{-X,-.009+I*.007,.009},{0,.002+I*.007,.009},.0015,.0015,6,Brass);
+            B.Rod(Zinc,{X,-.009+I*.007,.009},{0,.002+I*.007,.009},.0015,.0015,6,Brass);
+        }
+        B.Box(Zinc,{0,-.011,.009},{.003,.008,.002},Brass);
+        if(Item==TEXT("trophy"))for(double Side:{-1.,1.})
+            B.Box(Canvas,{Side*.009,.036,.004},{.013,.039,.004},Ink(0x993927),-.22*Side);
+    }else if(Item==TEXT("field_bow")||Item==TEXT("field_zoom")||Item==TEXT("field_tool")){
+        // The Trail Club issues its three games in coloured, sealed canvas cases.
+        const auto Cordura=Item==TEXT("field_bow")?Ink(0x345D52):Item==TEXT("field_zoom")?Ink(0x414669):Ink(0x73442D);
+        const auto Edge=Ink(0x272D2C);
+        B.Box(Canvas,{0,0,.055},{.28,.132,.102},Cordura);
+        B.Box(Canvas,{0,0,.059},{.283,.134,.009},Edge);
+        for(double Side:{-1.,1.}){
+            B.Rod(Canvas,{Side*.135,0,.006},{Side*.135,0,.105},.032,.032,9,Cordura);
+            B.Box(Canvas,{Side*.09,0,.056},{.019,.136,.107},Edge);
+            B.Box(Zinc,{Side*.09,.07,.058},{.024,.008,.022},Steel);
+            B.Box(Canvas,{Side*.09,.075,.058},{.015,.002,.012},Edge);
+            B.Box(Canvas,{Side*.05,0,.113},{.016,.016,.019},Edge);
+        }
+        B.Box(Canvas,{0,0,.123},{.116,.016,.015},Edge);
+        B.Box(Paper,{0,.069,.056},{.077,.003,.043},Ivory);
+        for(int I=0;I<3;I++)B.Box(Paper,{-.014+I*.014,.071,.056},{.008,.002,.01+I*.006},Cordura);

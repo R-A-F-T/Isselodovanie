@@ -16,7 +16,10 @@ class ALONGLIFE_API UAlderSoundscape : public UActorComponent
     GENERATED_BODY()
 public:
     void SetEnabled(bool bNewValue);
-    void UpdateMix(const FString& Season, const FString& Weather, double Hour, double X, double Z, bool bDanger, bool bMoving, bool bSprinting, bool bMenu, bool bDriving, double VehicleSpeed, double Rpm=850);
+    void UpdateMix(const FString& Season, const FString& Weather, double Hour, double X, double Z, bool bDanger, bool bMoving, bool bSprinting, bool bMenu, bool bDriving, double VehicleSpeed, double Rpm=850, bool bIgnition=true);
+    void NatureCall(const FString& Kind,float Gain);
+    void RoadAudio(double Time,double X,double Z,bool bStorm);
+    void QueueVoice(const FString& Speaker,const TArray<uint8>& Packet,float Gain);
     void Interaction(const FString& Kind, const FString& Id);
     void LocalAcoustics(const FString& Model,const FString& Surface,bool bOpen,bool bInside,double Throttle);
     void SetStation(double Time,float Gain);
@@ -54,6 +57,16 @@ private:
     double MotorPhase=0.;
     double StationClock=-1., StationRate=1.;
     float StationLevel=0.f, StationTarget=0.f;
+    struct FTalker {
+        FString Name;
+        double Last=-10.;
+        TArray<float> Samples;
+        int32 Cursor=0;
+    };
+    FTalker Talkers[3];
+    int32 CallType=0;
+    float CallAge=0.f,CallGain=0.f,Thunder=0.f,Rail=0.f;
+    double LastThunder=-1.;
     uint32 NoiseState = 887219u;
     void RenderBlock(TArray<int16>& Out);
 };

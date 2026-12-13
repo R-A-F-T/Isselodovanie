@@ -70,7 +70,7 @@ bool FAlderSimulation::Init(FString &Error)
         Error = UTF8_TO_TCHAR(Impl->Error(Impl->VM));
         return false;
     }
-    for (const TCHAR *Name : {TEXT("fleet.js"), TEXT("things.js"), TEXT("pastimes.js"), TEXT("tract.js"), TEXT("yard.js"), TEXT("sim.js"), TEXT("entry.js")})
+    for (const TCHAR *Name : {TEXT("fleet.js"), TEXT("things.js"), TEXT("pastimes.js"), TEXT("tract.js"), TEXT("yard.js"), TEXT("nature.js"), TEXT("estate.js"), TEXT("club.js"), TEXT("outing.js"), TEXT("boat.js"), TEXT("sim.js"), TEXT("entry.js")})
     {
         // Scripts are authored as UTF-8. Preserve Cyrillic exactly, independent of OS locale.
         TArray<uint8> Code;

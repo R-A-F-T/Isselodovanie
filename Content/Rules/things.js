@@ -12,6 +12,52 @@
   const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
   const maxDrops = 80;
   const capacity = {cargo:24,glovebox:4};
+  const edible=(name,description,verb='Съесть')=>({name,description,verb,usable:true});
+  const keepsake=(name,description)=>({name,description,usable:false});
+  const items={
+    mors:edible('Ягодный морс','Смородина и лесная ягода. Можно оставить другу в бардачке.','Выпить'),
+    soup:edible('Уха','Походная порция с кусочками речной рыбы.'),
+    mushroom_mix:edible('Грибная похлёбка','Горячая похлёбка в эмалированной кружке.'),
+    shashlik:edible('Шашлык','Мясо с мангала во дворе бани.'),
+    grilled_fish:edible('Рыба на углях','С дымком, прямо с решётки.'),
+    lucky_charm:keepsake('Брелок с пером','Сувенир из леса. Подарите его напарнику или оставьте в машине.'),
+    mittens:keepsake('Варежки','Мягкая пара в подарок друзьям.'),
+    case_rod:keepsake('Поплавок','Лёгкий поплавок из птичьего пера. Памятный сувенир с берега.')
+  };
+  const make=(item,ingredients)=>({item,ingredients:Object.entries(ingredients).map(([key,count])=>({item:key,count}))});
+  const recipes=[
+    make('mors',{berries:2,water:1}),make('soup',{fish:1,water:1}),
+    make('mushroom_mix',{mushroom:2,water:1}),make('lucky_charm',{antler:1,feather:1}),
+    make('mittens',{fur:2}),make('case_rod',{feather:1})
+  ];
+  function allRecipes(){
+    return recipes.concat(globalThis.Outing?.recipes||[]).filter(r=>known(r?.item)&&Array.isArray(r.ingredients)&&r.ingredients.length&&
+      r.ingredients.every(i=>known(i.item)&&Number.isInteger(i.count)&&i.count>0));
+  }
+  // Validate the entire transaction before touching the bag. Two rapid
+  // requests can never spend the same fish or refill an empty bottle.
+  function consume(s,id,count=1){
+    if(!known(id)||!Number.isInteger(count)||count<=0)return false;
+    const batch=s.bag.filter(o=>o.item===id&&o.left>0).slice(0,count);
+    if(batch.length!==count)return false;
+    for(const obj of batch)remove(s,obj);
+    return true;
+  }
+  function craft(s,id){
+    const r=allRecipes().find(row=>row.item===id);
+    if(!r)return fail('Рецепт недоступен.');
+    if(s.inventory[id]>=99)return fail('В карманах нет места.');
+    const needed=new Map();
+    for(const i of r.ingredients)needed.set(i.item,(needed.get(i.item)||0)+i.count);
+    for(const [key,n] of needed){
+      if(s.bag.filter(o=>o.item===key&&o.left>0).length<n)return fail('Не хватает ингредиента «'+title(key)+'».');
+    }
+    for(const [key,n] of needed)consume(s,key,n);
+    add(s,id);
+    select(s,s.bag[s.bag.length-1]);
+    gesture(s,'unpack',.6);
+    return ok('Готово — '+title(id));
+  }
   function portions(item) {
     if(item==='beer_crate') return 12;
     if(item==='cigarettes') return 20;
@@ -100,12 +146,16 @@
           Object.assign(item,{along:clamp(finite(d.along),-2,2),across:clamp(finite(d.across),-1,1),
             driftX:clamp(finite(d.driftX),-50,50),driftZ:clamp(finite(d.driftZ),-50,50),
             lastSpeed:car.speed,lastHeading:car.heading,rest:false});
-          if(interior) item.floor=!!d.floor;
+          if(interior) {
+            item.floor=!!d.floor;
+            item.place=clamp(Math.trunc(finite(d.place)),0,2);
+            item.rollDegrees=clamp(finite(d.rollDegrees),-90,90);
+          }
         }
         return item;
       });
-    const quick=Array.isArray(s.quick) ? s.quick : ['beer_crate','cigarettes','water','lamp'];
-    s.quick=Array.from({length:4},(_,i)=>known(quick[i])&&quick.indexOf(quick[i])===i?quick[i]:'');
+    const quick=Array.isArray(s.quick) ? s.quick : ['beer_crate','cigarettes','water','lamp','rod'];
+    s.quick=Array.from({length:5},(_,i)=>known(quick[i])&&quick.indexOf(quick[i])===i?quick[i]:'');
     const selected=s.bag.find(o=>o.uid===s.hand?.uid && o.item===s.held)||s.bag.find(o=>o.item===s.held);
     select(s,selected);
     const a=s.smoke||{};
@@ -153,7 +203,7 @@
     a.exhale=Math.max(0,a.exhale-dt/2);
     const car=s.drive.id && s.vehicles.find(c=>c.id===s.drive.id);
     // Keep visual effect strength separate from particle count and local options.
-    const loss=!car ? 1.8 : car.windows ? .45+Math.abs(car.speed)*.05 : .035;
+    const loss=!car||twoWheels(car) ? 1.8 : car.windows ? .45+Math.abs(car.speed)*.05 : .035;
     a.air=clamp(a.air+dt*((car&&a.lit ? .013 : 0)+a.exhale*.25-loss*a.air),0,1);
   }
   function use(s,obj,single=false) {
@@ -189,7 +239,7 @@
       if(!obj.left) return fail('Бутылка пустая.');
       if(!obj.open) {
         obj.open=true; gesture(s,'open',.7);
-        return ok('Открыто. F — отпить.');
+        return ok('Открыто. E — отпить.');
       }
       const n=portions(id);
       obj.left--;
@@ -200,6 +250,12 @@
     if(id==='lamp') {
       s.effects.lamp=!s.effects.lamp;
       return ok(s.effects.lamp?'Фонарь включён.':'Фонарь выключен.');
+    }
+    if(items[id]?.verb) {
+      remove(s,obj);
+      const drink=items[id].verb==='Выпить';
+      gesture(s,drink?'drink':'eat',1.);
+      return ok(drink?'Морс выпит.':'Вкусно! Осталось порций — '+s.inventory[id]+'.');
     }
     if(id==='water') {
       remove(s,obj);
@@ -213,7 +269,7 @@
   // Cargo holds an ordered list. Passing an identity allows a stale UI request
   // to fail cleanly if another player took that item or changed the order.
   function storage(s,w,car,part,index) {
-    if(!car || !Object.hasOwn(capacity,part)) return fail('Хранилище не найдено.');
+    if(!car||twoWheels(car)||!Object.hasOwn(capacity,part)) return fail('Хранилище не найдено.');
     if(part==='cargo' ? !car.trunk||s.drive.id||dist(s.player,car)>4.5 : !car.glove||s.drive.id!==car.id)
       return fail(part==='cargo'?'Подойдите к открытому багажнику.':'Откройте бардачок из салона.');
     const list=car[part], data=car[part+'Data'];
@@ -255,11 +311,12 @@
 
   // Local roof geometry: height, half-length, half-width, offset towards nose.
   const roofs={lada:[1.44,.825,.67,-.15],skyline:[1.38,.775,.69,-.05],
-    niva:[1.62,1.225,.77,-.56],uaz:[2.05,1.79,.87,-.18]};
+    niva:[1.62,1.225,.77,-.56],uaz:[2.05,1.79,.87,-.18],camper:[2.45,1.6,.865,-.04]};
   // Matches CabinLayout in AlderVehicles.inl: seat X,Y, seat top, floor,
   // window centre and half-width, in local vehicle coordinates.
   const cabins={lada:[.17,-.325,.52,.24,1.09,.81],skyline:[.05,.35,.53,.22,1.05,.87],
     niva:[.18,-.40,.695,.35,1.2,.86],uaz:[1.04,-.42,1.025,.58,1.55,.97]};
+  const twoWheels=car=>car.model==='moped'||car.model==='bike';
   const radius=item=>item==='beer_crate' ? .23 : .055;
   function carPosition(d,c,along,height) {
     const u=Math.sin(c.heading),v=Math.cos(c.heading);
@@ -283,11 +340,22 @@
     d.along+=d.driftX*dt; d.across+=d.driftZ*dt;
     if(inside) {
       const [seatX,driverY,seat,floor]=cabins[c.model]||cabins.lada;
-      if(d.along>seatX+.22) d.floor=true;
-      const lo=d.floor?seatX+.28:seatX-.10, hi=d.floor?seatX+.56:seatX+.23;
+      const rear=!!d.place, heavy=d.item==='beer_crate';
+      const seatAlong=seatX-(rear?.82:0),seatAcross=d.place===2?driverY:-driverY;
+      if(d.along>seatAlong+.22 && !heavy) d.floor=true;
+      const lo=seatAlong+(d.floor?.28:-.10),hi=seatAlong+(d.floor?.56:.23);
       if(d.along<lo || d.along>hi) { d.along=clamp(d.along,lo,hi); d.driftX*=-.20; }
-      if(Math.abs(d.across+driverY)>.16) { d.across=-driverY+Math.sign(d.across+driverY)*.16; d.driftZ*=-.20; }
-      carPosition(d,c,d.along,d.floor?floor:seat);
+      if(Math.abs(d.across-seatAcross)>.16) { d.across=seatAcross+Math.sign(d.across-seatAcross)*.16; d.driftZ*=-.20; }
+      const bottle=!!Life.items[d.item].alcohol||d.item==='water';
+      if((bottle||heavy) && !d.rollDegrees && (d.floor||mag>(heavy?8:2.8))){
+        // Tip towards the impulse. An opened bottle only spills once, even
+        // when a long frame is split into many physics steps.
+        d.rollDegrees=d.driftX>0?1:-1;
+        if(!heavy&&d.open&&d.left)d.left--;
+      }
+      if(d.rollDegrees)d.rollDegrees=Math.sign(d.rollDegrees)*Math.min(90,Math.abs(d.rollDegrees)+dt*(heavy?250:415));
+      const lift=Math.abs(Math.sin((d.rollDegrees||0)*Math.PI/180))*(heavy?.208:.039);
+      carPosition(d,c,d.along,(d.floor?floor:seat)+lift);
       return;
     }
     carPosition(d,c,d.along+r[3],r[0]);
@@ -310,7 +378,7 @@
     for(let n=.55;n<=1.8;n+=.1) {
       d.x=p.x+n*u; d.z=p.z-n*v; d.h=0;
       for(const car of s.vehicles) {
-        if(Math.abs(car.speed)>.5||dist(d,car)>2.6) continue;
+        if(twoWheels(car)||Math.abs(car.speed)>.5||dist(d,car)>2.6) continue;
         const cs=Math.cos(car.heading),sn=Math.sin(car.heading),r=roofs[car.model]||roofs.lada;
         const dx=d.x-car.x,dz=d.z-car.z;
         const along=dx*sn-dz*cs-r[3],across=dx*cs+dz*sn;
@@ -334,22 +402,40 @@
     Object.assign(d,ground,{h:0,rest:true});
     return true;
   }
+  // Loose objects use the ground and vehicle collision layers. Keep this
+  // check on the host so a late network command cannot drop an object
+  // through the upper floor or collect one from below the pool.
+  function groundRestriction(s) {
+    const p=s.player;
+    if(p.transit) return 'Дождитесь конца перехода.';
+    if(p.upstairs) return 'Сначала спуститесь во двор.';
+    if(p.swimming) return 'Сначала выберитесь из бассейна.';
+    if(p.boat) return 'Сначала выйдите на берег.';
+    if(p.riding||s.social?.follow) return 'Сначала слезьте с плеч друга.';
+    return '';
+  }
   function release(s,w,obj,placing) {
+    const reason=groundRestriction(s);
+    if(reason) return fail(reason);
     if(s.drops.length>=maxDrops) return fail('Слишком много вещей на земле. Поднимите одну.');
     const p=s.player;
     const d={...obj,id:obj.uid,x:p.x,z:p.z,h:1.28,vx:0,vz:0,vh:0,heading:p.heading,roof:'',rest:false};
     const c=s.vehicles.find(car=>car.id===s.drive.id);
     if(c) {
       const [seatX,driverY,seat,,windowY,width]=cabins[c.model]||cabins.lada;
-      if(obj.item==='beer_crate'||obj.item==='rod') return fail('Габаритную вещь лучше убрать в багажник.');
+      if(twoWheels(c)&&placing)return fail('Здесь нет пассажирского места.');
+      if(obj.item==='rod'||(!placing&&obj.item==='beer_crate')) return fail('Габаритную вещь лучше убрать в багажник.');
       if(placing) {
-        if(s.drops.some(other=>other.cabin===c.id)) return fail('Сначала заберите вещь с пассажирского места.');
-        Object.assign(d,{cabin:c.id,along:seatX+.08,across:-driverY,driftX:0,driftZ:0,lastSpeed:c.speed,lastHeading:c.heading});
+        const places=obj.item==='beer_crate'?[1,2]:[0,1,2];
+        const place=places.find(n=>!s.drops.some(other=>other.cabin===c.id&&(other.place||0)===n));
+        if(place===undefined) return fail('На сиденьях нет места.');
+        Object.assign(d,{cabin:c.id,place,along:seatX+.08-(place?.82:0),across:place===2?driverY:-driverY,
+          rollDegrees:0,driftX:0,driftZ:0,lastSpeed:c.speed,lastHeading:c.heading});
         carPosition(d,c,d.along,seat);
       } else {
-        if(!c.windows) return fail('Сначала опустите стекло.');
+        if(!twoWheels(c)&&!c.windows) return fail('Сначала опустите стекло.');
         const side=Math.sign(driverY)*(s.drive.seat==='passenger'?-1:1);
-        d.across=side*(width+.22);
+        d.across=side*(twoWheels(c)?.6:width+.22);
         carPosition(d,c,seatX,windowY);
         if(!lineClear(s,w,c,d,c.id)) return fail('Окно перекрыто.');
         const u=Math.sin(c.heading),v=Math.cos(c.heading);
@@ -365,9 +451,11 @@
     }
     delete d.shortcut;
     s.drops.push(d); remove(s,obj); gesture(s,placing?'place':'toss',.4);
-    return ok((d.cabin?'На пассажирском месте: ':placing?'Поставлено: ':'Брошено: ')+title(d.item));
+    return ok((d.cabin?'В салоне — ':placing?'Поставлено: ':'Брошено: ')+title(d.item));
   }
   function pickup(s,w,id) {
+    const reason=groundRestriction(s);
+    if(reason) return fail(reason);
     const i=s.drops.findIndex(d=>d.id===id),d=s.drops[i];
     if(d?.cabin) {
       if(s.drive.id!==d.cabin) return fail('Заберите вещь из салона.');
@@ -423,6 +511,7 @@
     if(s.status!=='playing') return fail('Игра завершена.');
     if(command==='toggle-smoke') return smokeAction(s,command);
     if(s.tennis?.active) return fail('Сначала завершите партию.');
+    if(command==='craft') return craft(s,id);
     if(command==='pickup') return pickup(s,w,id);
     if(command==='stash') { select(s,null); return ok('Руки свободны.'); }
     if(['puff','ash','stub'].includes(command)) return smokeAction(s,command);
@@ -435,7 +524,7 @@
     }
     if(command==='slot'||command==='bind') {
       const [key,uid,...tail]=String(id).split('/');
-      if(!/^[1-4]$/.test(key)||tail.length||(command==='slot'&&uid!==undefined)) return fail('Выберите слот 1–4.');
+      if(!/^[1-5]$/.test(key)||tail.length||(command==='slot'&&uid!==undefined)) return fail('Выберите слот 1–5.');
       const slot=Number(key)-1;
       if(command==='bind') {
         // Dragging a specific bottle onto a slot must not equip it or replace
@@ -469,5 +558,5 @@
     const obj=instance(s,original.item,original);
     putInBag(s,obj);select(s,obj);return true;
   }
-  globalThis.Things={prepare,item,add,reclaim,drops,tickPlayer,storage,give};
+  globalThis.Things={items,get recipes(){return allRecipes();},prepare,item,add,consume,reclaim,drops,tickPlayer,storage,give};
 })();

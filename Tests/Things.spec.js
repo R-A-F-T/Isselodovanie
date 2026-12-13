@@ -127,7 +127,55 @@
     assert(!Things.item(s,w,'use','spawn-crate').ok);
     assert.equal(s.inventory.okhota,12);
     assert(!Things.add(s,'okhota',88));
-    assert(!Things.item(s,w,'bind','5').ok);
+    act('hold','lighter');act('bind','5');act('stash');act('slot','5');
+    assert.equal(s.held,'lighter');assert(!Things.item(s,w,'bind','6').ok);
+    sameInventory(s);
+  }
+
+  {
+    const {s,w,act}=session();
+    assert(Things.add(s,'fish'));
+    const water=s.inventory.water;
+    act('craft','soup');
+    assert.equal(s.inventory.water,water-1);
+    assert.equal(s.inventory.fish,0);assert.equal(s.held,'soup');
+    assert(!Things.item(s,w,'craft','soup').ok);
+    assert(!Things.item(s,w,'craft','constructor').ok);
+    assert(!Things.consume(s,'soup',2));
+    assert.equal(s.inventory.water,water-1);
+    assert.equal(Life.restore(JSON.stringify(s)).held,'soup');
+    act('use');assert.equal(s.inventory.soup,0);
+    sameInventory(s);
+  }
+
+  {
+    const {s,w,act}=session();
+    const car=s.vehicles[0];
+    act('pickup','spawn-crate');act('use');act('use');
+    assert(FleetRules.action(s,w,car.id,'seat').ok);
+    car.speed=13;act('place');act('place','beer_crate');act('place','lamp');
+    assert(!Things.item(s,w,'place','water').ok);
+    car.speed=0;
+    for(let i=0;i<60;i++) Things.drops(s,w,.02);
+    const loose=s.drops.filter(o=>o.cabin===car.id);
+    assert.equal(loose.length,3);
+    assert.equal(new Set(loose.map(o=>o.place)).size,3);
+    assert.equal(loose[0].left,3); assert.equal(loose[1].left,11);
+    assert.equal(Math.abs(loose[0].rollDegrees),90);
+    assert.equal(Math.abs(loose[1].rollDegrees),90);
+    const copy=Life.restore(JSON.stringify(s));
+    assert.equal(Math.abs(copy.drops.find(o=>o.id===loose[0].id).rollDegrees),90);
+    sameInventory(copy);
+  }
+
+  for(const model of ['bike','moped']){
+    const {s,w,act}=session();
+    const vehicle=s.vehicles.find(v=>v.model===model);
+    Object.assign(s.player,{x:vehicle.x+.9,z:vehicle.z});
+    assert(FleetRules.action(s,w,vehicle.id,'seat').ok);
+    act('hold','lighter');
+    assert(!Things.item(s,w,'place').ok);
+    act('drop');assert.equal(s.held,'');
     sameInventory(s);
   }
 
@@ -192,6 +240,51 @@
     const forward=flying.vx*Math.sin(car.heading)-flying.vz*Math.cos(car.heading);
     assert(Math.abs(forward-car.speed)<1e-6);
     sameInventory(s);
+  }
+
+  // T, G and inventory buttons share the same host-side check. A rejected
+  // command must leave the exact item and the current gesture intact.
+  {
+    const {s,w,act,run}=session();
+    act('slot','4');
+    const lamp=s.hand;
+    function blocked(){
+      const before=JSON.stringify([s.drops,s.bag,s.quick,s.gesture]);
+      for(const command of ['place','drop']){
+        for(const target of ['',lamp.uid]){
+          const answer=Things.item(s,w,command,target);
+          assert(!answer.ok && answer.message);
+        }
+      }
+      assert.equal(s.hand,lamp);
+      assert.equal(JSON.stringify([s.drops,s.bag,s.quick,s.gesture]),before);
+      sameInventory(s);
+    }
+    Object.assign(s.player,{x:109,z:-92.1});
+    assert(Life.interact(s,w,'estate-climb').ok);
+    run(.5);assert(s.player.transit);blocked();
+    run(1.5);assert(s.player.upstairs);blocked();
+    assert(Life.interact(s,w,'estate-descend').ok);run(2);
+    Object.assign(s.player,{x:107.9,z:-109.6});
+    assert(Life.interact(s,w,'estate-enter').ok);run(1);
+    assert(s.player.swimming);blocked();
+    assert(Life.interact(s,w,'estate-outside').ok);run(1);
+    const boat=s.boats[0];
+    Object.assign(s.player,{x:boat.dx,z:boat.dz});
+    assert(Life.interact(s,w,'boat-enter').ok);blocked();
+    assert(Life.interact(s,w,'boat-exit').ok);
+    const friend=Life.create(s.seed,'guest');
+    Life.share(s,friend);
+    Object.assign(s.player,{x:0,z:73});
+    assert(Outing.action(friend,w,'lift',[s]).ok);
+    assert(Outing.action(s,w,'accept',[friend]).ok);
+    blocked(); // Immediately after the invitation, before the next tick.
+    Life.step(s,w,{},.1,[{state:friend,input:{}}]);
+    assert(s.player.riding);blocked();
+    assert(!Things.item(s,w,'pickup','spawn-smokes').ok);
+    assert(Outing.action(s,w,'down',[friend]).ok);
+    act('place');act('pickup',lamp.uid);
+    act('drop');sameInventory(s);
   }
 
   // A placed object stays on a table, a thrown object cannot cross a wall,

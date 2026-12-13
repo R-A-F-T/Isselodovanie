@@ -9,7 +9,11 @@ const ease=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const ok=message=>({ok:true,message}), fail=message=>({ok:false,message});
 const pedestrian=.31;
+const small=c=>c.model==='bike'||c.model==='moped';
 const models={
+  bike:   {w:.69,d:1.82,axles:1.10,wheel:.345,mass:95,max:9.4,accel:2.1,turn:.64,rough:.69,lean:1.00},
+  moped:  {w:.75,d:1.93,axles:1.29,wheel:.304,mass:162,max:17,accel:3.85,turn:.58,rough:.71,lean:1.00},
+  camper: {w:2.10,d:4.20,axles:2.15,wheel:.302,mass:780,max:24,accel:0,turn:.00,rough:.51,lean:1.00},
   lada:   {w:1.66,d:4.15,axles:2.44,wheel:.287,mass:1050,max:36,accel:4.7,turn:.54,rough:.69,lean:1.00},
   skyline:{w:1.86,d:4.65,axles:2.77,wheel:.354,mass:1550,max:48,accel:7.8,turn:.52,rough:.52,lean:.68},
   niva:   {w:1.80,d:3.98,axles:2.32,wheel:.310,mass:1250,max:32,accel:4.3,turn:.58,rough:.95,lean:1.23},
@@ -17,6 +21,8 @@ const models={
 };
 const specs=c=>models[c.model]||models.lada;
 const defaults={
+  ignition:true,blower:false,wipers:0,hazards:false,interior:false,tint:false,tree:false,alloys:false,
+  fog:0,mud:0,stripe:0,tow:'',crush:0,yawKick:0,
   speed:0,steer:0,slip:0,wheelAngle:0,gear:0,rpm:850,impact:0,lastImpact:-10,damage:0,
   door_fl:false,door_fr:false,door_rl:false,door_rr:false,trunk:false,hood:false,glove:false,windows:false,lights:false,
   pitch:0,roll:0,bounce:0,bounceRate:0,odometer:0,braking:false,throttle:0,brake:0,surface:'asphalt'
@@ -31,9 +37,17 @@ function prepare(s){
     car.health=Number.isFinite(car.health)?clamp(car.health,0,100):100;
     car.speed=clamp(car.speed,-7,specs(car).max);
     car.damage=clamp(car.damage,0,100);
+    car.wipers=clamp(Math.trunc(car.wipers),0,3);
+    car.mud=clamp(car.mud,0,1);car.fog=clamp(car.fog,0,1);
+    car.stripe=clamp(Math.trunc(car.stripe),0,3);
+    car.yawKick=0;
+    if(car.id===car.tow||!s.vehicles.some(v=>v.id===car.tow&&!v.tow))car.tow='';
   }
   if(!s.drive)s.drive={id:null};
-  if(!s.drive.id||s.drive.seat!=='passenger')s.drive.seat='driver';
+  const current=s.vehicles.find(v=>v.id===s.drive.id);
+  if(current?.model==='camper')s.drive.id=null;
+  if(!s.drive.id||!['passenger','boot'].includes(s.drive.seat)||current&&small(current))s.drive.seat='driver';
+  if(current&&s.drive.seat==='boot')current.trunk=true;
   return s;
 }
 
@@ -161,7 +175,9 @@ function inWater(w,x,z){
   }
   return null;
 }
+function aboveRoad(p){return p.upstairs||p.transit||p.swimming||p.riding;}
 function clear(s,w,x,z,r=pedestrian,ignoreCarId=null,above=0){
+  if(w.crossing?.(s.elapsed,x,z,r))return false;
   if(Math.max(Math.abs(x),Math.abs(z))+r>=w.halfSize)return false;
   const p={x,z};
   for(const b of index(w).objects.get(key(x,z))||empty){
@@ -178,12 +194,13 @@ function clear(s,w,x,z,r=pedestrian,ignoreCarId=null,above=0){
 }
 function walkable(s,w,x,z){
   for(const other of participants.get(w)||empty){
-    if(other!==s&&!other.drive.id&&(x-other.player.x)**2+(z-other.player.z)**2<(2*pedestrian)**2)return false;
+    if(other!==s&&!other.drive.id&&!aboveRoad(other.player)&&(x-other.player.x)**2+(z-other.player.z)**2<(2*pedestrian)**2)return false;
   }
   return clear(s,w,x,z)&&(s.season==='winter'||onDock(x,z)||!inWater(w,x,z));
 }
 function contact(s,w,grid,car,p){
   const a=rect(p,car.w&&car.d?car:specs(car)),{x,z}=p;
+  if(w.crossing?.(s.elapsed,x,z,a.b))return {nx:0,nz:Math.sign(z+455)||1};
   if(Math.abs(x)+Math.abs(a.v)*a.a+Math.abs(a.u)*a.b>=w.halfSize)return {nx:-Math.sign(x),nz:0};
   if(Math.abs(z)+Math.abs(a.u)*a.a+Math.abs(a.v)*a.b>=w.halfSize)return {nx:0,nz:-Math.sign(z)};
   for(const b of grid.objects.get(key(x,z))||empty){
@@ -203,7 +220,7 @@ function contact(s,w,grid,car,p){
     }
   }
   for(const actor of participants.get(w)||empty){
-    if(actor.drive.id)continue;
+    if(actor.drive.id||aboveRoad(actor.player))continue;
     const hit=circleBox(actor.player,pedestrian,a);
     if(hit)return {nx:-hit.nx,nz:-hit.nz,person:true};
   }
@@ -220,7 +237,7 @@ function contact(s,w,grid,car,p){
 }
 
 function canMoveTraffic(s,w,vehicle,p){
-  if(!s.drive.id&&circleBox(s.player,pedestrian,rect(p,vehicle)))return false;
+  if(!s.drive.id&&!aboveRoad(s.player)&&circleBox(s.player,pedestrian,rect(p,vehicle)))return false;
   return !contact(s,w,index(w),vehicle,p);
 }
 function vehicleContact(car,p,radius){
@@ -242,10 +259,58 @@ function damage(s,c,normalSpeed){
   if(normalSpeed<1.6||s.elapsed-c.lastImpact<.32)return;
   c.lastImpact=s.elapsed;c.impact++;
   const amount=clamp(Math.round(.22*(normalSpeed-1)**2),1,52);
+  c.crush=Math.sign(c.speed||1);
   c.health=Math.max(0,c.health-amount);
   c.damage=Math.min(100,c.damage+amount);
   c.pitch=clamp(c.pitch-Math.sign(c.speed)*Math.min(3,normalSpeed*.18),-5,5);
   c.bounceRate=-Math.min(.7,normalSpeed*.04);
+}
+// Collision response on a moving traffic car. Velocities are resolved along
+// the contact normal, with only a small fraction of elastic rebound. The
+// lane follower integrates longitudinal and lateral energy before steering back.
+function trafficImpact(s,w,car,npc,nx,nz,closing){
+  if(closing<=.001)return 0;
+  const m=specs(car).mass,n=npc.mass||1610;
+  const impulse=closing*(closing>1.5?1.035:1);
+  const delta=impulse*m/(m+n);
+  const sin=Math.sin(npc.heading),cos=Math.cos(npc.heading);
+  npc.speed=clamp((npc.speed||0)-delta*(nx*sin-nz*cos),-13,43);
+  npc.slip=clamp((npc.slip||0)-delta*(nx*cos+nz*sin),-9,9);
+  if(closing>1.6){
+    const moment=clamp(((car.x-npc.x)*nz-(car.z-npc.z)*nx)*.5,-1,1);
+    npc.spin=clamp((npc.spin||0)-moment*delta*.13,-1.7,1.7);
+    npc.shock=Math.min(3,.45+closing*.08);
+    npc.dent=clamp((npc.dent||0)+delta*.019,0,1);
+    npc.braking=true;
+    car.yawKick=clamp(car.yawKick-moment*(impulse-delta)*.085,-1.25,1.25);
+    damage(s,car,impulse-delta);
+  }
+  return impulse-delta;
+}
+
+// The traffic car may be the one to arrive at the contact first. Test
+// against the same hulls used by players instead of erasing its speed.
+function advanceTraffic(s,w,npc,next){
+  const grid=index(w),hit=contact(s,w,grid,npc,next);
+  if(!hit)return true;
+  if(!hit.other||hit.traffic){npc.speed=npc.slip=npc.spin=0;return false;}
+  const car=hit.other,nx=-hit.nx,nz=-hit.nz;
+  const sin=Math.sin(car.heading),cos=Math.cos(car.heading);
+  const u=Math.sin(npc.heading),v=Math.cos(npc.heading);
+  const nc=(sin*nx-cos*nz)*car.speed+(cos*nx+sin*nz)*car.slip;
+  const nv=(u*nx-v*nz)*npc.speed+(v*nx+u*nz)*(npc.slip||0);
+  const delta=trafficImpact(s,w,car,npc,nx,nz,nv-nc);
+  if((participants.get(w)||empty).some(q=>q.drive.id===car.id&&q.drive.seat==='driver')){
+    car.speed=clamp(car.speed+(sin*nx-cos*nz)*delta,-7,specs(car).max);
+    car.slip=clamp(car.slip+(cos*nx+sin*nz)*delta,-12,12);
+  }else{
+    // Momentum against a parked car is dissipated by its tyres.
+    const d=Math.min(.46,delta*.044);
+    const pushed={x:car.x+nx*d,z:car.z+nz*d,heading:car.heading};
+    if(!contact(s,w,grid,car,pushed)){Object.assign(car,pushed);syncSite(w,car);}
+    car.yawKick=0;
+  }
+  return false;
 }
 function move(s,w,grid,c,dx,dz,angle,dt){
   const at=t=>({x:c.x+dx*t,z:c.z+dz*t,heading:c.heading+angle*t});
@@ -269,7 +334,8 @@ function move(s,w,grid,c,dx,dz,angle,dt){
   const ratio=other&&!traffic?specs(c).mass/(specs(other).mass+specs(c).mass):0;
   const rebound=closing>1.6&&!hit.person?.14:0;
   const old=c.impact;
-  if(!hit.person)damage(s,c,closing*(moving?1-ratio:1));
+  const roadDelta=traffic?trafficImpact(s,w,c,other,nx,nz,closing):0;
+  if(!traffic&&!hit.person)damage(s,c,closing*(moving?1-ratio:1));
   if(c.impact!==old&&Array.isArray(s.events)){
     s.events.push(c.name+' · удар, кузов '+Math.round(c.health)+'%');
     if(s.events.length>35)s.events.shift();
@@ -292,7 +358,7 @@ function move(s,w,grid,c,dx,dz,angle,dt){
     }
   }
   const friction=1-clamp(closing*.012,.025,.32);
-  const after=moving?normal+closing*(1+rebound)*(1-ratio):Math.max(0,normal)+closing*rebound;
+  const after=traffic?normal+roadDelta:moving?normal+closing*(1+rebound)*(1-ratio):Math.max(0,normal)+closing*rebound;
   const x=(vx-nx*normal)*friction+nx*after;
   const z=(vz-nz*normal)*friction+nz*after;
   const u=Math.sin(c.heading),v=Math.cos(c.heading);
@@ -303,6 +369,7 @@ function move(s,w,grid,c,dx,dz,angle,dt){
   if(!contact(s,w,grid,c,glide))Object.assign(c,glide);
 }
 function instruments(c,m){
+  if(!c.ignition){c.gear=0;c.rpm=0;return;}
   const speed=Math.abs(c.speed);
   const limits=[0,7,13,19,25],ratio=m.max/36;
   if(c.speed<-.08)c.gear=-1;
@@ -327,12 +394,12 @@ function integrate(s,w,grid,c,input,dt){
   c.surface=surface(grid,c.x,c.z);
   const paved=c.surface==='asphalt',dirt=c.surface==='dirt';
   const rough=paved?1:dirt?.5+.5*m.rough:m.rough;
-  const weather=s.weather==='rain'?.77:s.weather==='snow'?.55:1;
+  const weather=(s.weather==='rain'||s.weather==='storm')?.77:s.weather==='snow'?.55:1;
   const grip=rough*weather;
   const drag=.32+.025*speed+.0012*speed*speed+(1-rough)*(.65+.16*speed);
-  const limit=pedal<0?7:m.max;
+  const limit=pedal<0?(small(c)?1.8:7):m.max;
   const push=m.accel*Math.min(1,grip*1.22)*Math.max(0,1-(speed/limit)**3);
-  const effort=c.braking?0:pedal*push;
+  const effort=c.braking||!c.ignition?0:pedal*push*(c.tow?.53:1);
   const loss=drag+(hand?7.4:brake?11.2*Math.abs(pedal):0)*(.38+.62*grip);
   c.speed=clamp(Math.sign(old)*Math.max(0,speed-loss*dt)+effort*dt,-7,m.max);
   if(!effort&&Math.abs(c.speed)<.08)c.speed=0;
@@ -342,11 +409,12 @@ function integrate(s,w,grid,c,input,dt){
   const steering=c.steer*m.turn/(1+(speed*.048)**2);
   const requested=c.speed/m.axles*Math.tan(steering);
   const turnLimit=(13*grip/(speed+2)+.18)*(hand?1.52:1);
-  const yaw=clamp(requested*(hand?1.45:1),-turnLimit,turnLimit);
+  const yaw=clamp(requested*(hand?1.45:1),-turnLimit,turnLimit)+c.yawKick;
+  c.yawKick*=Math.exp(-4.2*dt);if(Math.abs(c.yawKick)<.0001)c.yawKick=0;
   const damping=(hand?1.85:7.6)*grip;
   const drift=clamp(-yaw*c.speed/damping,-speed*.52,speed*.52);
   c.slip=ease(c.slip,drift,damping,dt);
-  if(speed<.08)c.slip=0;
+  if(speed<.08&&Math.abs(c.slip)<.08)c.slip=0;
   const heading=c.heading+yaw*dt,u=Math.sin(heading),v=Math.cos(heading);
   const dx=(u*c.speed+v*c.slip)*dt,dz=(-v*c.speed+u*c.slip)*dt;
   const fromX=c.x,fromZ=c.z;
@@ -355,6 +423,7 @@ function integrate(s,w,grid,c,input,dt){
   c.odometer+=travelled;
   c.wheelAngle=(c.wheelAngle+Math.sign(old||c.speed)*travelled/m.wheel)%(Math.PI*2);
   // Damped sprung mass, driven by distance rather than an idle time loop.
+  if(!paved)c.mud=Math.min(1,c.mud+travelled*((s.weather==='rain'||s.weather==='storm')?.008:.0017));
   const phase=c.odometer;
   const amp=(paved?.002:dirt?.02:.037)*Math.min(1,speed*.18);
   const bump=amp*(Math.sin(phase*1.15)+.43*Math.sin(phase*2.7));
@@ -362,12 +431,13 @@ function integrate(s,w,grid,c,input,dt){
   c.bounce=clamp(c.bounce+c.bounceRate*dt,-.06,.06);
   const acceleration=clamp((c.speed-old)/dt,-12,8);
   c.pitch=ease(c.pitch,acceleration*.17*m.lean,7,dt);
-  c.roll=ease(c.roll,clamp(-yaw*old*.24*m.lean,-5.5,5.5),6,dt);
+  const bank=small(c)?clamp(yaw*old*2.85,-23,23):clamp(-yaw*old*.24*m.lean,-5.5,5.5);
+  c.roll=ease(c.roll,bank,6,dt);
 }
 function drive(s,w,input,dt){
   const car=s.vehicles.find(v=>v.id===s.drive.id);
   if(!car||!(dt>0)||!Number.isFinite(dt))return;
-  if(s.drive.seat==='passenger'){occupy(s,car);return;}
+  if(s.drive.seat!=='driver'){occupy(s,car);return;}
   const grid=index(w);
   // A high-speed frame is split by both time and distance, so a pole
   // cannot be skipped on a slow machine or after a frame hitch.
@@ -388,6 +458,12 @@ function passage(s,w,c,from,to){
   return true;
 }
 function exitPoint(s,w,c){
+  if(s.drive.seat==='boot'){
+    for(const across of [0,-.7,.7]){
+      const p=point(c,-(specs(c).d*.5+.7),across);
+      if(walkable(s,w,p.x,p.z)&&passage(s,w,c,c,p))return p;
+    }
+  }
   const side=(c.model==='skyline'?1:-1)*(s.drive.seat==='passenger'?-1:1);
   const reach=specs(c).w*.5+.58;
   for(const sign of [side,-side])for(const offset of [.08,-.7,.78]){
@@ -450,10 +526,11 @@ function relocate(s,w,c,manual){
   if(!target)return false;
   park(c);
   Object.assign(c,target,{door_fl:false,door_fr:false,door_rl:false,door_rr:false,trunk:false,hood:false});
-  if(manual){c.health=100;c.damage=0;}
+  if(manual){c.health=100;c.damage=0;c.tow='';c.ignition=true;}
   c.surface=surface(grid,c.x,c.z);
   syncSite(w,c);
   if(s.drive.id===c.id)occupy(s,c);
+  if((participants.get(w)||empty).some(q=>q.drive.id===c.id&&q.drive.seat==='boot')||(s.drive.id===c.id&&s.drive.seat==='boot'))c.trunk=true;
   return true;
 }
 
@@ -478,12 +555,134 @@ function recover(s,w){
   }
   return s;
 }
+function detached(s,car){
+  car.tow='';
+  for(const other of s.vehicles)if(other.tow===car.id)other.tow='';
+}
+function towPoints(car,target){
+  const hitch=point(car,-specs(car).d*.5);
+  const nose=point(target,specs(target).d*.5);
+  return {hitch,nose,len:distance(hitch,nose)};
+}
+function towable(s,w,c,other){
+  if(small(other)||other===c||other.tow||Math.abs(other.speed)>.3||s.vehicles.some(v=>v.tow===other.id||v.tow===c.id))return false;
+  if((participants.get(w)||empty).some(q=>q.drive.id===other.id&&q.drive.seat==='driver'))return false;
+  const {hitch,nose,len}=towPoints(c,other);
+  if(len>5.5||len<.2||Math.cos(c.heading-other.heading)<.2)return false;
+  const dx=hitch.x-nose.x,dz=hitch.z-nose.z;
+  if(dx*Math.sin(c.heading)-dz*Math.cos(c.heading)<len*.43)return false;
+  for(let i=1;i<len*6;i++){
+    const p={x:nose.x+dx*i/(len*6),z:nose.z+dz*i/(len*6)};
+    for(const o of index(w).objects.get(key(p.x,p.z))||empty){
+      if(o.radius?distance(o,p)<o.radius:circleBox(p,.02,o))return false;
+    }
+  }
+  return true;
+}
+function pull(s,w,c,dt){
+  const target=s.vehicles.find(v=>v.id===c.tow);
+  if(!target||target===c||target.tow||(participants.get(w)||empty).some(q=>q.drive.id===target.id&&q.drive.seat==='driver')){
+    c.tow='';return;
+  }
+  const {hitch,nose,len}=towPoints(c,target);
+  if(len>7.5){c.tow='';return;}
+  const trailer=target.model==='camper',slack=trailer?.45:2.9;
+  if(len<=slack)return;
+  // Use a low take-up speed while hitching at rest. The drawbar then
+  // follows the towing car's road speed, with enough slack for corners.
+  const limit=Math.min(trailer?45:18,Math.abs(c.speed)+1.85);
+  const amount=Math.min(limit*dt,(len-slack)*dt*(trailer?40:14)),grid=index(w);
+  const dx=hitch.x-nose.x,dz=hitch.z-nose.z;
+  const yaw=clamp((dx*Math.cos(target.heading)+dz*Math.sin(target.heading))*amount/(len*specs(target).axles),-dt,dt);
+  const steps=Math.ceil(amount/.13);
+  for(let i=0;i<steps;i++){
+    const p={x:target.x+dx*amount/(steps*len),z:target.z+dz*amount/(steps*len),heading:target.heading+yaw/steps};
+    if(contact(s,w,grid,target,p)){c.speed*=Math.exp(-12*dt);if(len>5.8)c.tow='';break;}
+    Object.assign(target,p);
+    target.wheelAngle=(target.wheelAngle+amount/(steps*specs(target).wheel))%(Math.PI*2);
+  }
+  syncSite(w,target);
+}
+function tickCabins(s,w,dt){
+  const occupants=participants.get(w)||[s];
+  for(const c of s.vehicles){
+    if(c.tow)pull(s,w,c,dt);
+    if(small(c)||c.model==='camper')continue;
+    const wet=(s.weather==='rain'||s.weather==='storm')||s.weather==='snow'||s.weather==='fog';
+    let count=0,smoke=0;
+    for(const actor of occupants)if(actor.drive.id===c.id){count++;smoke+=actor.smoke?.air||0;}
+    const fresh=c.windows||c.door_fl||c.door_fr||c.door_rl||c.door_rr;
+    const vent=fresh?.6+Math.abs(c.speed)*.06:c.blower&&c.ignition?.75:0;
+    const fog=vent?0:Math.min(.92,(wet?.48*count:0)+smoke*.58);
+    c.fog=ease(c.fog,fog,.057+vent,dt);
+    if(c.fog<.0001)c.fog=0;
+  }
+}
+const wipeNames=['Авто','Выкл.','Медленно','Быстро'];
+function cabinActions(s,w){
+  const c=s.vehicles.find(v=>v.id===s.drive.id);
+  if(!c||s.drive.seat==='boot')return [];
+  const out=[],add=(id,label,enabled=true,reason='')=>out.push({id,label,enabled,reason:enabled?'':reason});
+  const stopped=Math.abs(c.speed)<.55,driver=s.drive.seat!=='passenger';
+  if(driver&&c.model!=='bike')add('ignition',c.ignition?'Заглушить двигатель':'Повернуть ключ',stopped,'Сначала остановитесь.');
+  if(small(c))return out;
+  add('wipers','Дворники · '+wipeNames[c.wipers]);
+  add('blower',c.blower?'Выключить обдув':'Обдув ветрового стекла',c.ignition,'Заведите двигатель.');
+  add('hazards',c.hazards?'Погасить аварийку':'Включить аварийку');
+  add('interior',c.interior?'Выключить плафон':'Зажечь плафон');
+  add('glove',c.glove?'Закрыть бардачок':'Открыть бардачок');
+  if(driver&&stopped){
+    const trailer=s.vehicles.find(v=>v.model==='camper');
+    const nearby=trailer&&distance(trailer,c)<10;
+    add('tow',c.tow?'Расцепить':nearby?'Подцепить прицеп или машину':'Прицепить машину сзади');
+  }
+  if(stopped){
+    add('tree',c.tree?'Снять ёлочку':'Повесить ёлочку');
+    add('tint',c.tint?'Снять тонировку':'Затонировать стёкла');
+    add('stripe','Полоса на кузове · '+['Без полосы','Белая','Красная','Чёрная'][c.stripe]);
+    add('alloys',c.alloys?'Поставить штатные диски':'Поставить литые диски');
+    add('wash','Смыть грязь',atService(w,c),'Подъедьте к гаражу или АЗС.');
+  }
+  return out;
+}
+function atService(w,c){
+  return (w.sites||empty).some(t=>(t.kind==='garage'||t.id==='tract-wash'||t.kind==='wash')&&distance(t,c)<13);
+}
+function cabin(s,w,c,part){
+  if(s.drive.id!==c.id)return fail('Сначала сядьте в машину.');
+  const option=cabinActions(s,w).find(a=>a.id===part);
+  if(!option?.enabled)return fail(option?.reason||'Действие недоступно.');
+  if(part==='tow'){
+    if(c.tow){c.tow='';return ok('Трос снят.');}
+    const target=s.vehicles.filter(v=>towable(s,w,c,v)).sort((a,b)=>distance(c,a)-distance(c,b))[0];
+    if(!target)return fail('Поставьте вторую машину носом к багажнику, оставьте зазор до 5 метров и освободите руль.');
+    c.tow=target.id;park(target);
+    return ok('На тросе · '+target.name);
+  }
+  if(part==='wipers'){c.wipers=(c.wipers+1)%4;return ok('Дворники · '+wipeNames[c.wipers]);}
+  if(part==='wash'){c.mud=0;return ok('Кузов чистый.');}
+  if(part==='stripe'){c.stripe=(c.stripe+1)%4;return ok('Полоса на кузове изменена.');}
+  c[part]=!c[part];
+  if(part==='ignition'){
+    c.rpm=c.ignition?850:0;
+    if(!c.ignition)c.blower=false;
+    return ok(c.ignition?'Двигатель работает.':'Двигатель заглушён.');
+  }
+  return ok(option.label+' · готово');
+}
 function action(s,w,id,part,slot){
   const c=s.vehicles.find(v=>v.id===id);
   if(!c||s.status!=='playing'||distance(s.player,c)>5.8)return fail('Подойдите к машине.');
   if(s.drive.id&&s.drive.id!==id)return fail('Сначала выйдите из своей машины.');
+  if(s.player.relax||aboveRoad(s.player))return fail('Сначала выйдите во двор.');
   if(s.tennis?.active||s.bath?.seated)return fail('Сначала встаньте или завершите партию.');
   const moving=Math.hypot(c.speed,c.slip)>.55;
+  if(s.drive.seat==='boot'&&part!=='seat')return fail('Сначала вылезьте из багажника.');
+  if(part==='trunk'&&c.trunk&&(participants.get(w)||empty).some(q=>q.drive.id===c.id&&q.drive.seat==='boot'))
+    return fail('В багажнике сидит друг.');
+  if(small(c)&&!['ignition','seat','recover','lights'].includes(part))return fail('Здесь только одно место.');
+  if(c.model==='camper'&&!['trunk','cargo','recover'].includes(part))return fail('Нужен тягач. Подгоните машину багажником к дышлу и выберите трос в меню водителя.');
+  if(['wipers','blower','interior','hazards','ignition','tint','tree','stripe','alloys','wash','tow'].includes(part))return cabin(s,w,c,part);
   if(part==='station'){
     if(s.drive.id!==id)return fail('Сначала сядьте в машину.');
     c.station=!c.station;
@@ -491,9 +690,18 @@ function action(s,w,id,part,slot){
   }
   if(part==='recover'){
     if(moving)return fail('Для помощи на дороге сначала остановитесь.');
+    detached(s,c);
     return relocate(s,w,c,true)?ok('Машина снова на ходу. Вещи на месте.'):fail('Не нашёл свободную площадку рядом.');
   }
   if(!s.drive.id&&!passage(s,w,c,s.player,c))return fail('Подойдите к машине без преграды.');
+  if(part==='boot'){
+    if(s.drive.id||!c.trunk)return fail('Откройте багажник снаружи.');
+    if(moving)return fail('Сначала остановитесь.');
+    if(distance(s.player,point(c,-specs(c).d*.5))>2.65)return fail('Подойдите к заднему бамперу.');
+    if((participants.get(w)||empty).some(q=>q.drive.id===c.id&&q.drive.seat==='boot'))return fail('Место уже занято.');
+    Object.assign(s.drive,{id:c.id,seat:'boot'});occupy(s,c);
+    return ok('Вы в багажнике · E — вылезти после остановки.');
+  }
   if(part==='seat'||part==='passenger'||part==='switch-seat'){
     if(moving)return fail('Сначала остановитесь.');
     if(part==='switch-seat'){
@@ -508,12 +716,16 @@ function action(s,w,id,part,slot){
       Object.assign(s.player,p,{moving:false,sprinting:false});
       return ok('Вы вышли из машины.');
     }else{
-      if(part==='seat')park(c);
+      if(part==='seat'){
+        park(c);
+        for(const v of s.vehicles)if(v.tow===c.id)v.tow='';
+      }
       Object.assign(s.drive,{id:c.id,seat:part==='passenger'?'passenger':'driver'});
       c.door_fl=c.door_fr=false;
       occupy(s,c);
     }
-    return ok(s.drive.seat==='driver'?'W/S — газ и тормоз · Space — ручник · Q — вид · Tab — радио · R — MP3':'Пассажирское место · Tab — пересесть за руль');
+    if(small(c))return ok('W — вперёд · A / D — руль · S — тормоз · Q — вид');
+    return ok(s.drive.seat==='driver'?'W/S — газ и тормоз · Space — ручник · Q — вид · J — радио · R — MP3':'Пассажирское место · J — пересесть за руль');
   }
   if(['door_fl','door_fr','door_rl','door_rr','trunk','hood','glove','windows','lights'].includes(part)){
     if(moving&&!['glove','windows','lights'].includes(part))return fail('Сначала остановитесь.');
@@ -530,5 +742,5 @@ function action(s,w,id,part,slot){
   return fail('Недоступно.');
 }
 
-window.FleetRules={prepare,drive,action,walkable,clear,recover,canMoveTraffic,setPlayers,vehicleContact};
+window.FleetRules={cabinActions,tickCabins,advanceTraffic,prepare,drive,action,walkable,clear,recover,canMoveTraffic,setPlayers,vehicleContact};
 })();

@@ -4,6 +4,11 @@
 #include "GameFramework/Actor.h"
 #include "AlderLandscape.generated.h"
 
+class UMaterialInstanceDynamic;
+class UMediaPlayer;
+class UMediaTexture;
+class UMediaSoundComponent;
+class UFileMediaSource;
 class FJsonObject;
 class FJsonValue;
 class FAlderScenery;
@@ -13,13 +18,14 @@ class UExponentialHeightFogComponent;
 class USkyAtmosphereComponent;
 class UPostProcessComponent;
 
-/** Native first-person scenery for the fictional Ontario survey district. */
+/** Native first-person scenery for the South Ural road district. */
 UCLASS()
 class ALONGLIFE_API AAlderLandscape : public AActor
 {
     GENERATED_BODY()
 public:
     AAlderLandscape();
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual ~AAlderLandscape() override;
     void Build(const TSharedPtr<FJsonObject>& World,int32 Seed);
     void Sync(const TSharedPtr<FJsonObject>& State,float Dt);
@@ -33,6 +39,13 @@ public:
     TSharedPtr<FJsonObject> UseTarget(const FVector& Eye,const FVector& Direction,const TSharedPtr<FJsonObject>& State) const;
 private:
     friend class FAlderScenery;
+    UPROPERTY(Transient) TObjectPtr<UMediaPlayer> EstatePlayer;
+    UPROPERTY(Transient) TObjectPtr<UMediaTexture> EstateVideo;
+    UPROPERTY(Transient) TObjectPtr<UFileMediaSource> EstateSource;
+    UPROPERTY(Transient) TObjectPtr<UMediaSoundComponent> EstateAudio;
+    // FAlderScenery itself is not a UObject. Keep even the currently unused
+    // palette entries alive across GC until the next complete scene rebuild.
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> RuntimeMaterials;
     TSharedPtr<FAlderScenery> Scenery;
     UPROPERTY() TObjectPtr<UDirectionalLightComponent> Sun;
     UPROPERTY() TObjectPtr<USkyLightComponent> Sky;

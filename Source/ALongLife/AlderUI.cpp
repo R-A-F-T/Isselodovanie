@@ -1,5 +1,10 @@
 #include "AlderUI.h"
 #include "AlderController.h"
+#include "AlderLandscape.h"
+#include "Kismet/GameplayStatics.h"
+#include "ProceduralMeshComponent.h"
+#include "Rendering/SlateRenderer.h"
+#include "Widgets/Layout/SBackgroundBlur.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -33,9 +38,9 @@ FLinearColor RGB(uint8 R,uint8 G,uint8 B,uint8 A=255)
 {
     return FLinearColor::FromSRGBColor(FColor(R,G,B,A));
 }
-const FLinearColor Ink=RGB(17,24,34), PanelInk=RGB(20,29,42,249), Paper=RGB(255,251,238),
-    Aqua=RGB(161,208,239), Muted=RGB(177,191,209), Copper=RGB(255,188,100), Rule=RGB(54,73,93),
-    Backdrop=RGB(14,22,32,220), SignBlue=RGB(38,88,157);
+const FLinearColor Ink=RGB(20,21,24), PanelInk=RGB(26,27,30,247), Paper=RGB(255,251,238),
+    Aqua=RGB(169,207,204), Muted=RGB(183,185,189), Copper=RGB(249,183,94), Rule=RGB(68,69,72),
+    Backdrop=RGB(19,20,23,227), SignBlue=RGB(38,88,157);
 
 J Obj(const TSharedPtr<FJsonValue>& V)
 {
@@ -82,6 +87,11 @@ J CarFor(AAlderController* C,const FString& Id)
     return Id.IsEmpty()?J():ById(Array(C->State,TEXT("vehicles")),Id);
 }
 FString Driving(AAlderController* C){return Str(Child(C->State,TEXT("drive")),TEXT("id"));}
+bool Riding(AAlderController* C)
+{
+    const auto Model=Str(CarFor(C,Driving(C)),TEXT("model"));
+    return Model==TEXT("bike")||Model==TEXT("moped");
+}
 bool Bulky(const FString& Type){return Type==TEXT("beer_crate")||Type==TEXT("rod");}
 int32 PlayerCount(AAlderController* C)
 {
@@ -151,13 +161,13 @@ TSharedRef<SButton> Button(const FString& Caption,TFunction<void()> Callback,boo
     // Solid fills keep labels legible independently of the desktop's default Slate theme.
     auto Palette=[](FLinearColor Normal,FLinearColor Hover,FLinearColor Pressed){
         FButtonStyle Style=FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
-        Style.SetNormal(FSlateRoundedBoxBrush(Normal,3.f));
-        Style.SetHovered(FSlateRoundedBoxBrush(Hover,3.f));
-        Style.SetPressed(FSlateRoundedBoxBrush(Pressed,3.f));
+        Style.SetNormal(FSlateRoundedBoxBrush(Normal,6.f));
+        Style.SetHovered(FSlateRoundedBoxBrush(Hover,6.f));
+        Style.SetPressed(FSlateRoundedBoxBrush(Pressed,6.f));
         return Style;
     };
     static const FButtonStyle Main=Palette(Copper,RGB(255,209,148),RGB(222,159,74));
-    static const FButtonStyle Secondary=Palette(RGB(44,63,85),RGB(60,86,118),RGB(35,51,70));
+    static const FButtonStyle Secondary=Palette(RGB(48,50,54),RGB(68,70,75),RGB(39,40,44));
     return SNew(SButton).ButtonStyle(Primary ? &Main : &Secondary).IsEnabled(Enabled).ContentPadding(FMargin(12,8))
         .OnClicked_Lambda([Callback=MoveTemp(Callback)](){Callback();return FReply::Handled();})
         [Label(Caption,14,Primary ? Ink : Paper,true)];
@@ -176,6 +186,8 @@ void Row(const TSharedRef<SVerticalBox>& List,const FString& Name,const FString&
     if(Action.IsValid()) R->AddSlot().AutoWidth().VAlign(VAlign_Center)[Action.ToSharedRef()];
     Add(List,R,8);Add(List,Line(),0);
 }
+
+#include "AlderInspect.inl"
 
 // Only send the instance ID when dropping. Cancelling a drag never changes the hand or moves a bottle.
 class FPocketDrag : public FGameDragDropOperation
@@ -237,13 +249,17 @@ private:
 class SThingIcon : public SLeafWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SThingIcon) {}
+    SLATE_BEGIN_ARGS(SThingIcon) : _Side(38.f),_Controller(nullptr) {}
         SLATE_ARGUMENT(FString, TypeId)
         SLATE_ARGUMENT(FString, Uid)
         SLATE_ARGUMENT(FString, Caption)
+        SLATE_ARGUMENT(float, Side)
+        SLATE_ARGUMENT(AAlderController*, Controller)
     SLATE_END_ARGS()
     void Construct(const FArguments& Args)
     {
+        IconOwner=Args._Controller;
+        Side=Args._Side>0?Args._Side:38.f;
         TypeId=Args._TypeId;
         Uid=Args._Uid;
         Caption=Args._Caption;
@@ -252,19 +268,29 @@ public:
     virtual FReply OnMouseButtonDown(const FGeometry&,const FPointerEvent& E) override
     {
         if(Uid.IsEmpty()||E.GetEffectingButton()!=EKeys::LeftMouseButton)return FReply::Unhandled();
-        return FReply::Handled().DetectDrag(AsShared(),EKeys::LeftMouseButton);
+        return FReply::Handled().CaptureMouse(AsShared()).DetectDrag(AsShared(),EKeys::LeftMouseButton);
+    }
+    virtual FReply OnMouseButtonUp(const FGeometry&,const FPointerEvent& E) override
+    {
+        if(!HasMouseCapture()||E.GetEffectingButton()!=EKeys::LeftMouseButton)return FReply::Unhandled();
+        auto* C=IconOwner.Get();
+        if(C&&C->Panel==TEXT("Bag")&&!Uid.IsEmpty())C->ItemAction(TEXT("hold"),Uid);
+        return FReply::Handled().ReleaseMouseCapture();
     }
     virtual FReply OnDragDetected(const FGeometry&,const FPointerEvent&) override
     {
         if(Uid.IsEmpty())return FReply::Unhandled();
         return FReply::Handled().BeginDragDrop(FPocketDrag::New(Uid,Caption));
     }
-    virtual FVector2D ComputeDesiredSize(float) const override {return FVector2D(38,38);}
+    virtual FVector2D ComputeDesiredSize(float) const override {return FVector2D(Side,Side);}
     virtual int32 OnPaint(const FPaintArgs&,const FGeometry& G,const FSlateRect&,
         FSlateWindowElementList& Out,int32 Layer,const FWidgetStyle&,bool) const override
     {
+        const FVector2f Size(G.GetLocalSize());
+        const float Zoom=FMath::Min(Size.X,Size.Y)/38.f;
+        const FVector2f Offset=(Size-FVector2f(38*Zoom))*.5f;
         auto Rect=[&](int32 Level,float X,float Y,float W,float H,FLinearColor Color){
-            FSlateDrawElement::MakeBox(Out,Layer+Level,G.ToPaintGeometry(FVector2f(W,H),FSlateLayoutTransform(FVector2f(X,Y))),
+            FSlateDrawElement::MakeBox(Out,Layer+Level,G.ToPaintGeometry(FVector2f(W,H)*Zoom,FSlateLayoutTransform(Offset+FVector2f(X,Y)*Zoom)),
                 White(),ESlateDrawEffect::None,Color);
         };
         const auto Glass=RGB(90,158,118), Red=RGB(222,81,58);
@@ -285,20 +311,81 @@ public:
         }else if(TypeId==TEXT("rod")){
             Rect(0,8,7,3,27,Copper); Rect(0,8,6,20,2,Copper);
             Rect(0,26,8,1,14,Muted); Rect(1,24,21,5,7,Paper); Rect(2,24,20,5,3,Red);
-        }else if(TypeId==TEXT("fish")){
-            Rect(0,5,16,30,7,Aqua); Rect(0,12,13,16,13,Aqua);
-            Rect(0,6,12,4,15,Aqua); Rect(2,27,17,3,3,Ink);
+        }else if(TypeId==TEXT("shashlik")){
+            Rect(0,18,3,2,27,Muted);Rect(1,17,28,4,8,Copper);
+            for(int32 I=0;I<4;I++){
+                Rect(1,13+(I%2),6+I*5,10,4,RGB(191,88,45));
+                Rect(2,15,7+I*5,3,1,Copper);
+            }
+        }else if(TypeId==TEXT("mushroom")){
+            Rect(0,15,16,8,16,Paper); Rect(1,5,12,28,7,Copper);
+            Rect(1,9,8,20,5,Copper); Rect(2,12,10,5,2,Paper);
+        }else if(TypeId==TEXT("berries")){
+            Rect(0,18,5,2,10,Glass);Rect(0,12,6,6,4,Glass);
+            for(int32 I=0;I<7;I++){
+                const float PX=12+7*(I%3)+(I==6?7:0), PY=16+6*(I/3);
+                Rect(1,PX-3,PY-3,6,6,Red);Rect(2,PX-2,PY-2,2,2,Paper);
+            }
+        }else if(TypeId==TEXT("soup")||TypeId==TEXT("mors")||TypeId==TEXT("mushroom_mix")){
+            Rect(0,24,13,9,11,Muted);Rect(1,26,15,5,7,Ink);Rect(1,7,10,20,20,Paper);
+            Rect(2,8,10,18,4,TypeId==TEXT("mors")?Red:Copper);Rect(2,7,23,20,3,Glass);
+        }else if(TypeId==TEXT("fur")||TypeId==TEXT("mittens")){
+            for(int32 I=0;I<2;I++){
+                Rect(0,6+I*14,7,11,21,Copper);Rect(1,6+I*14,25,11,6,Paper);
+                Rect(1,4+I*18,16,4,6,Copper);Rect(2,9+I*14,12,5,6,Red);
+            }
+        }else if(TypeId==TEXT("antler")){
+            Rect(0,18,8,3,24,Copper);Rect(1,10,14,9,3,Copper);Rect(1,8,7,3,10,Paper);
+            Rect(0,20,21,9,3,Copper);Rect(1,26,12,3,10,Paper);
+        }else if(TypeId==TEXT("feather")||TypeId==TEXT("lucky_charm")||TypeId==TEXT("case_rod")){
+            Rect(0,18,5,2,29,Copper);
+            for(int32 I=0;I<6;I++)Rect(1,12+(I%2),7+3*I,14,2,Paper);
+            if(TypeId!=TEXT("feather"))Rect(2,14,23,10,6,Red);
+        }else if(TypeId==TEXT("speaker")){
+            Rect(0,4,12,30,18,RGB(95,109,117));Rect(1,5,13,28,16,Ink);
+            Rect(0,11,8,16,2,Muted);Rect(0,11,10,2,3,Muted);Rect(0,25,10,2,3,Muted);
+            for(int32 I=0;I<2;I++){
+                Rect(2,7+14*I,16,10,10,Copper);Rect(3,8+14*I,17,8,8,RGB(64,68,72));
+                Rect(4,10+14*I,19,4,4,Ink);
+            }
+            Rect(3,17,27,4,1,Red);
+        }else if(TypeId==TEXT("coupon")||TypeId==TEXT("trophy")){
+            if(TypeId==TEXT("trophy"))Rect(0,13,24,12,10,Red);
+            Rect(1,7,10,24,16,Copper);Rect(1,10,7,18,22,Copper);Rect(2,11,10,16,16,RGB(35,82,75));
+            Rect(3,18,12,2,12,Paper);Rect(3,16,15,6,2,Paper);Rect(3,14,18,10,2,Paper);
+        }else if(TypeId.StartsWith(TEXT("field_"))){
+            const auto Cloth=TypeId==TEXT("field_bow")?Glass:TypeId==TEXT("field_zoom")?RGB(91,104,161):RGB(170,105,66);
+            Rect(0,4,12,30,17,Cloth);Rect(0,13,9,12,3,Muted);Rect(1,4,19,30,1,Ink);
+            for(int32 I=0;I<2;I++){
+                Rect(2,9+17*I,12,3,17,Ink);Rect(3,9+17*I,17,3,5,Copper);
+            }
+            Rect(3,15,17,8,6,Paper);Rect(4,17,19,4,2,Cloth);
+        }else if(TypeId==TEXT("camera")){
+            Rect(0,6,11,26,17,Muted);Rect(1,9,8,9,5,Paper);
+            Rect(1,14,13,12,12,Ink);Rect(2,16,15,8,8,Aqua);
+            Rect(3,18,17,4,4,RGB(24,56,76));Rect(3,27,10,3,3,Red);Rect(2,7,16,4,10,Ink);
+        }else if(TypeId==TEXT("fish")||TypeId==TEXT("grilled_fish")){
+            const auto FishColor=TypeId==TEXT("fish")?Aqua:Copper;
+            Rect(0,5,16,30,7,FishColor);Rect(0,12,13,16,13,FishColor);
+            Rect(0,6,12,4,15,FishColor);Rect(2,27,17,3,3,Ink);
+            if(TypeId==TEXT("grilled_fish"))for(int32 I=0;I<3;I++)Rect(1,15+4*I,16,2,8,RGB(127,75,27));
         }else if(TypeId==TEXT("cash")){
             Rect(0,4,10,30,18,Glass); Rect(1,6,12,26,14,Paper); Rect(2,15,14,8,10,Glass);
         }else if(!TypeId.IsEmpty()){
             const bool Clear=TypeId==TEXT("water")||TypeId==TEXT("five_lakes")||TypeId==TEXT("nemiroff")||TypeId==TEXT("russian_standard");
             Rect(0,16,5,6,10,Clear?Aqua:Glass); Rect(1,12,13,14,20,Clear?Aqua:Glass);
-            Rect(2,16,4,6,3,Paper);Rect(2,12,18,14,9,TypeId==TEXT("okhota")?Red:Paper); Rect(3,14,21,10,3,Ink);
+            const auto Band=TypeId==TEXT("okhota")?Red:TypeId==TEXT("garage_lemon")?Copper:
+                TypeId==TEXT("baltika9")?SignBlue:TypeId==TEXT("water")?RGB(59,144,191):Paper;
+            Rect(2,16,4,6,3,Paper);Rect(2,12,18,14,9,Band);
+            Rect(3,15,21,8,3,TypeId==TEXT("baltika9")?Paper:Ink);
+            Rect(3,13,14,1,17,RGB(252,252,239,134));Rect(2,16,9,6,2,Band);
         }
-        return Layer+3;
+        return Layer+4;
     }
 private:
     FString TypeId,Uid,Caption;
+    float Side=38.f;
+    TWeakObjectPtr<AAlderController> IconOwner;
 };
 
 // A vehicle's live position comes from the current snapshot. Never mutate the map just to render a pin.
@@ -315,6 +402,7 @@ TArray<J> MapSites(AAlderController* C)
 }
 J Destination(AAlderController* C)
 {
+    if(const J Route=Child(C->State,TEXT("race")))return Route;
     if(C->WaypointId.IsEmpty())return {};
     if(const J Car=CarFor(C,C->WaypointId))return Car;
     return ById(Array(C->WorldData,TEXT("sites")),C->WaypointId);
@@ -333,7 +421,8 @@ struct FRouteView
             return;
         }
         // Fit the extent of the route, not a hard-coded town-sized square.
-        float MinX=-145,MaxX=145,MinZ=-145,MaxZ=145;
+        const float Half=Num(C->WorldData,TEXT("halfSize"),1800.f);
+        float MinX=-Half,MaxX=Half,MinZ=-Half,MaxZ=Half;
         auto Include=[&](float X,float Z){
             MinX=FMath::Min(MinX,X); MaxX=FMath::Max(MaxX,X);
             MinZ=FMath::Min(MinZ,Z); MaxZ=FMath::Max(MaxZ,Z);
@@ -478,13 +567,17 @@ FString RouteInfo(AAlderController* C)
     const float Relative=FMath::UnwindDegrees(FMath::RadiansToDegrees(FMath::Atan2(X,-Z)-Num(Player,TEXT("heading"))));
     const TCHAR* Bearing=FMath::Abs(Relative)<18?TEXT("прямо"):FMath::Abs(Relative)>146?TEXT("позади"):Relative>0?TEXT("правее"):TEXT("левее");
     const float Distance=Range(T,Player);
-    return Str(T,TEXT("name"))+TEXT("   /   ")+(Distance<4.f?FString(TEXT("На месте")):DistanceLabel(Distance)+TEXT("  •  ")+Bearing);
+    const auto Social=Child(C->State,TEXT("social"));
+    const FString Name=Flag(Social,TEXT("racing"))?FString(Flag(Social,TEXT("launched"))?TEXT("Финиш"):TEXT("Старт")):Str(T,TEXT("name"));
+    return Name+TEXT("   /   ")+(Distance<4.f?FString(TEXT("На месте")):DistanceLabel(Distance)+TEXT("  •  ")+Bearing);
 }
 FString ItemVerb(AAlderController* C,const J& Instance)
 {
     const auto Type=Str(Instance,TEXT("item"));
     if(Type==TEXT("lamp"))return Flag(Child(C->State,TEXT("effects")),TEXT("lamp"))?TEXT("Выключить"):TEXT("Включить");
     if(Type==TEXT("water"))return TEXT("Выпить");
+    const auto Verb=Str(Child(Child(C->Definitions,TEXT("items")),Type),TEXT("verb"));
+    if(!Verb.IsEmpty())return Verb;
     if(Type==TEXT("beer_crate"))return Num(Instance,TEXT("left"))>0.f?TEXT("Достать бутылку"):TEXT("");
     if(Type==TEXT("cigarette")||Type==TEXT("cigarettes")||Type==TEXT("lighter"))
         return Flag(Child(C->State,TEXT("smoke")),TEXT("lit"))?TEXT("Затянуться"):TEXT("Закурить");
@@ -522,12 +615,13 @@ public:
         }
         if(!C->bPlayingSession||C->Panel==TEXT("Restart")||C->Panel==TEXT("Title")||C->Panel==TEXT("Guide"))
             return FReply::Unhandled();
-        if(K==EKeys::Tab&&C->Panel==TEXT("Actions")){
+        if(K==EKeys::J&&C->Panel==TEXT("Actions")){
             if(!Event.IsRepeat())C->Back();
             return FReply::Handled();
         }
         FName P=NAME_None;
-        if(K==EKeys::I)P=TEXT("Bag");
+        if(K==EKeys::I||K==EKeys::Tab)P=TEXT("Bag");
+        else if(K==EKeys::K)P=TEXT("Phone");
         else if(K==EKeys::M)P=TEXT("Map");
         if(P.IsNone())return FReply::Unhandled();
         if(!Event.IsRepeat()){
@@ -543,7 +637,7 @@ public:
         if(!Changed&&!Dirty&&(LastPanel==TEXT("Play")||SeenRevision==C->Revision))return;
         if(Changed){
             LastPanel=C->Panel;
-            bLan=false;bWide=false;
+            bLan=false;bWide=false;BagTab=0;
             Scroll.Reset();SubScroll.Reset();StorageScroll.Reset();
         }
         Rebuild(C);
@@ -557,6 +651,7 @@ private:
     int32 SeenRevision=-1;
     FString Address;
     bool Dirty=false,bLan=false,bWide=false;
+    int32 BagTab=0;
 
     // Change the widget tree on Tick, never while a Slate button owns the pointer event.
     void Rebuild(AAlderController* C)
@@ -630,19 +725,37 @@ private:
         auto O=SNew(SOverlay).Visibility(EVisibility::HitTestInvisible);
         const auto Show=[](bool Value){return Value?EVisibility::HitTestInvisible:EVisibility::Collapsed;};
         O->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(18)[SNew(SBox).MaxDesiredWidth(354)
-            .Visibility_Lambda([C,Show]{return Show(!C->WaypointId.IsEmpty()&&!Tennis(C));})
+            .Visibility_Lambda([C,Show]{return Show((!C->WaypointId.IsEmpty()||Flag(Child(C->State,TEXT("social")),TEXT("racing")))&&!Tennis(C));})
             [Box(Live([C]{return RouteInfo(C);},13,Aqua,true),Backdrop,FMargin(12,7))]];
         O->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(18)
             [Box(Live([C]{return Conditions(C);},13,Paper,true),Backdrop,FMargin(12,7))];
         auto Score=SNew(SVerticalBox);
         Add(Score,Live([C]{
             const J Match=Child(C->State,TEXT("tennis"));
+            if(Str(Match,TEXT("mode"))==TEXT("sun"))return FString::Printf(TEXT("Солнышко   ·   серия %d   ·   рекорд %d"),
+                int32(Num(Match,TEXT("rally"))),int32(Num(Match,TEXT("best"))));
             if(Str(Match,TEXT("mode"))==TEXT("wall"))return FString::Printf(TEXT("Серия  %d    /    Рекорд  %d"),
                 int32(Num(Match,TEXT("rally"))),int32(Num(Match,TEXT("best"))));
             return FString::Printf(TEXT("Вы    %d  :  %d    %s    ·    до %d"),int32(Num(Match,TEXT("you"))),int32(Num(Match,TEXT("bot"))),
                 Str(Match,TEXT("mode"))==TEXT("duel")?TEXT("Друг"):TEXT("Бот"),int32(Num(Match,TEXT("limit"),11)));
         },19,Paper,true),0);
+        Add(Score,Live([C]{return Str(Child(C->State,TEXT("tennis")),TEXT("shotInfo"));},12,Aqua,true),0);
         Add(Score,Live([C]{return Str(Child(C->State,TEXT("tennis")),TEXT("message"));},13,Copper),0);
+        O->AddSlot()[SNew(SPhotoFrame).Visibility_Lambda([C,Show]{return Show(Flag(C->State,TEXT("optic")));})];
+        auto Fishing=SNew(SVerticalBox);
+        Add(Fishing,Live([C]{
+            const J Fish=Child(C->State,TEXT("fishing"));
+            if(Str(Fish,TEXT("phase"))==TEXT("aim"))return FString::Printf(TEXT("Сила заброса   %d%%"),FMath::RoundToInt(Num(Fish,TEXT("power"))*100));
+            if(Str(Fish,TEXT("phase"))==TEXT("reel"))return FString::Printf(TEXT("Натяжение   %d%%     ·     Подтянуто   %d%%"),
+                FMath::RoundToInt(Num(Fish,TEXT("tension"))*100),FMath::RoundToInt(Num(Fish,TEXT("progress"))*100));
+            return Str(Fish,TEXT("phase"))==TEXT("bite")?FString(TEXT("Клюёт!")):FString(TEXT("Рыбалка"));
+        },17,Copper,true),1);
+        Add(Fishing,Live([C]{return Str(Child(C->State,TEXT("fishing")),TEXT("hint"));},13,Paper),1);
+        O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(16)
+            [SNew(SBox).MaxDesiredWidth(414).Visibility_Lambda([C,Show]{return Show(Flag(Child(C->State,TEXT("fishing")),TEXT("active")));})[Box(Fishing,Backdrop,FMargin(14,8))]];
+        O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(16)
+            [SNew(SBox).MaxDesiredWidth(416).Visibility_Lambda([C,Show]{return Show(Flag(Child(C->State,TEXT("club")),TEXT("active")));})
+            [Box(Live([C]{return Str(Child(C->State,TEXT("club")),TEXT("hint"));},14,Copper,true),Backdrop,FMargin(14,8))]];
         O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(16)
             [SNew(SBox).MaxDesiredWidth(420).Visibility_Lambda([C,Show]{return Show(Tennis(C));})[Box(Score,Backdrop,FMargin(14,8))]];
         O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -657,9 +770,20 @@ private:
         },22,Paper,true),0);
         Add(Driver,Live([C]{
             const J Car=CarFor(C,Driving(C));
-            if(Str(Child(C->State,TEXT("drive")),TEXT("seat"))==TEXT("passenger"))return FString(TEXT("Пассажир   ·   Tab радио   ·   R MP3"));
+            if(Str(Child(C->State,TEXT("drive")),TEXT("seat"))==TEXT("passenger"))return FString(TEXT("Пассажир   ·   J радио   ·   R MP3"));
+            const auto Model=Str(Car,TEXT("model"));
+            if(Model==TEXT("bike"))return FString(TEXT("Велосипед  ·  E слезть"));
+            if(!Flag(Car,TEXT("ignition")))return FString(TEXT("Двигатель заглушён   ·   J ключ"));
+            if(Num(Car,TEXT("fog"))>.54f&&!Flag(Car,TEXT("blower")))return FString(TEXT("Стекло запотело   ·   J обдув"));
             return FString::Printf(TEXT("%d об/мин  ·  %d%%"),int32(Num(Car,TEXT("rpm"))),int32(Num(Car,TEXT("health"))));
         },12,Aqua),0);
+        Add(Driver,Live([C]{
+            const auto Social=Child(C->State,TEXT("social"));
+            if(Flag(Social,TEXT("racing"))&&Flag(Social,TEXT("launched")))
+                return FString::Printf(TEXT("Заезд   %.1f с"),Num(C->State,TEXT("elapsed"))-Num(Social,TEXT("started")));
+            if(Num(Social,TEXT("drift"))>=2.f)return FString::Printf(TEXT("Занос   %d"),FMath::RoundToInt(Num(Social,TEXT("drift"))));
+            return FString();
+        },12,Copper,true),0);
         O->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(18)
             [SNew(SBox).Visibility_Lambda([C,Show]{return Show(!Driving(C).IsEmpty());})[Box(Driver,Backdrop,FMargin(14,8))]];
         auto InHand=SNew(SVerticalBox);
@@ -672,8 +796,8 @@ private:
             const auto Verb=ItemVerb(C,Child(C->State,TEXT("hand")));
             if(Str(C->State,TEXT("held")).IsEmpty())return FString();
             const auto Place=Driving(C).IsEmpty()?FString(TEXT("T поставить  ·  G бросить")):
-                Bulky(Str(C->State,TEXT("held")))?FString(TEXT("I карманы")):FString(TEXT("T на сиденье  ·  G в окно"));
-            return (Verb.IsEmpty()?FString():TEXT("F ")+Verb+TEXT("  ·  "))+Place;
+                Bulky(Str(C->State,TEXT("held")))?FString(TEXT("I карманы")):Riding(C)?FString(TEXT("G бросить")):FString(TEXT("T на сиденье  ·  G в окно"));
+            return (Verb.IsEmpty()?FString():TEXT("E / F ")+Verb+TEXT("  ·  "))+Place;
         },11,Muted),0);
         Add(InHand,Live([C]{
             return FString(Flag(Child(C->State,TEXT("smoke")),TEXT("lit"))?TEXT("Z стряхнуть пепел   ·   X потушить"):TEXT(""));
@@ -684,9 +808,9 @@ private:
             })[Box(InHand,Backdrop,FMargin(12,8))]];
         auto Prompt=SNew(SVerticalBox);
         Add(Prompt,Live([C]{
-            if(Tennis(C))return FString(TEXT("E / ЛКМ  удар    ·    A / D  направление    ·    Tab  выход"));
-            const FString More=C->Actions.Num()>1?TEXT("   ·   Tab  ещё"):TEXT("");
-            if(C->InteractionHint.IsEmpty())return C->Actions.IsEmpty()?FString():FString(TEXT("Tab  действия"));
+            if(Tennis(C))return FString(TEXT("ЛКМ + взмах мышью   ·   вверх — накат, вниз — подрезка   ·   A / D — направление   ·   J — выход"));
+            const FString More=C->Actions.Num()>1?TEXT("   ·   J  ещё"):TEXT("");
+            if(C->InteractionHint.IsEmpty())return C->Actions.IsEmpty()?FString():FString(TEXT("J  действия"));
             return TEXT("E   ")+C->InteractionHint+More;
         },14,Copper,true),0);
         Add(Prompt,Live([C]{return C->Notice;},13,Paper),0);
@@ -700,7 +824,9 @@ private:
     {
         const FName P=C->Panel;
         if(P==TEXT("Actions"))return Str(C->Nearest,TEXT("name"));
-        if(P==TEXT("Bag"))return TEXT("Карманы");
+        if(P==TEXT("Bag"))return TEXT("Инвентарь");
+        if(P==TEXT("Inspect"))return TEXT("Осмотр");
+        if(P==TEXT("Phone"))return TEXT("Телефон");
         if(P==TEXT("Map"))return TEXT("Троицкий тракт");
         if(P==TEXT("Guide"))return TEXT("Управление");
         if(P==TEXT("Restart"))return TEXT("Начать заново?");
@@ -719,6 +845,8 @@ private:
         auto Body=SNew(SVerticalBox);
         Frame->AddSlot().FillHeight(1)[SAssignNew(Scroll,SScrollBox)+SScrollBox::Slot()[Body]];
         if(P==TEXT("Bag"))Bag(C,Body);
+        else if(P==TEXT("Inspect"))Inspect(C,Body);
+        else if(P==TEXT("Phone"))Phone(C,Body);
         else if(P==TEXT("Map"))Map(C,Body);
         else if(P==TEXT("Actions"))Actions(C,Body);
         else if(P==TEXT("Guide"))Guide(C,Body);
@@ -731,15 +859,17 @@ private:
             Add(Frame,Line(),4);Add(Frame,Label(C->Notice,13,Aqua,true),2);
         }
         auto O=SNew(SOverlay);
-        O->AddSlot()[Box(SNullWidget::NullWidget,RGB(7,11,18,124))];
+        if(P==TEXT("Bag")||P==TEXT("Inspect"))
+            O->AddSlot()[SNew(SBackgroundBlur).BlurStrength(3.f).Visibility(EVisibility::HitTestInvisible)[SNullWidget::NullWidget]];
+        O->AddSlot()[Box(SNullWidget::NullWidget,RGB(7,9,12,140))];
         O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(12)
-            [SNew(SBox).WidthOverride(Wide?940.f:764.f).HeightOverride(P==TEXT("Restart")?310.f:626.f)
+            [SNew(SBox).WidthOverride(P==TEXT("Bag")?1010.f:P==TEXT("Phone")?444.f:Wide?940.f:764.f).HeightOverride(P==TEXT("Restart")?310.f:626.f)
                 [Box(Frame,PanelInk,FMargin(24,16))]];
         return O;
     }
     void ItemRow(AAlderController* C,const Column& List,const J& Instance,const FString& Store)
     {
-        const FString Id=Str(Instance,TEXT("uid")),Type=Str(Instance,TEXT("item"));
+        const FString Id=Store==TEXT("cabin")?Str(Instance,TEXT("id")):Str(Instance,TEXT("uid")),Type=Str(Instance,TEXT("item"));
         if(Id.IsEmpty()||Type.IsEmpty())return;
         const bool Held=Id==Str(Child(C->State,TEXT("hand")),TEXT("uid"));
         auto R=SNew(SHorizontalBox);
@@ -754,27 +884,30 @@ private:
         else Append(R,Button(TEXT("Забрать"),[C,Id,Store]{C->ItemAction(TEXT("take"),Store+TEXT("/")+Id);}));
         Add(List,Box(R,Held?RGB(46,57,67):Ink,FMargin(5,4)),2);
     }
+#include "AlderPockets.inl"
     void Bag(AAlderController* C,const Column& List)
     {
         List->SetTag(TEXT("AlderInventory"));
         if(Tennis(C)){
-            Add(List,Label(TEXT("Завершите партию через Tab, чтобы воспользоваться вещами."),15,Muted));
+            Add(List,Label(TEXT("Завершите партию через J, чтобы воспользоваться вещами."),15,Muted));
             return;
         }
         const J Hand=Child(C->State,TEXT("hand")),Smoke=Child(C->State,TEXT("smoke"));
         const FString Id=Str(Hand,TEXT("uid")),Type=Str(Hand,TEXT("item"));
         const bool Carry=!Id.IsEmpty(),OnFoot=Driving(C).IsEmpty();
-        auto Slots=SNew(SHorizontalBox);
-        for(int32 I=0;I<4;++I)Append(Slots,SNew(SQuickTarget).Controller(C).Index(I).Visibility(EVisibility::Visible),true);
-        Add(List,Slots,5);
-        Add(List,Label(TEXT("Перетащите значок в ячейку или возьмите вещь и нажмите на ячейку. В игре используйте клавиши 1–4."),12,Muted),3);
+        auto Nav=SNew(SHorizontalBox);
+        const TCHAR* Names[]={TEXT("Всё"),TEXT("Карманы"),TEXT("Рюкзак"),TEXT("Крафт")};
+        for(int32 I=0;I<4;I++)Append(Nav,Button(Names[I],[this,I]{
+            BagTab=I;Dirty=true;
+            if(SubScroll)SubScroll->SetScrollOffset(0);
+        },BagTab==I),true);
+        Append(Nav,Label(FString::Printf(TEXT("   С собой  %d"),Array(C->State,TEXT("bag")).Num()),13,Muted,true));
+        Add(List,Nav,4);
         auto Columns=SNew(SHorizontalBox);
         auto BagItems=SNew(SVerticalBox);
-        const auto& Items=Array(C->State,TEXT("bag"));
-        if(Items.IsEmpty())Add(BagItems,Label(TEXT("Пока пусто. Вещи есть во дворе и в «Фасоли»."),14,Muted));
-        for(const auto& V:Items)ItemRow(C,BagItems,Obj(V),FString());
-        Columns->AddSlot().FillWidth(1).Padding(0,0,14,0)
-            [SNew(SBox).HeightOverride(368)[SAssignNew(SubScroll,SScrollBox)+SScrollBox::Slot()[BagItems]]];
+        if(BagTab==3)Craft(C,BagItems);else PocketGrid(C,BagItems);
+        Columns->AddSlot().FillWidth(1.38f).Padding(0,0,14,0)
+            [SNew(SBox).HeightOverride(337)[SAssignNew(SubScroll,SScrollBox)+SScrollBox::Slot()[BagItems]]];
 
         auto Details=SNew(SVerticalBox);
         auto NameRow=SNew(SHorizontalBox);
@@ -782,17 +915,26 @@ private:
         if(Carry)Append(NameRow,Button(TEXT("Убрать"),[C]{C->ItemAction(TEXT("stash"));}));
         Add(Details,NameRow,4);
         if(Carry){
-            Add(Details,Label(Str(Child(Child(C->Definitions,TEXT("items")),Type),TEXT("description")),13,Muted),2);
+            auto Intro=SNew(SHorizontalBox);
+            Append(Intro,SNew(SBox).WidthOverride(118).HeightOverride(95)
+                [Box(Miniature(C,Type),Ink)]);
+            auto Note=SNew(SVerticalBox);
+            const auto Detail=Remaining(C,Hand);
+            if(!Detail.IsEmpty())Add(Note,Label(Detail,14,Aqua,true),1);
+            Add(Note,Label(Str(Child(Child(C->Definitions,TEXT("items")),Type),TEXT("description")),12,Muted),2);
+            Add(Note,Button(TEXT("Осмотреть"),[C]{C->OpenPanel(TEXT("Inspect"));}),3);
+            Append(Intro,Note,true);
+            Add(Details,Intro,4);
             const FString Verb=ItemVerb(C,Hand);
             auto Buttons=SNew(SHorizontalBox);
-            if(!Verb.IsEmpty())Append(Buttons,Button(Verb,[C,Id]{C->ItemAction(TEXT("use"),Id);},true));
-            if(OnFoot||!Bulky(Type)){
-                Append(Buttons,Button(OnFoot?TEXT("Поставить"):TEXT("На сиденье"),[C,Id]{C->ItemAction(TEXT("place"),Id);}));
-                Append(Buttons,Button(OnFoot?TEXT("Бросить"):TEXT("В окно"),[C,Id]{C->ItemAction(TEXT("drop"),Id);}));
+            if(!Verb.IsEmpty())Append(Buttons,Button(Verb,[C,Id]{C->ItemAction(TEXT("use"),Id);},true),true);
+            if(OnFoot||Type!=TEXT("rod")){
+                if(!Riding(C))Append(Buttons,Button(OnFoot?TEXT("Поставить"):TEXT("На сиденье"),[C,Id]{C->ItemAction(TEXT("place"),Id);}),true);
+                if(OnFoot||!Bulky(Type))Append(Buttons,Button(OnFoot||Riding(C)?TEXT("Бросить"):TEXT("В окно"),[C,Id]{C->ItemAction(TEXT("drop"),Id);}),true);
             }
             Add(Details,Buttons,4);
             if(Type==TEXT("cigarettes"))Add(Details,Button(TEXT("Достать одну сигарету"),[C,Id]{C->ItemAction(TEXT("single"),Id);}),3);
-        }
+        }else Add(Details,Label(TEXT("Нажмите на название предмета, чтобы взять его в руку. Действия появятся здесь."),13,Muted));
         if(Flag(Smoke,TEXT("lit"))){
             auto Lit=SNew(SHorizontalBox);
             Append(Lit,Button(TEXT("Стряхнуть пепел"),[C]{C->ItemAction(TEXT("ash"));}));
@@ -823,12 +965,17 @@ private:
             if(Carry)Add(Details,Button(TEXT("Положить из руки"),[C,Store]{C->ItemAction(TEXT("put"),Store);}),3);
             for(const auto& Record:Stored)ItemRow(C,Details,Obj(Record),Store);
         }
-        if(!StorageFound)Add(Details,Label(OnFoot?TEXT("Подойдите к открытому багажнику, чтобы переложить вещи."):
+        if(!StorageFound&&!Riding(C))Add(Details,Label(OnFoot?TEXT("Подойдите к открытому багажнику, чтобы переложить вещи."):
             TEXT("Откройте бардачок в салоне, чтобы переложить вещи."),14,Aqua),5);
         if(C->InRoom())Add(Details,Label(TEXT("B рядом с другом — предложить вещь из руки. Друг тоже нажимает B."),13,Muted));
         Columns->AddSlot().FillWidth(1)
-            [SNew(SBox).HeightOverride(368)[SAssignNew(StorageScroll,SScrollBox)+SScrollBox::Slot()[Details]]];
-        Add(List,Columns,8);
+            [SNew(SBox).HeightOverride(337)[SAssignNew(StorageScroll,SScrollBox)+SScrollBox::Slot()[Details]]];
+        Add(List,Columns,7);
+        Add(List,Line(),1);
+        Add(List,Label(TEXT("Быстрый доступ  1–5     ·     Перетащите значок на нужную клавишу"),11,Muted,true),4);
+        auto Slots=SNew(SHorizontalBox);
+        for(int32 I=0;I<5;++I)Append(Slots,SNew(SQuickTarget).Controller(C).Index(I).Visibility(EVisibility::Visible),true);
+        Add(List,Slots,2);
     }
     void Map(AAlderController* C,const Column& List)
     {
@@ -868,7 +1015,7 @@ private:
         if(C->Actions.IsEmpty())Add(List,Label(TEXT("Подойдите ближе к объекту.")));
         bool Primary=true;
         const FString Kind=Str(C->Nearest,TEXT("kind"));
-        const bool Shop=Kind==TEXT("camp")||Kind==TEXT("store");
+        const bool Shop=Kind==TEXT("camp")||Kind==TEXT("store")||Kind==TEXT("outfit");
         if(Shop)Add(List,Label(TEXT("Выберите вещи и нажмите Esc, когда закончите."),14,Muted));
         for(const auto& V:C->Actions){
             const J A=Obj(V);
@@ -876,9 +1023,11 @@ private:
             const bool Enabled=Flag(A,TEXT("enabled"));
             auto Invoke=[C,Id,Shop]{
                 const J Answer=C->Perform(TEXT("interact"),Id);
-                if(!Shop&&(C->IsGuest()||Flag(Answer,TEXT("ok")))&&C->Panel==TEXT("Actions"))C->Back();
+                const auto Club=Child(C->State,TEXT("club"));
+                const bool Playing=Flag(Club,TEXT("active"))&&Str(Club,TEXT("kind"))!=TEXT("pool");
+                if(!Shop&&!Playing&&(C->IsGuest()||Flag(Answer,TEXT("ok")))&&C->Panel==TEXT("Actions"))C->Back();
             };
-            if(Shop&&Id.StartsWith(TEXT("take-"))){
+            if(Shop&&(Id.StartsWith(TEXT("take-"))||Id.StartsWith(TEXT("gear-")))){
                 auto Pick=SNew(SHorizontalBox);
                 const FString Type=Id.Mid(5);
                 Append(Pick,SNew(SThingIcon).TypeId(Type));
@@ -895,15 +1044,17 @@ private:
     }
     void Guide(AAlderController* C,const Column& List)
     {
-        Row(List,TEXT("Во дворе"),TEXT("WASD — движение, мышь — обзор. Shift — бег, Space — прыжок, Ctrl или C — присесть. E выполняет действие под прицелом. Tab открывает все варианты рядом."));
-        Row(List,TEXT("За рулём"),TEXT("W — газ, S — тормоз и задний ход, A / D — руль, Space — ручник. Q меняет камеру. L — фары, V — стёкла, H — гудок, Tab — радио, R — MP3. P возвращает застрявшую машину на дорогу."));
-        Row(List,TEXT("Посадка и выход"),TEXT("Наведитесь на сиденье и нажмите E или выберите место через Tab. Для выхода остановитесь и нажмите Tab, затем «Выйти из машины»."));
-        Row(List,TEXT("Карманы и карта"),TEXT("I — карманы, 1–4 — быстрый выбор. F — использовать, T — поставить, G — бросить. Откройте багажник или бардачок и нажмите I для выбора вещи. M — карта и метка направления."));
+        Row(List,TEXT("Во дворе"),TEXT("WASD — движение, мышь — обзор. Shift — бег, Space — прыжок, Ctrl или C — присесть. E выполняет действие под прицелом. Удерживайте E или нажмите J для дополнительных действий."));
+        Row(List,TEXT("За рулём"),TEXT("W — газ, S — тормоз и задний ход, A / D — руль, Space — ручник. Q меняет камеру. L — фары, V — стёкла, H — гудок, J — радио, R — MP3. P возвращает застрявшую машину на дорогу."));
+        Row(List,TEXT("Посадка и выход"),TEXT("Наведитесь на сиденье и нажмите E или выберите место через J. Для выхода остановитесь и нажмите J, затем «Выйти из машины»."));
+        Row(List,TEXT("Карманы и карта"),TEXT("I или Tab — инвентарь, 1–5 — быстрый выбор. E или F — использовать, ПКМ — осмотреть, T — поставить, G — бросить. Откройте багажник или бардачок и нажмите I для выбора вещи. M — карта и метка направления."));
         Row(List,TEXT("В салоне"),TEXT("T кладёт небольшую вещь на пассажирское место. Опустите стекло клавишей V, чтобы выбросить её через окно клавишей G. Чтобы подобрать вещь с пола, нажмите I и выберите «Поднять»."));
-        Row(List,TEXT("Радио"),TEXT("Tab в машине — включить «Радио двора». Снаружи лучше слышно с открытыми окнами. Клавиша R включает ваши MP3 только у вас."));
-        Row(List,TEXT("За столом"),TEXT("E или левая кнопка мыши — подача и удар. Удерживайте A или D в момент удара. Чтобы выйти, нажмите Tab и выберите «Закончить игру»."));
-        Row(List,TEXT("В бане"),TEXT("Пройдите в парилку. E у камней — поддать пару, E у полка — сесть или встать. В предбаннике можно опрокинуть ведро воды. Дополнительные действия доступны через Tab."));
-        Row(List,TEXT("Предметы"),TEXT("F на ящике — достать бутылку, ещё раз — открыть, затем отпить. F на пачке — закурить, Z — стряхнуть пепел, X — потушить. Для передачи выберите вещь в руке и нажмите B рядом с другом. Он подтверждает передачу клавишей B."));
+        Row(List,TEXT("Радио"),TEXT("J в машине — включить «Радио двора». Снаружи лучше слышно с открытыми окнами. Клавиша R включает ваши MP3 только у вас. В телефоне K можно включить караоке и выбрать колонку."));
+        Row(List,TEXT("За столом"),TEXT("ЛКМ и взмах мышью — удар. Вверх — накат, вниз — подрезка. A / D меняют направление. Чтобы выйти, нажмите J и выберите «Закончить игру»."));
+        Row(List,TEXT("В бане"),TEXT("Пройдите в парилку. E у камней — поддать пару, E у полка — сесть или встать. В предбаннике можно опрокинуть ведро воды. Дополнительные действия доступны через J."));
+        Row(List,TEXT("Предметы"),TEXT("E на ящике — достать бутылку, ещё раз — открыть, затем отпить. E на пачке — закурить, Z — стряхнуть пепел, X — потушить. Для передачи выберите вещь в руке и нажмите B рядом с другом. Он подтверждает передачу клавишей B."));
+        Row(List,TEXT("На рыбалке"),TEXT("E или ЛКМ — начать заброс и подсечь. Подматывайте короткими нажатиями. Если натяжение растёт, дайте леске слабину."));
+        Row(List,TEXT("Связь и фото"),TEXT("K — телефон и действия с друзьями. N — фото, Y — селфи, удерживайте U для голоса на Mac по LAN. В телефоне можно начать заезд и позвонить другу."));
         Row(List,TEXT("Вместе по локальной сети"),TEXT("Один игрок создаёт комнату в главном меню. Остальные вводят адрес его компьютера, например 192.168.1.15 или 192.168.1.15:7777. Esc открывает меню. В комнате время продолжает идти."));
         Add(List,Button(TEXT("Добавить MP3 для радио"),[C]{C->ImportMusic();}));
         Add(List,Button(TEXT("Открыть папку Music"),[C]{C->OpenMusicFolder();}));
@@ -930,11 +1081,13 @@ private:
             Option(Time,TEXT("День"),TEXT("clock"),TEXT("day"));
             Option(Time,TEXT("Вечер"),TEXT("clock"),TEXT("summer-evening"));
             Option(Time,TEXT("Ночь"),TEXT("clock"),TEXT("night"));
-            Option(Time,TEXT("Ход времени"),TEXT("clock"),TEXT("clock"));
+            Option(Time,TEXT("Сутки за 4 минуты"),TEXT("clock"),TEXT("clock"));
+            Option(Time,TEXT("Зафиксировать сейчас"),TEXT("clock"),TEXT("freeze"));
             Add(List,Time);
             auto Weather=SNew(SHorizontalBox);
             Option(Weather,TEXT("Ясно"),TEXT("weather"),TEXT("clear"));
             Option(Weather,TEXT("Дождь"),TEXT("weather"),TEXT("rain"));
+            Option(Weather,TEXT("Гроза"),TEXT("weather"),TEXT("storm"));
             Option(Weather,TEXT("Туман"),TEXT("weather"),TEXT("fog"));
             Option(Weather,TEXT("Снег"),TEXT("weather"),TEXT("snow"));
             Option(Weather,TEXT("Меняется"),TEXT("weather"),TEXT("auto-weather"));
@@ -952,6 +1105,7 @@ private:
         Add(List,Options);
         Add(List,Line(),5);
         auto Audio=SNew(SHorizontalBox);
+        Append(Audio,Button(FString::Printf(TEXT("Радио двора   %d%%"),C->StationLevel),[C]{C->CycleStationLevel();}),true);
         Append(Audio,Button(TEXT("Добавить MP3"),[C]{C->ImportMusic();}),true);
         Append(Audio,Button(TEXT("Папка Music"),[C]{C->OpenMusicFolder();}),true);
         Add(List,Audio);

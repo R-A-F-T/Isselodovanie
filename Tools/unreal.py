@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import subprocess
 import sys
 
@@ -50,6 +51,44 @@ def checked(args):
     print('>',subprocess.list2cmdline(args),flush=True)
     subprocess.run(args,cwd=ROOT,check=True)
 
+PRIVACY={
+    'NSMicrophoneUsageDescription':'Удерживайте U для разговора с друзьями в локальной игре.',
+    'NSLocalNetworkUsageDescription':'Локальная сеть нужна, чтобы присоединиться к друзьям или создать комнату.',
+}
+
+def prepare_mac_privacy(ue,project=ROOT):
+    # Use a project-owned copy. Never edit the installed editor or a signed app.
+    dest=project/'Build/Mac/Resources'
+    names=('Template-Info.plist','Template.plist','Info.plist')
+    for folder in (dest,ue/'Engine/Build/Mac/Resources'):
+        for name in names:
+            source=folder/name
+            if not source.is_file():continue
+            data=source.read_bytes()
+            try: info=plistlib.loads(data)
+            except (ValueError,plistlib.InvalidFileException):continue
+            if not isinstance(info,dict) or 'CFBundleIdentifier' not in info:continue
+            if any(not info.get(k) for k in PRIVACY):
+                for key,value in PRIVACY.items():
+                    if not info.get(key):info[key]=value
+                dest.mkdir(parents=True,exist_ok=True)
+                target=dest/name
+                staging=target.with_suffix('.plist.tmp')
+                staging.write_bytes(plistlib.dumps(info,sort_keys=False))
+                staging.replace(target)
+            return
+    print('Шаблон Info.plist не найден. Разрешение микрофона будет проверено в сборке.',file=sys.stderr)
+
+def check_mac_privacy(project=ROOT):
+    bundles=list((project/'Builds').rglob('ALongLife*.app/Contents/Info.plist'))
+    if not bundles:
+        print('Не найден Info.plist приложения для проверки микрофона.',file=sys.stderr)
+        return False
+    info=plistlib.loads(max(bundles,key=lambda p:p.stat().st_mtime_ns).read_bytes())
+    missing=[key for key in PRIVACY if not info.get(key)]
+    if missing:print('В приложении нет описаний доступа. Проверьте проект Xcode до подписи — '+', '.join(missing),file=sys.stderr)
+    return not missing
+
 def main():
     p=argparse.ArgumentParser(description='Где-то на Урале / Unreal Engine 5.8')
     p.add_argument('action',choices=['play','editor','package','test','review'],nargs='?',default='play')
@@ -90,10 +129,12 @@ def main():
     if not marker.is_file():
         raise RuntimeError('Редактор не подтвердил импорт ресурсов. Подробности в Saved/Logs/ALongLife.log.')
     if args.action=='package':
+        if HOST=='Mac':prepare_mac_privacy(ue)
         uat=scripts/('RunUAT.bat' if HOST=='Win64' else 'RunUAT.sh')
         checked([uat,'BuildCookRun','-project='+str(UPROJECT),'-noP4','-platform='+HOST,
                  '-clientconfig=Development','-build','-cook','-stage','-pak','-iostore','-package',
                  '-archive','-archivedirectory='+str(ROOT/'Builds'),'-unattended','-utf8output'])
+        if HOST=='Mac':check_mac_privacy()
     elif args.action=='test':
         report=ROOT/'Saved/Automation/Alder'
         index=report/'index.json'
@@ -110,7 +151,8 @@ def main():
         directory=ROOT/'Saved/VehicleReview'
         directory.mkdir(parents=True,exist_ok=True)
         names=('lada-cockpit','lada-steering','lada-exterior','skyline-cockpit','skyline-exterior',
-               'road-monument','niva-cockpit','uaz-cockpit','first-person','smoke','steam','table')
+               'road-monument','niva-cockpit','uaz-cockpit','first-person','smoke','steam','table',
+               'rain','storm','bath-yard')
         shots=[directory/f'{i:02}-{name}.png' for i,name in enumerate(names,1)]
         previous={p:p.stat().st_mtime_ns for p in shots if p.is_file()}
         checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode',

@@ -107,6 +107,7 @@ void UAlderSoundscape::SetEnabled(bool bNewValue)
     if (!Source) return;
     if (!bAudible)
     {
+        for(auto& Stream:Talkers)Stream=FTalker{};
         Source->Stop();
         if(MotorSource)MotorSource->Stop();
         if(RadioPlayer)RadioPlayer->Pause();
@@ -152,18 +153,18 @@ void UAlderSoundscape::LocalAcoustics(const FString& Model,const FString& Surfac
 }
 
 void UAlderSoundscape::UpdateMix(const FString& Season,const FString& Weather,double Hour,double X,double Z,
-    bool bDanger,bool bMoving,bool bSprinting,bool bMenu,bool bDriving,double VehicleSpeed,double Rpm)
+    bool bDanger,bool bMoving,bool bSprinting,bool bMenu,bool bDriving,double VehicleSpeed,double Rpm,bool bIgnition)
 {
     using namespace AlderMix;
     bNight = Hour < 6. || Hour >= 20.;
     Quarter = Season == TEXT("summer") ? 1 : Season == TEXT("autumn") ? 2 : Season == TEXT("winter") ? 3 : 0;
     bCold = Quarter == 3;
     bWalk = bMoving&&!bDriving; bRun = bSprinting; bThreat = bDanger;
-    bEngine=bDriving;
+    bEngine=bDriving&&bIgnition;
     EngineHz=Timbre*FMath::Clamp(float(Rpm)/30.f,28.f,220.f);
     Tyre=bDriving?FMath::Min(1.f,FMath::Abs(float(VehicleSpeed))*.04f):0.f;
     if(MotorSource){
-        if(bDriving&&!MotorSource->IsPlaying())MotorSource->Play();else if(!bDriving&&MotorSource->IsPlaying())MotorSource->Stop();
+        if(bEngine&&!MotorSource->IsPlaying())MotorSource->Play();else if(!bEngine&&MotorSource->IsPlaying())MotorSource->Stop();
         MotorSource->SetPitchMultiplier(FMath::Clamp((.65f+float(Rpm)/6500.f)*Timbre,.50f,1.8f));
         MotorSource->SetVolumeMultiplier(.14f*(.33f+.45f*Load+Tyre*.15f));
     }
@@ -177,7 +178,7 @@ void UAlderSoundscape::UpdateMix(const FString& Season,const FString& Weather,do
     else if (FMath::Square((X+48.)/47.) + FMath::Square((Z-14.)/36.) < 1.65) Region = Shore;
     else Region = Wood;
 
-    RainTarget = Weather == TEXT("rain") ? 1.f : 0.f;
+    RainTarget = Weather == TEXT("storm")?1.7f:Weather==TEXT("rain")?1.f:0.f;
     WindTarget = Weather == TEXT("snow") ? .90f : Weather == TEXT("fog") ? .18f : .32f;
     if (bCold) WindTarget += .16f;
     Water = (!bCold && (Region == Shore || Region == Mill)) ? 1.f : 0.f;
@@ -247,7 +248,27 @@ void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
         float Signal = Wind * Gust * Bed * .48f;
         Signal += Water * (.07f*River+.012f*FMath::Sin(Clock*44.+2.*FMath::Sin(Clock*.24)));
         Signal += Rain * (.043f*Noise+.032f*River);
+        if(Rail>.001f){
+            const double T=FMath::Fmod(Clock,.42);
+            Signal+=Rail*(.15f*River+.035f*FMath::Sin(Clock*Tau*71.));
+            if(T<.04||(T>.11&&T<.14))Signal+=Rail*(.24f*Bed+.06f*Noise);
+        }
+        if(Thunder>.001f){
+            Signal+=Thunder*(.8f*Bed+.045f*FMath::Sin(Tau*42.*Clock+Bed));
+            Thunder*=.999941f;
+        }
+        if(CallType){
+            CallAge+=float(Dt);
+            const double T=CallAge;
+            const double Length=CallType==1?.25:CallType==2?2.45:.73;
+            const double Env=FMath::Sin(PI*FMath::Min(1.,T/Length));
+            const double Pitch=CallType==1?198.:CallType==2?327.:619.;
+            const double Phase=Tau*(Pitch*T+FMath::Sin(PI*T/Length)*Pitch*.048)+.55*FMath::Sin(T*25.);
+            Signal+=CallGain*Env*(.137*FMath::Sin(Phase)+.053*FMath::Sin(2.*Phase)+(CallType==1?.43:.07)*River);
+            if(T>=Length)CallType=0;
+        }
         Signal*=Outside;
+        for(auto& Stream:Talkers)if(Stream.Cursor<Stream.Samples.Num())Signal+=Stream.Samples[Stream.Cursor++];
         if(Crash>.0001f){
             Signal+=Crash*(.44f*River+.16f*Noise+.26f*FMath::Sin(Clock*Tau*77.));
             Crash*=.99952f;
@@ -380,7 +401,7 @@ FString UAlderSoundscape::ToggleRadio(bool bDriving)
     IFileManager::Get().MakeDirectory(*MusicDirectory(),true);
     Tracks.Reset();IFileManager::Get().FindFiles(Tracks,*(MusicDirectory()/TEXT("*")),true,false);
     Tracks.RemoveAll([](const FString& File){return !FPaths::GetExtension(File).Equals(TEXT("mp3"),ESearchCase::IgnoreCase);});Tracks.Sort();
-    if(Tracks.IsEmpty())return TEXT("Общее радио — Tab. Личные MP3 — Esc → Добавить MP3.");
+    if(Tracks.IsEmpty())return TEXT("Общее радио — J. Личные MP3 — Esc → Добавить MP3.");
 #if PLATFORM_MAC
     if(!MacRadio)MacRadio=AlderMacRadio::Create();
 #else
@@ -401,3 +422,38 @@ void UAlderSoundscape::PlayRadioTrack(){
 }
 void UAlderSoundscape::RadioEnded(){if(bRadioWanted&&!Tracks.IsEmpty()){TrackIndex=(TrackIndex+1)%Tracks.Num();PlayRadioTrack();}}
 void UAlderSoundscape::RadioFailed(FString Url){bRadioWanted=false;RadioTrack=TEXT("Не удалось воспроизвести MP3");UE_LOG(LogTemp,Warning,TEXT("Car radio could not decode selected MP3"));}
+
+void UAlderSoundscape::QueueVoice(const FString& Speaker,const TArray<uint8>& Packet,float Gain)
+{
+    if(!bAudible||Speaker.IsEmpty()||!FMath::IsFinite(Gain))return;
+    FTalker* Out=nullptr;
+    for(auto& Voice:Talkers)if(Voice.Name==Speaker){Out=&Voice;break;}
+    if(!Out)for(auto& Voice:Talkers)if(Clock-Voice.Last>1.){Out=&Voice;break;}
+    if(!Out)return;
+    if(Out->Cursor>0){Out->Samples.RemoveAt(0,Out->Cursor,EAllowShrinking::No);Out->Cursor=0;}
+    if(Out->Name!=Speaker||Out->Samples.Num()>4800||Clock-Out->Last>.25)Out->Samples.Reset();
+    Out->Last=Clock;Out->Name=Speaker;
+    const float Scale=.76f*FMath::Clamp(Gain,0.f,1.f)/128.f;
+    for(const uint8 Byte:Packet){
+        const float V=(int32(Byte)-128)*Scale;
+        const float Prev=Out->Samples.IsEmpty()?V:Out->Samples.Last();
+        Out->Samples.Add((Prev+V)*.5f);Out->Samples.Add(V);
+    }
+}
+void UAlderSoundscape::NatureCall(const FString& Kind,float Gain){
+    if(!bAudible)return;
+    if(Kind==TEXT("splash")){Splash=.33f;return;}
+    if(Kind==TEXT("reel")){Click=.15f;return;}
+    CallType=Kind==TEXT("bark")?1:Kind==TEXT("howl")?2:3;
+    CallAge=0.f;CallGain=FMath::Clamp(Gain,0.f,1.f);
+}
+void UAlderSoundscape::RoadAudio(double Time,double X,double Z,bool bStorm){
+    const double Front=-1150.+FMath::Fmod(Time,85.)*22.;
+    const double DX=X-FMath::Clamp(X,Front-140.,Front);
+    const double Range=FMath::Sqrt(DX*DX+FMath::Square(Z+455.));
+    Rail=FMath::Clamp(1.f-float(Range)/125.f,0.f,1.f);
+    const double Pulse=FMath::Fmod(Time+11.,26.);
+    if(bStorm&&Pulse>1.38&&Pulse<1.78&&(Time-LastThunder>2.||Time<LastThunder)){
+        LastThunder=Time;Thunder=.97f;
+    }
+}

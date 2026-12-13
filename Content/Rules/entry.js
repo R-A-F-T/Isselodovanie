@@ -18,8 +18,12 @@
     return others(s).some(p=>p.drive.id===id&&p.drive.seat===seat);
   }
   function vehicle(s,id,part){
+    if(s.player.boat||s.player.riding||s.player.transit||s.player.upstairs||s.player.relax||s.player.swimming||s.fishing?.active)
+      return fail('Сначала завершите занятие.');
     const targetSeat=part==='switch-seat'?(s.drive.seat==='driver'?'passenger':'driver'):
       !s.drive.id&&part==='seat'?'driver':!s.drive.id&&part==='passenger'?'passenger':'';
+    if(part==='boot'&&occupied(s,id,'boot'))return fail('Место уже занято.');
+    if(part==='trunk'&&occupied(s,id,'boot'))return fail('В багажнике сидит друг.');
     if(targetSeat&&occupied(s,id,targetSeat))return fail('Это место занято.');
     if(part==='recover'&&occupied(s,id,'driver'))return fail('За рулём другой игрок.');
     const answer=FleetRules.action(s,world,id,part);
@@ -31,7 +35,9 @@
   }
   function actions(s,site){
     if(site?.kind==='tennis'&&!s.tennis.active&&table(s)){
-      const free=others(s).filter(q=>q.tennis.active).length===1;
+      const count=others(s).filter(q=>q.tennis.active).length;
+      if(count===2||count===3)return [{id:'tennis-sun',label:'Солнышко · играть по кругу',enabled:true,reason:''}];
+      const free=count===1;
       return [{id:'tennis-duel',label:free?'Играть вдвоём':'Стол занят',enabled:free,reason:free?'':'Дождитесь окончания партии.'}];
     }
     return Life.actions(s,world,site);
@@ -42,6 +48,7 @@
     const match=list.find(a=>a.id===id);
     if(!match?.enabled)return fail(match?.reason||'Подойдите ближе.');
     if(site.kind==='vehicle'&&id!=='horn')return vehicle(s,site.id,({ 'exit-car':'seat','enter-car':'seat' })[id]||id);
+    if(id==='tennis-sun')return Pastimes.circle(s,others(s).filter(q=>q.tennis.active),world);
     if(id==='tennis-duel')return Pastimes.pair(s,table(s),world);
     if(id==='bath-sit'&&others(s).some(q=>q.bath.seated)){
       // Separate spots along the same bench.
@@ -49,11 +56,11 @@
       const b=world.sites.find(t=>t.kind==='banya');
       const place=[-.45,.22,-1.05].find(z=>occupiedSeats.every(q=>Math.abs(q.player.z-b.z-z)>.5));
       if(place===undefined)return fail('На полке нет места.');
-      const answer=Life.interact(s,world,id);
+      const answer=Life.interact(s,world,id,others(s));
       if(answer.ok)s.player.z=b.z+place;
       return answer;
     }
-    const answer=Life.interact(s,world,id);
+    const answer=Life.interact(s,world,id,others(s));
     if(answer.ok&&id==='steam')for(const q of others(s))q.bath.steam=s.bath.steam;
     if(answer.ok&&id==='horn'){
       const car=s.vehicles.find(v=>v.id===s.drive.id);
@@ -81,16 +88,19 @@
     if(kind==='vehicle')return vehicle(s,a,b);
     if(kind==='item')return a==='give'?handover(s):Things.item(s,world,a,b);
     if(kind==='action'&&a==='interact')return interact(s,b);
+    if(kind==='action'&&a==='phone')return Outing.action(s,world,b,others(s));
+    if(kind==='action'&&a==='field')return Outing.field(s,world,Number(b));
     if(kind==='action'&&a==='setting'&&s===host)return Life.setting(s,b);
     return fail('Действие недоступно.');
   }
   function pose(s){
     const {player,drive,crouched,held,hand,smoke,gesture,bath,tennis}=s;
-    return {player,drive,crouched,held,hand,smoke,gesture,bath,carryCone:s.carryCone,tennis:{active:tennis.active,grip:tennis.grip}};
+    return {player,drive,crouched,held,hand,smoke,gesture,bath,carryCone:s.carryCone,fishing:s.fishing,pool:s.club?.kind==='pool'&&s.club.active?s.club.table:undefined,tennis:{active:tennis.active,grip:tennis.grip}};
   }
   function snapshot(s){
     const near=Life.near(s,world);
     const state={...s,returns:undefined,friends:others(s).map(pose)};
+    Object.assign(state,Nature.view(s),Outing.view(s,world,others(s)));
     state.bath={...s.bath,wet:Math.max(s.bath.wet,...others(s).map(q=>q.bath.wet))};
     if(!s.tennis.active&&table(s))state.spectate=table(s).tennis;
     return {state,objective:{},near,actions:actions(s,near)};
@@ -101,17 +111,18 @@
     return peer.state.bag.filter(o=>!peer.starter.has(o.uid));
   }
   const api={
-    lifeMeta:()=>({items:Life.items,seasons:Life.seasonNames,weather:Life.weatherNames}),
+    lifeMeta:()=>({items:Life.items,recipes:Things.recipes,seasons:Life.seasonNames,weather:Life.weatherNames}),
     lifeStart(raw){return boot((raw&&Life.restore(raw))||Life.create());},
     lifePreview(seed){return boot(Life.create(seed));},
     lifeCanContinue:raw=>!!Life.restore(raw),
     lifeSave:()=>JSON.stringify({...host,returns:host.returns.concat(...[...peers.values()].map(belongings))}),
     lifeSetSolids(solids){world.solids=solids;FleetRules.recover(host,world);},
-    lifeTick(forward,strafe,yaw,sprint,crouch,seconds,handbrake=false){
+    lifeTick(forward,strafe,yaw,sprint,crouch,seconds,handbrake=false,mouseX=0,mouseY=0,hit=false,pitch=0){
       if(seconds===undefined){seconds=crouch;crouch=false;}
       const active=[...peers.values()];
       for(const peer of active)if(host.elapsed-peer.last>.35)peer.input={yaw:peer.input.yaw};
-      Life.step(host,world,{forward,strafe,yaw,sprint,crouch,handbrake},seconds,active);
+      Life.step(host,world,{forward,strafe,yaw,sprint,crouch,handbrake,mouseX,mouseY,hit,pitch},seconds,active);
+      for(const p of active)p.input.mouseX=p.input.mouseY=0;
     },
     lifeSnapshot:()=>snapshot(host),
     lifeVehicleAction:(id,part)=>command(host,'vehicle',id,part),
@@ -145,25 +156,37 @@
         if(v){v.speed=v.slip=v.steer=v.gear=0;v.rpm=850;}
       }
       if(s.tennis.active)Pastimes.leave(s);
+      if(s.club?.active)Club.leave(s);
       for(const [to,offer] of offers)if(to===s||offer.sender===s)offers.delete(to);
+      Outing.leave(s,others(s),world);
+      Boat.leave(s,world);
       Yard.release(s);
       host.returns.push(...belongings(peers.get(id)));
       peers.delete(id);
       notify(host,'Игрок вышел · в игре '+(peers.size+1)+'/4');
     },
-    lifeInput(id,forward,strafe,yaw,sprint,crouch,handbrake){
+    lifeInput(id,forward,strafe,yaw,sprint,crouch,handbrake,mouseX=0,mouseY=0,hit=false,pitch=0){
       const p=peers.get(id);
-      if(!p||![forward,strafe,yaw].every(Number.isFinite))return;
-      p.input={forward:Math.sign(forward),strafe:Math.sign(strafe),yaw:yaw%(Math.PI*2),sprint:!!sprint,crouch:!!crouch,handbrake:!!handbrake};
+      if(!p||![forward,strafe,yaw,mouseX,mouseY,pitch].every(Number.isFinite))return;
+      p.input={forward:Math.sign(forward),strafe:Math.sign(strafe),yaw:yaw%(Math.PI*2),sprint:!!sprint,crouch:!!crouch,handbrake:!!handbrake,
+        hit:!!hit,pitch:Math.max(-80,Math.min(80,pitch)),
+        mouseX:Math.max(-600,Math.min(600,(p.input.mouseX||0)+mouseX)),
+        mouseY:Math.max(-600,Math.min(600,(p.input.mouseY||0)+mouseY))};
       p.last=host.elapsed;
+    },
+    lifeVoice(id){
+      const people=[host,...guestStates()],sender=people.find(p=>p.player.id===id);
+      const levels={};
+      if(sender)for(const receiver of people)levels[receiver.player.id]=Outing.gain(sender,receiver);
+      return levels;
     },
     lifePeerAction:(id,kind,a,b)=>command(peers.get(id)?.state,kind,a,b),
     lifePeerSnapshot(id){
       const p=peers.get(id);
       if(!p)return '';
       const view=snapshot(p.state);
-      view.state.drops=view.state.drops.map(({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open})=>
-        ({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open}));
+      view.state.drops=view.state.drops.map(({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open,rollDegrees})=>
+        ({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open,rollDegrees}));
       return JSON.stringify(view);
     }
   };

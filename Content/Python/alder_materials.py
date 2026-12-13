@@ -64,7 +64,42 @@ def build_vapour():
         raise RuntimeError('Cannot save vapour material')
 
 
+def build_television():
+    """Unlit video surface. The actual texture lives on each local listener."""
+    lib = u.EditorAssetLibrary
+    name = 'M_Alder_Television'
+    path = ROOT + '/' + name
+    graph = u.MaterialEditingLibrary
+    if lib.does_asset_exist(path):
+        material = lib.load_asset(path)
+        if lib.get_metadata_tag(material, 'AlderTVVersion') == '1':
+            return
+        graph.delete_all_material_expressions(material)
+    else:
+        lib.make_directory(ROOT)
+        material = u.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, ROOT, u.Material, u.MaterialFactoryNew())
+    material.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
+    sample = graph.create_material_expression(
+        material, u.MaterialExpressionTextureSampleParameter2D, -440, 0)
+    sample.set_editor_property('texture', u.load_asset('/Engine/EngineResources/DefaultTexture.DefaultTexture'))
+    sample.set_editor_property('parameter_name', 'Programme')
+    sample.set_editor_property('sampler_type', u.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    if not graph.connect_material_property(sample, 'RGB', u.MaterialProperty.MP_EMISSIVE_COLOR):
+        if not graph.connect_material_property(sample, '', u.MaterialProperty.MP_EMISSIVE_COLOR):
+            raise RuntimeError('Cannot connect local video texture')
+    graph.recompile_material(material)
+    lib.set_metadata_tag(material, 'AlderTVVersion', '1')
+    if not lib.save_loaded_asset(material, False):
+        raise RuntimeError('Cannot save TV material')
+
+
 def build():
+    try:
+        build_television()
+    except Exception as error:
+        u.log_warning('Local TV will use a test card — ' + str(error))
+
     try:
         build_vapour()
     except Exception as error:  # UE reflection can also throw a base Python Exception.

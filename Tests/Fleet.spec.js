@@ -146,6 +146,97 @@
     check(dry.c.braking&&Math.abs(dry.c.slip)>.1&&Math.abs(dry.c.roll)>.1,'handbrake produces side slip and body lean');
   }
 
+  // Drive the real lane follower into active contacts in both orders. The
+  // difference from a wall is visible in each car's post-impact velocity.
+  {
+    function impact(model,playerSpeed,vanSpeed,offAxis=0){
+      const s=Life.create(4),w=Life.world(s),car=s.vehicles.find(a=>a.model===model),van=s.traffic[0];
+      const x=van.x,z=van.z;
+      Object.assign(car,{x:x-(offAxis?3:0),z:z+(playerSpeed>vanSpeed?10:-7),speed:playerSpeed,heading:offAxis});
+      van.speed=vanSpeed;s.drive.id=car.id;F.setPlayers(w,[s]);
+      let first=null;
+      for(let i=0;i<130;i++){
+        s.elapsed+=.01;Tract.tick(s,w,.01);F.drive(s,w,{},.01);
+        if(!first&&car.impact)first={own:car.speed,other:van.speed};
+        if(!offAxis)check(Math.abs(car.z-van.z)>4.4,'traffic and driver stay separated');
+      }
+      check(first&&car.impact===1&&car.health<100&&van.shock>0&&van.dent>0,'both bodies react to a single impact');
+      return {first,car,van};
+    }
+    const a=impact('lada',30,6),b=impact('uaz',28,6),c=impact('skyline',30,6,.22);
+    check(a.first.own>8&&a.first.other>10,'rear-end does not bounce the driver backwards');
+    check(b.first.other>a.first.other&&b.car.health>a.car.health,'heavier UAZ transfers more momentum');
+    check(Math.abs(c.van.offset)>.1&&Math.abs(c.van.skew)>.01,'oblique impact displaces and spins the other car');
+    const d=impact('lada',2,22);
+    check(d.first.own>10&&d.first.other<19,'van striking the rear of a slow player also transfers momentum');
+  }
+  {
+    const {s,c,w,tick}=fixture();
+    const press=id=>F.action(s,w,c.id,id).ok;
+    check(press('ignition')&&!c.ignition&&!press('blower'),'heater requires ignition');
+    tick(.3);check(c.speed===0&&c.rpm===0,'no drive with engine off');
+    check(press('ignition')&&c.ignition&&c.rpm===850,'restart');
+    check(press('hazards')&&press('interior')&&press('tree')&&press('alloys')&&press('tint')&&press('stripe'),'cabin switches and trim');
+    for(let i=1;i<=4;i++)check(press('wipers')&&c.wipers===i%4,'wiper mode');
+    s.weather='storm';
+    for(let i=0;i<1000;i++)F.tickCabins(s,w,.02);
+    const fog=c.fog;
+    check(fog>.23&&press('blower'),'windscreen fogs up in a storm');
+    for(let i=0;i<210;i++)F.tickCabins(s,w,.02);
+    check(c.fog<fog*.12,'blower clears the windscreen');
+    w.roads=[];for(let i=0;i<8;i++)tick(.5);
+    check(c.mud>0&&!press('wash')&&!press('stripe')&&!press('ignition'),'no wash, tuning or key removal at speed');
+    for(let i=0;i<8;i++)tick(.5,{handbrake:true});
+    check(c.speed===0&&!press('wash'),'cannot wash out on the road');
+    w.sites.push({x:c.x,z:c.z,id:'tract-wash'});
+    check(press('wash')&&c.mud===0,'wash bay cleans bodywork');
+  }
+  {
+    const {s,c,w,tick}=fixture('niva');
+    const camper={id:'b',model:'camper',name:'Camper',x:0,z:7,heading:0};
+    s.vehicles.push(camper);F.prepare(s);
+    check(F.action(s,w,c.id,'tow').ok&&c.tow==='b','can attach an aligned trailer');
+    for(let i=0;i<150;i++){
+      tick(.02,{forward:1,strafe:i>62?.12:0});F.tickCabins(s,w,.02);
+      check(Math.hypot(c.x-camper.x,c.z-camper.z)>4,'tow rig cannot overlap');
+    }
+    check(camper.z<0&&camper.heading>.01&&camper.wheelAngle!==0,'caravan follows and articulates');
+    for(let i=0;i<150;i++){tick(.02,{handbrake:true});F.tickCabins(s,w,.02);}
+    check(F.action(s,w,c.id,'tow').ok&&!c.tow,'can disconnect stopped trailer');
+    s.drive.id=null;Object.assign(s.player,{x:camper.x+1.6,z:camper.z});
+    check(!F.action(s,w,camper.id,'seat').ok,'caravan cannot be driven from cargo box');
+  }
+  for(const model of ['bike','moped']){
+    const s=Life.create(42),w=Life.world(s),c=s.vehicles.find(v=>v.model===model);
+    Object.assign(s.player,{x:c.x-1,z:c.z});
+    check(!F.action(s,w,c.id,'passenger').ok&&F.action(s,w,c.id,'seat').ok,'one saddle on '+model);
+    check(!F.action(s,w,c.id,'switch-seat').ok,'no passenger swap');
+    check(!F.action(s,w,c.id,'trunk').ok,'no car storage on '+model);
+    for(let i=0;i<75;i++)Life.step(s,w,{forward:1,strafe:i<60?0:.65},.02);
+    check(c.speed>1&&Math.abs(c.roll)>.2&&c.wheelAngle!==0,model+' moves, leans and spins wheels');
+    for(let i=0;i<75;i++)Life.step(s,w,{handbrake:true},.02);
+    check(F.action(s,w,c.id,'seat').ok,'dismount '+model);
+  }
+
+  {
+    const {s,c,w}=fixture();
+    const guest={...s,drive:{id:null,seat:'driver'},player:{id:'guest',x:0,z:2.86}};
+    const next={...s,drive:{id:null,seat:'driver'},player:{id:'other',x:.9,z:2.97}};
+    F.setPlayers(w,[s,guest,next]);
+    check(!F.action(guest,w,c.id,'boot').ok,'closed trunk denies entry');
+    check(F.action(s,w,c.id,'trunk').ok&&F.action(guest,w,c.id,'boot').ok,'open trunk accepts guest');
+    check(guest.drive.seat==='boot'&&!F.action(next,w,c.id,'boot').ok,'single boot seat');
+    check(!F.action(s,w,c.id,'trunk').ok&&!F.action(guest,w,c.id,'switch-seat').ok,'cannot close or switch');
+    F.drive(guest,w,{forward:1},.5);
+    check(c.speed===0&&!F.action(guest,w,c.id,'ignition').ok,'boot passenger has no controls');
+    F.drive(s,w,{forward:1},.5);
+    check(c.speed>1&&!F.action(guest,w,c.id,'seat').ok,'cannot dismount a moving vehicle');
+    F.drive(s,w,{handbrake:true},.5);
+    F.drive(guest,w,{},.01);
+    check(F.action(guest,w,c.id,'seat').ok&&guest.player.z>c.z+2.5,'rear exit at rest');
+    check(F.action(s,w,c.id,'trunk').ok&&!c.trunk,'trunk closes after exit');
+  }
+
   // Validate both traffic lanes round the entire built-in loop, including
   // the monument. Ignore live cars that happen to occupy the tested lane.
   {
@@ -177,7 +268,7 @@
     Object.assign(c,at(0),{heading:Math.atan2(at(1).x-at(0).x,at(0).z-at(1).z)});
     const dt=direction>0?1/30:1/60;
     let progress=0;
-    while(progress<lane.length&&s.elapsed<550){
+    while(progress<lane.length&&s.elapsed<w.ringLength/12+65){
       let nearest=progress;
       for(let i=1;i<=5;i++)if(distance(at(progress+i))<distance(at(nearest)))nearest=progress+i;
       progress=nearest;

@@ -61,12 +61,12 @@ void AAlderController::DetachGuest()
     }
 }
 
-void AAlderController::ServerSendControls_Implementation(int32 Sequence,int32 Bits,float Yaw)
+void AAlderController::ServerSendControls_Implementation(int32 Sequence,int32 Bits,float Yaw,float DX,float DY,float Elevation)
 {
-    if(PeerId.IsEmpty()||Sequence<=ReceivedSequence||!FMath::IsFinite(Yaw))return;
+    if(PeerId.IsEmpty()||Sequence<=ReceivedSequence||!FMath::IsFinite(Yaw)||!FMath::IsFinite(DX)||!FMath::IsFinite(DY)||!FMath::IsFinite(Elevation))return;
     ReceivedSequence=Sequence;
     if(auto* Host=ListenHost())Host->Call(TEXT("lifeInput"),{Str(PeerId),Num(int32(!!(Bits&1))-int32(!!(Bits&2))),
-        Num(int32(!!(Bits&4))-int32(!!(Bits&8))),Num(Yaw),Flag(Bits&16),Flag(Bits&32),Flag(Bits&64)});
+        Num(int32(!!(Bits&4))-int32(!!(Bits&8))),Num(Yaw),Flag(Bits&16),Flag(Bits&32),Flag(Bits&64),Num(DX),Num(DY),Flag(Bits&128),Num(Elevation)});
 }
 
 void AAlderController::ServerRequestAction_Implementation(const FString& Kind,const FString& A,const FString& B)

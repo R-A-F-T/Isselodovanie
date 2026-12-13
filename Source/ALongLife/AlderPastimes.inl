@@ -40,39 +40,61 @@ void PastimeProp(const FSite& S, FBatch& Static)
     };
     if(S.Kind==TEXT("tennis")){
         L.Court=P;
-        Block(Concrete,0,0,-.038,5.64,3.8,.10,0x888C83);
-        Block(Alder,0,0,.733,2.74,1.525,.054,0x245A58);
+        // Slabs with narrow expansion joints and a recess under the steel frame.
+        for(int I=-3;I<=3;I++)for(int J=-2;J<=2;J++)
+            Block(Concrete,I*.815,J*.81,-.039,.807,.802,.10,(I+J)%2?0x91968F:0x898D84);
+        Block(Canvas,0,0,.733,2.74,1.525,.054,0x195954);
         for(double K:{-1.,1.}){
             Block(Paper,K*1.35,0,.761,.02,1.525,.003,0xEEE9D9);
             Block(Paper,0,K*.748,.761,2.74,.02,.003,0xEEE9D9);
-            Block(Oxide,0,K*.66,.67,2.45,.045,.072,0x29413E);
+            Block(Oxide,0,K*.723,.672,2.70,.049,.071,0x183835);
+            Block(Zinc,0,K*.758,.716,2.735,.015,.022,0x6C8078);
             Block(Zinc,0,K*.812,.821,.018,.018,.22,0x4C5357);
-            for(double J:{-1.,1.})
-                Block(Oxide,1.065*K,J*.596,.355,.053,.053,.71,0x303C3D);
+            Block(Zinc,0,K*.75,.694,.041,.19,.018,0x434746);
+            for(double J:{-1.,1.}){
+                const FVector Toe=P+FVector(1.065*K,J*.596,.081);
+                const FVector Knee=P+FVector(1.065*K,J*.596,.64);
+                Static.Rod(Oxide,Toe,Knee,.035,.035,10,Ink(0x293838));
+                Static.Rod(Zinc,Toe+Lift(.18),Knee+FVector(-.41*K,0,0),.014,.014,7,Ink(0x788782));
+                Static.Rod(Zinc,Knee-Lift(.38),Knee+FVector(0,-.29*J,0),.013,.013,7,Ink(0x516863));
+                Static.Rod(Canvas,Toe-Lift(.07),Toe,.055,.041,10,Ink(0x222D2E));
+                for(int I=0;I<5;I++)Static.Blob(Zinc,P+FVector((1.25-I*.25)*K,.75*J,.675),
+                    FVector(.006,.005,.006),Ink(0xBAC3BC),6,4,0.);
+            }
             Block(Oxide,K*1.065,0,.26,.048,1.22,.04,0x3D4844);
         }
         Block(Paper,0,0,.762,2.74,.005,.002,0xEEE9D9);
-        // Open mesh. The white tape is at the same height as the simulated net.
-        for(int I=-24;I<=24;++I)Block(Canvas,0,I*.033,.835,.005,.004,.15,0x252A28);
-        for(int I=0;I<5;++I)Block(Canvas,0,0,.78+I*.027,.005,1.62,.004,0x252A28);
+        // Keep the net transparent from a low camera and expose the tape.
+        for(int I=-29;I<=29;++I)Block(Canvas,0,I*.028,.835,.005,.003,.15,0x252A28);
+        for(int I=0;I<6;++I)Block(Canvas,0,0,.775+I*.024,.005,1.62,.003,0x252A28);
         Block(Canvas,0,0,.907,.011,1.65,.011,0xFAEED9);
         FBatch Ball;
-        Ball.Blob(Paper,FVector::ZeroVector,FVector(.024,.024,.024),Ink(0xFFAB24),12,7,0);
+        Ball.Blob(Paper,FVector::ZeroVector,FVector(.021,.021,.021),Ink(0xFFAF24),16,9,0);
+        // Tiny manufacturer's marks on the two hemispheres make spin legible.
+        for(double K:{-1.,1.}){
+            Ball.Blob(Canvas,FVector(K*.020,0,.002),FVector(.0015,.005,.003),Ink(0x613618),8,4,0);
+            Ball.Blob(Canvas,FVector(.002,.020*K,0),FVector(.004,.0015,.003),Ink(0x965227),8,4,0);
+        }
         L.Ball=Moving(Ball);
-        // A cheap contact cue makes the bounce readable with scene shadows off.
         FBatch Shade;
-        Shade.Blob(Canvas,FVector::ZeroVector,FVector(.032,.025,.001),Ink(0x0F2927),10,3,0);
+        Shade.Blob(Canvas,FVector::ZeroVector,FVector(.027,.024,.001),Ink(0x102422),10,3,0);
         L.BallShadow=Moving(Shade);
         if(auto* Fade=VapourMaterial())L.BallShadow->SetMaterial(Canvas,Fade);
         auto Racket=[&](uint32 RGB){
             FBatch B;
-            B.Rod(Board,FVector(0,0,-.073),FVector(0,0,.09),.017,.012,8,Ink(0xB68D61));
-            B.Blob(Board,FVector(0,0,.14),FVector(.011,.081,.093),Ink(0xD6B678),12,7,0);
-            for(double K:{-.011,.011})
-                B.Blob(Canvas,FVector(K,0,.14),FVector(.005,.078,.09),Ink(RGB),12,7,0);
+            // Plywood rim, double-sided rubber, flared grip, inlaid stripe and cap.
+            B.Rod(Board,FVector(0,0,-.069),FVector(0,0,.034),.016,.011,12,Ink(0xB68D61));
+            B.Rod(Board,FVector(0,0,.034),FVector(0,0,.087),.011,.023,12,Ink(0xC19B66));
+            B.Blob(Board,FVector(0,0,.14),FVector(.008,.081,.093),Ink(0xECD5A0),20,12,0);
+            for(double K:{-1.,1.}){
+                B.Blob(Canvas,FVector(K*.007,0,.14),FVector(.004,.079,.09),Ink(K>0.?RGB:0x242827),20,12,0);
+                B.Box(Canvas,FVector(.014*K,0,-.017),FVector(.004,.008,.105),Ink(0x263244));
+                B.Box(Paper,FVector(.016*K,0,-.021),FVector(.002,.002,.091),Ink(0xC5C6B9));
+            }
+            B.Rod(Canvas,FVector(0,0,-.072),FVector(0,0,-.069),.016,.016,12,Ink(0x282E33));
             return Moving(B);
         };
-        L.NearBat=Racket(0xC73532);L.FarBat=Racket(0x202431);
+        L.NearBat=Racket(0xCE352E);L.FarBat=Racket(0xB4221D);
         FBatch Panel;
         Panel.Box(Board,FVector::ZeroVector,FVector(.05,2.16,.94),Ink(0x23474D));
         for(double K:{-.445,.445})Panel.Box(Paper,FVector(-.028,0,K),FVector(.008,2.16,.02),Ink(0xECE8D4));
@@ -111,7 +133,12 @@ void PastimeProp(const FSite& S, FBatch& Static)
         const uint32 C=I%3?0xA77B51:0xAC8459;
         Block(Wood,0,-1.78,H,5.8,.18,.217,C);
         for(double K:{-1.,1.}){
-            Block(Wood,K*2.81,.43,H,.18,4.42,.217,C);
+            // The changing room adjoins the indoor end of the swimming lane.
+            if(K<0.||I>=10)Block(Wood,K*2.81,.43,H,.18,4.42,.217,C);
+            else{
+                Block(Wood,2.81,-.44,H,.18,2.68,.217,C);
+                Block(Wood,2.81,2.45,H,.18,.38,.217,C);
+            }
             Block(Wood,K*1.80,2.64,H,2.20,.18,.217,C);
             Block(Board,K*1.80,.80,H,2.20,.12,.217,0xAB8159);
         }
@@ -120,15 +147,7 @@ void PastimeProp(const FSite& S, FBatch& Static)
         Block(Board,0,Y,2.41,1.41,.2,.46,0x845D3E);
         for(double K:{-.7,.7})Block(Board,K,Y,1.11,.075,.216,2.22,0x735336);
     }
-    Block(Board,0,.43,2.66,6.12,4.93,.11,0x765435);
-    for(double K:{-1.,1.}){
-        const FVector A=P+FVector(K*3.1,-2.04,2.64),B=P+FVector(K*3.1,2.91,2.64);
-        const FVector C=P+FVector(0,2.91,3.38),D=P+FVector(0,-2.04,3.38);
-        Static.Quad(Zinc,A,B,C,D,FVector(K,0,1),Ink(0x526266));
-        Static.Face(Board,A,D,P+FVector(0,-2.04,2.64),FVector(0,-1,0),Ink(0x886141));
-        Static.Face(Board,B,C,P+FVector(0,2.91,2.64),FVector(0,1,0),Ink(0x886141));
-        for(int I=0;I<13;++I)Static.Rod(Zinc,A+FVector(0,.41*I,.01),D+FVector(0,.41*I,.01),.02,.02,5,Ink(0x48565C));
-    }
+    BuildEstate(P,Static);
     Block(Board,0,2.78,2.4,1.7,.09,.38,0x4E392B);
     Inscription(TEXT("БАНЯ"),P+FVector(0,2.835,2.40),FRotator(0,180,0),22);
     // A raised duckboard and a pair of white chevrons frame
@@ -172,7 +191,7 @@ void PastimeProp(const FSite& S, FBatch& Static)
     L.Mercury=Moving(Gauge);
     L.Mercury->SetRelativeLocation(Unreal(P+FVector(.581,-1.574,1.29))*100.);
     L.Mercury->SetRelativeScale3D(FVector(1.,1.,.63));L.Mercury->SetHiddenInGame(false);
-    // Two slatted benches, pegs, hanging towels, birch whisk.
+    // Slatted bench, pegs, hanging towels, birch whisk.
     auto Bench=[&](double X,double Y,double W,double Depth,double Height){
         for(int I=0;I<5;++I)Block(Board,X+W*(I-2)/5,Y,Height-.024,W/5-.009,Depth,.048,0xCEA878);
         for(double K:{-.38,.38}){
@@ -180,7 +199,7 @@ void PastimeProp(const FSite& S, FBatch& Static)
             for(double J:{-.35,.35})Block(Wood,X+J*W,Y+K*Depth,Height*.5-.025,.065,.065,Height-.05,0x815E3D);
         }
     };
-    Bench(-2.31,-.42,.74,2.02,.56);Bench(-2.35,1.72,.59,1.44,.46);
+    Bench(-2.31,-.42,.74,2.02,.56);
     // Enamel tea mugs and a battered metal flask on a shelf above the bench.
     Block(Board,-1.68,2.396,1.01,1.41,.295,.042,0xC89C67);
     for(int I=0;I<2;++I){
@@ -198,20 +217,22 @@ void PastimeProp(const FSite& S, FBatch& Static)
     for(double K:{-2.22,-1.1})Block(Wood,K,2.483,.94,.06,.115,.118,0x7F522E);
     for(int I=0;I<4;++I)Block(Board,-2.67,-.42,.89+.18*I,.053,2.02,.149,0xBC945D);
     for(int I=0;I<3;++I){
-        Block(Board,-2.61,1.2+.49*I,1.78,.22,.043,.05,0xCCA172);
-        if(I!=1)Block(Canvas,-2.56,1.2+.49*I,1.37,.034,.32,.82,I?0xE0D9C1:0x497B84);
+        Block(Board,-.93-.29*I,1.02,1.84,.052,.23,.055,0xCCA172);
+        if(I==0)Block(Canvas,-.93,1.071,1.39,.31,.053,.82,0x497B84);
     }
     for(int I=-3;I<=3;++I){
-        Static.Rod(Bark,P+FVector(-2.61,1.69,1.79),P+FVector(-2.53,1.69+.043*I,1.44),.008,.005,5,Hue(Bark));
-        Static.Blob(Needles,P+FVector(-2.53,1.69+.043*I,1.40),FVector(.047,.06,.105),Hue(Needles,.8f+.03f*I));
+        Static.Rod(Bark,P+FVector(-1.41,1.06,1.81),P+FVector(-1.41+.043*I,1.12,1.44),.008,.005,5,Hue(Bark));
+        Static.Blob(Needles,P+FVector(-1.41+.043*I,1.12,1.40),FVector(.06,.046,.105),Hue(Needles,.8f+.03f*I));
     }
     Block(Oxide,2.07,-.77,.495,1.02,1.16,.93,0x393631);
     Block(Rust,1.55,-.77,.44,.038,.64,.48,0x241D19);
     for(int I=-2;I<=2;++I)Block(Glass,1.525,-.77+.11*I,.41,.018,.078,.20+.05*(I%2),0xFE913D);
     for(int I=0;I<4;++I)for(int J=0;J<5;++J)
         Static.Blob(Rock,P+FVector(1.71+I*.23,-1.22+J*.22,.98),FVector(.15,.128,.09+.015*((I+J)%3)),Hue(Rock,.44f+.09f*((I+2*J)%3)));
-    Static.Rod(Oxide,P+FVector(2.36,-1.,.94),P+FVector(2.36,-1.,3.91),.12,.12,12,Ink(0x393739));
-    Static.Rod(Zinc,P+FVector(2.36,-1.,3.93),P+FVector(2.36,-1.,4.06),.24,.035,12,Ink(0x736D61));
+    Static.Rod(Oxide,P+FVector(2.36,-1.,.94),P+FVector(2.36,-1.,2.25),.12,.12,12,Ink(0x393739));
+    Static.Rod(Oxide,P+FVector(2.36,-1.,2.25),P+FVector(2.36,-2.41,2.25),.12,.12,12,Ink(0x393739));
+    Static.Rod(Oxide,P+FVector(2.36,-2.41,2.15),P+FVector(2.36,-2.41,6.99),.12,.12,12,Ink(0x393739));
+    Static.Rod(Zinc,P+FVector(2.36,-2.41,6.97),P+FVector(2.36,-2.41,7.10),.24,.035,12,Ink(0x736D61));
     Block(Board,1.89,.68,1.06,1.22,.27,.055,0xC59A61);
     Block(Glass,-.35,-1.63,2.03,.39,.14,.27,0xF5C579);
     for(int I=-2;I<=2;++I)Block(Board,-.35+.08*I,-1.535,2.03,.025,.038,.38,0x93643F);
@@ -285,7 +306,7 @@ void UpdateBathTraffic(const JPtr& State,double Time,double SteamAge)
     bool AtDoor=false,InDoor=false;
     auto Visit=[&](const JPtr& Person){
         const auto PlayerData=Obj(Person,TEXT("player"));
-        if(!PlayerData||!Str(Obj(Person,TEXT("drive")),TEXT("id")).IsEmpty())return;
+        if(!PlayerData||Flag(PlayerData,TEXT("upstairs"))||Flag(PlayerData,TEXT("swimming"))||!Str(Obj(Person,TEXT("drive")),TEXT("id")).IsEmpty())return;
         const double X=Num(PlayerData,TEXT("x"))-L.Bath.X,Z=Num(PlayerData,TEXT("z"))-L.Bath.Y;
         const double Depth=FMath::Abs(Z-.99);
         AtDoor=AtDoor||(FMath::Abs(X)<1.07&&Depth<1.63);
@@ -396,12 +417,15 @@ void UpdatePastimes(const JPtr& State,float /*Dt*/)
     L.FarBat->SetHiddenInGame(Active&&Mode==TEXT("wall"));
     const auto Ball=Obj(Game,TEXT("ball"));
     const FString Phase=Str(Game,TEXT("phase"));
-    const bool Hidden=Active&&(Phase==TEXT("pause")||Phase==TEXT("end"));
+    const bool Hidden=Active&&Phase==TEXT("end");
     const FVector Centre=Active?FVector(Num(Ball,TEXT("x")),Num(Ball,TEXT("z")),Num(Ball,TEXT("h"))):FVector(-.82,.33,.788);
     L.Ball->SetHiddenInGame(Hidden);
     L.Ball->SetRelativeLocation(Unreal(L.Court+Centre)*100.);
-    L.BallShadow->SetHiddenInGame(Hidden||FMath::Abs(Centre.X)>1.34||FMath::Abs(Centre.Y)>.73);
-    L.BallShadow->SetRelativeLocation(Unreal(L.Court+FVector(Centre.X,Centre.Y,.766))*100.);
+    L.Ball->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(Num(Ball,TEXT("roll"))),
+        FMath::RadiansToDegrees(Num(Ball,TEXT("twist"))),0.));
+    const bool bOverTable=FMath::Abs(Centre.X)<1.37&&FMath::Abs(Centre.Y)<.763;
+    L.BallShadow->SetHiddenInGame(Hidden);
+    L.BallShadow->SetRelativeLocation(Unreal(L.Court+FVector(Centre.X,Centre.Y,bOverTable?.766:.014))*100.);
     const double Spread=1.+.8*FMath::Max(0.,Centre.Z-.78);
     L.BallShadow->SetRelativeScale3D(FVector(Spread,Spread,1.));
     if(!Active){
@@ -414,10 +438,13 @@ void UpdatePastimes(const JPtr& State,float /*Dt*/)
     const double Home=Num(Game,TEXT("side")),Far=Num(Game,TEXT("far"));
     auto Bat=[&](UProceduralMeshComponent* Mesh,double K,double Y,double H,double Swing){
         const double Stroke=FMath::Sin(PI*FMath::Clamp(Swing/.33,0.,1.));
-        const FVector Handle=L.Court+FVector(K*(1.53-.19*Stroke),Y-K*(.18-.08*Stroke),H-.14);
+        const auto Wrist=Obj(Game,K<0?TEXT("left"):TEXT("right"));
+        const double Offset=Num(Wrist,TEXT("dx")),LiftOffset=Num(Wrist,TEXT("dy"));
+        const FVector Handle=L.Court+FVector(K*(1.53-.19*Stroke),Y-K*(.18-.08*Stroke)+Offset,H-.14+LiftOffset);
         Mesh->SetRelativeLocation(Unreal(Handle)*100.);
         const double Aim=Num(Game,K<0?TEXT("aim"):TEXT("awayAim"));
-        Mesh->SetRelativeRotation(FRotator(0,K*(14.-18.*Stroke-Aim*19.),K*(9.-17.*Stroke)));
+        Mesh->SetRelativeRotation(FRotator(Offset*40.,K*(14.-18.*Stroke-Aim*19.)-22.*Num(Wrist,TEXT("curve")),
+            K*(9.-17.*Stroke+Num(Wrist,TEXT("top"))*24.)));
         return Handle;
     };
     Bat(L.NearBat,-1,Home,Num(Game,TEXT("height")),Num(Game,TEXT("swing")));
