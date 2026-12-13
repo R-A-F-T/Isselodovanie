@@ -7,6 +7,8 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -52,52 +54,70 @@ double LakeRadius(double X,double Y) {
     }
     return FMath::Sqrt(Best);
 }
+// A cell is picked from its centre, including for contact queries. Alternate
+// 12 m prairie cells and 6 m cuttings share straight edges at their borders.
 bool FinePlot(double X,double Y) {
-    return LakeRadius(X,Y)<2.4 || (X>=-1260&&X<=480&&FMath::Abs(Y+455.)<135.);
+    return LakeRadius(X,Y)<2.21 || (X>=-1260&&X<=480&&FMath::Abs(Y+455.)<135.);
 }
 constexpr double WaterLevel=-.6,DeckZ=1.86;
-// The outer terrain is a grid of 24 m cells. Interpolate each axis separately
-// to match the actual grid faces at arbitrary wheel or prop positions. The
-// original central 288 m patch has a flat common edge with this wider grid.
-double FieldProfile(double Coord) {
-    const double T=FMath::Max(0.,FMath::Abs(Coord)-144.)/24.;
-    const double I=FMath::FloorToDouble(T);
-    auto Sample=[](double K){return 3.65*(1.-FMath::Cos(K*.228))+1.6*(1.-FMath::Cos(K*.36));};
-    return FMath::Lerp(Sample(I),Sample(I+1.),T-I);
+double GradedSite(double X,double Y,double W,double D,double Edge){
+    return 1.-Ease(0.,Edge,FMath::Max(FMath::Abs(X)-W,FMath::Abs(Y)-D));
+}
+double Upland(double X,double Y){
+    // Long ridges run at an angle to the highway. Shorter folds break up
+    // the skylines. Earthworks leave the runway and truck yards level.
+    const double Range=FMath::Max(FMath::Abs(X),FMath::Abs(Y));
+    const double Ridge=FMath::Sin(.0077*X+.0033*Y)*FMath::Cos(.0062*Y-.0019*X);
+    const double Fold=FMath::Cos(.014*Y-.0092*X)+.52*FMath::Sin(.019*X+.018*Y);
+    double Level=1.65+Ease(144.,438.,Range)*(8.4+5.25*Ridge+1.93*Fold+
+                    2.64*Dune(X*.0037,Y*.0037)+.52*Dune(X*.0153+12.,Y*.0147));
+    if(X<820.&&X> -10.&&Y> -330.&&Y<140.)
+        Level=FMath::Lerp(Level,1.65,GradedSite(X-406.,Y+94.,278.,97.,130.));
+    if(X> -160.&&X<160.&&Y>198.&&Y<522.)
+        Level=FMath::Lerp(Level,4.35,GradedSite(X+10.,Y-349.,57.,60.,90.));
+    if(X<-1430.&&Y> -350.&&Y< -22.)
+        Level=FMath::Lerp(Level,10.5,GradedSite(X+1570.,Y+186.,64.,57.,88.));
+    if(X>1430.&&Y>690.&&Y<1060.)
+        Level=FMath::Lerp(Level,10.,GradedSite(X-1644.,Y-865.,50.,63.,120.));
+    const double L=LakeRadius(X,Y);
+    if(Range>300.&&L<1.96){
+        const double Bank=WaterLevel+FMath::Clamp((L-1.)*7.,-1.6,1.);
+        Level=FMath::Lerp(Bank,Level,Ease(1.11,1.96,L));
+    }
+    if(X>=-1260.&&X<=480.&&FMath::Abs(Y+455.)<124.){
+        const double Bed=(1.-Ease(38.,124.,FMath::Abs(Y+455.)))*
+            Ease(-1260.,-1156.,X)*(1.-Ease(290.,480.,X));
+        Level=FMath::Lerp(Level,6.65,Bed);
+    }
+    return Level;
 }
 double Terrain(double X,double Y) {
     const double Edge=FMath::Max(FMath::Abs(X),FMath::Abs(Y));
     if(Edge>=144.){
-        double Level=1.65+FieldProfile(X)+FieldProfile(Y);
-        const double L=LakeRadius(X,Y);
-        if(L<1.96){
-            const double Bank=WaterLevel+FMath::Clamp((L-1.)*7.,-1.6,1.);
-            Level=FMath::Lerp(Bank,Level,Ease(1.11,1.96,L));
-        }
-        // A flat rail bed by the rural station. The main road passes under
-        // a viaduct that carries the same track to the opposite ridge.
-        if(X>=-1260.&&X<=480.&&FMath::Abs(Y+455.)<124.){
-            const double Bed=(1.-Ease(38.,124.,FMath::Abs(Y+455.)))*
-                Ease(-1260.,-1120.,X)*(1.-Ease(290.,480.,X));
-            Level=FMath::Lerp(Level,6.65,Bed);
-        }
-        return Level;
+        // Collapse a midpoint on a fine / coarse boundary onto the coarse
+        // edge. This also keeps wheel and reed roots on the rendered face.
+        if(FMath::Abs(FMath::Fmod(FMath::Abs(X),12.)-6.)<.00001&&
+           FMath::Abs(FMath::Fmod(FMath::Abs(Y),12.))<.00001&&
+           FinePlot(X,Y-6.)!=FinePlot(X,Y+6.))
+            return .5*(Upland(X-6.,Y)+Upland(X+6.,Y));
+        if(FMath::Abs(FMath::Fmod(FMath::Abs(Y),12.)-6.)<.00001&&
+           FMath::Abs(FMath::Fmod(FMath::Abs(X),12.))<.00001&&
+           FinePlot(X-6.,Y)!=FinePlot(X+6.,Y))
+            return .5*(Upland(X,Y-6.)+Upland(X,Y+6.));
+        return Upland(X,Y);
     }
     const double Fold=Dune(X*.016+33.,Y*.016-18.)*2.7 + Dune(X*.045-14.,Y*.045+9.)*.60 + Dune(X*.12,Y*.12)*.17;
     const double Crest=FMath::Max(0.,-.59*X+.32*Y-26.)*.092;
-    // Level the village, garages, tennis court, bathhouse and the approaches
-    // to the bypass. Keep the old irregular wooded riverbank near the mill.
-    const double Rural=Ease(10.,45.,-X)*(1.-Ease(92.,133.,Edge));
+    const double Court=GradedSite(X+35.,Y-79.,53.,35.,21.);
+    const double Rural=Ease(10.,45.,-X)*(1.-Ease(92.,133.,Edge))*(1.-Court);
     const double Shelf=1.65+Rural*(Fold+Crest);
-    const double L=LakeRadius(X,Y);
-    return FMath::Lerp(WaterLevel-1.6,Shelf,Ease(.91,1.15,L));
+    const double BankEnd=1.15-.055*Ease(107.,120.,X);
+    return FMath::Lerp(WaterLevel-1.6,Shelf,Ease(.91,BankEnd,LakeRadius(X,Y)));
 }
-// Match the actual terrain triangles (36-m tiles, 13 cells), not the analytic
-// height between their vertices. Roads and vehicles must sit on rendered ground.
 double SurfaceHeight(double X,double Y){
     const bool Outer=FMath::Max(FMath::Abs(X),FMath::Abs(Y))>=144.;
-    if(Outer&&!FinePlot(X,Y))return Terrain(X,Y);
-    const double Step=Outer?6.:36./13.;
+    const double Step=Outer?(FinePlot(FMath::FloorToDouble(X/12.)*12.+6.,
+                                      FMath::FloorToDouble(Y/12.)*12.+6.)?6.:12.):36./13.;
     const double X0=FMath::FloorToDouble((X+144.)/Step)*Step-144.,Y0=FMath::FloorToDouble((Y+144.)/Step)*Step-144.;
     const double U=(X-X0)/Step,V=(Y-Y0)/Step,A=Terrain(X0,Y0),C=Terrain(X0+Step,Y0+Step);
     return V<=U?A+(Terrain(X0+Step,Y0)-A)*(U-V)+(C-A)*V:A+(C-A)*U+(Terrain(X0,Y0+Step)-A)*(V-U);
@@ -117,7 +137,7 @@ double Ground(double X,double Y,bool Winter){
     if(X>=35.&&X<=43.&&Y< -53.&&Y> -57.5)return FMath::Lerp(Natural,DeckZ,Ease(-57.5,-53.,Y));
     return Winter && LakeRadius(X,Y)<1.01?FMath::Max(Natural,WaterLevel+.055):Natural;
 }
-FVector Foot(double X,double Y,double DZ=0) {return FVector(X,Y,Terrain(X,Y)+DZ);}
+FVector Foot(double X,double Y,double DZ=0) {return FVector(X,Y,SurfaceHeight(X,Y)+DZ);}
 double SegDist(FVector2D P,FVector2D A,FVector2D B) {FVector2D D=B-A;double T=FMath::Clamp(FVector2D::DotProduct(P-A,D)/FMath::Max(D.SizeSquared(),.00001),0.,1.);return (P-A-T*D).Size();}
 struct FRoad { FVector2D A,B;double W;bool Ring; };
 struct FBuilding { double X,Y,W,D,H; FString Type; };
@@ -337,7 +357,7 @@ public:
     void Reset(){
         for(int I=Owned.Num()-1;I>=0;--I)if(IsValid(Owned[I]))Owned[I]->DestroyComponent();
         Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Beasts.Reset();BirchGroves.Reset();
-        ResetSky();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
+        ResetSky();ResetFleet();ResetTown();ResetLeisure();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
         Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();
         Season.Empty();Weather.Empty();Lake=IceCap=MillWheel=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;WeatherTime=0.f;WheelAngle=0.f;
     }
@@ -363,12 +383,15 @@ public:
         for(const auto& V:Array(World,TEXT("sites"))){JPtr J=V->AsObject();Sites.Add({Str(J,TEXT("id")),Str(J,TEXT("kind")),Str(J,TEXT("subtype")),{Num(J,TEXT("x")),Num(J,TEXT("z"))}});}
     }
     bool CanGrow(double X,double Y,double M,bool GroundCover=false)const{
-        if(LakeRadius(X,Y)<1.07)return false;
+        if(TownPaving(X,Y,M))return false;
+        if(LeisurePaving(X,Y,M))return false;
+        if(LakeRadius(X,Y)<1.07||RuralReserve(X,Y,M))return false;
         if(!GroundCover&&OnFootpath(X,Y,M+.51))return false;
         if(FMath::Abs(Y+455.)<6.+M&&X>=-1160.&&X<=438.)return false;
         if((X>=40 && X<=117 && Y>=-124 && Y<=-54) || (X>=-36 && X<=37 && Y>=42 && Y<=98))return false;
-        for(const FRoad& R:Roads){
-            const double Gap=R.W*.5+M;
+        for(int RoadIndex:NearbyRoads(X,Y)){
+            const FRoad& R=Roads[RoadIndex];
+            const double Gap=(R.W>=9.?5.1:R.W*.5)+M;
             if(X<FMath::Min(R.A.X,R.B.X)-Gap || X>FMath::Max(R.A.X,R.B.X)+Gap ||
                Y<FMath::Min(R.A.Y,R.B.Y)-Gap || Y>FMath::Max(R.A.Y,R.B.Y)+Gap)continue;
             if(SegDist({X,Y},R.A,R.B)<Gap)return false;
@@ -405,15 +428,18 @@ public:
             }
         }
         for(int TX=0;TX<Tiles;TX++)for(int TY=0;TY<Tiles;TY++){
-            FBatch Surface,Grove,Deciduous;FRandomStream R(Seed+TX*419+TY*619);
+            FBatch Surface,Grove,Deciduous;FRandomStream R(int32(uint32(Seed)+uint32(TX)*419u+uint32(TY)*619u));
             const double SX=-144.+TX*Size,SY=-144.+TY*Size;
             auto N=[&](double X,double Y){return FVector(Terrain(X-.25,Y)-Terrain(X+.25,Y),Terrain(X,Y-.25)-Terrain(X,Y+.25),.5).GetSafeNormal();};
             for(int IX=0;IX<Cells;IX++)for(int IY=0;IY<Cells;IY++){
                 double X=SX+IX*Step,Y=SY+IY*Step;
+                if(LeisurePit(X,Y))continue;
                 FVector A=Foot(X,Y),B=Foot(X+Step,Y),C=Foot(X+Step,Y+Step),D=Foot(X,Y+Step);
                 double CX=X+Step*.5,CY=Y+Step*.5,Noise=Dune(CX*.08,CY*.08);
                 int Mat=LakeRadius(CX,CY)<1.09||Noise>.40?Rock:Soil;
-                FLinearColor Col=Hue(Mat,.88+.17*Noise+.13*Dune(CX*.021,CY*.021));
+                const float Damp=float(Ease(-.37,.46,Dune(CX*.035,CY*.041)));
+                const FLinearColor Turf=FMath::Lerp(Ink(0x5C6B3F),Ink(0x9E935C),Damp);
+                FLinearColor Col=(Mat==Rock?Hue(Rock,.92f):Turf)*float(.89+.21*Noise+.16*Dune(CX*.021,CY*.021));
                 const FVector NA=N(X,Y),NB=N(X+Step,Y),NC=N(X+Step,Y+Step),ND=N(X,Y+Step);
                 Surface.Face(Mat,A,B,C,FVector::UpVector,Col,NA,NB,NC);
                 Surface.Face(Mat,A,C,D,FVector::UpVector,Col,NA,NC,ND);
@@ -442,7 +468,7 @@ public:
                 }
             }
             // Share the existing tile's opaque, non-colliding Reeds section. Separate RNG preserves trees and props.
-            FRandomStream CoverR((Seed^0x19D72)+TX*431+TY*659);
+            FRandomStream CoverR(int32((uint32(Seed)^0x19D72u)+uint32(TX)*431u+uint32(TY)*659u));
             const bool NearCamp=(FVector2D(SX+Size*.5,SY+Size*.5)-Clearing).SizeSquared()<FMath::Square(39.);
             int Budget=NearCamp?168:90;
             auto Patch=[&](FVector2D Centre,bool Verge){
@@ -655,6 +681,7 @@ public:
             for(double X:{-4.1,4.1})Static.Box(Rust,P+FVector(X,-.96,2.75),FVector(.16,.10,.53),Ink(0xE74336));
             Inscription(TEXT("ФАСОЛЬ"),P+FVector(0,-1.08,2.79),FRotator(0,0,0),34);
             Inscription(TEXT("24 ЧАСА"),P+FVector(0,-1.09,2.18),FRotator(0,0,0),17);
+        }else if(Kind==TEXT("dealer")){Showroom(Static,P);
         }else if(Kind==TEXT("garage")){
             // The bay has no invisible end wall. Width and depth match tract.js.
             for(double Side:{-1.,1.}){
@@ -721,7 +748,7 @@ public:
     }
 
     void District(){
-        FBatch Static,Windows[3];FRandomStream R(Seed+1245);
+        FBatch Static,Windows[3];FRandomStream R(int32(uint32(Seed)+1245u));
         for(const auto& H:Buildings){
             if(H.X==-37. && H.Y==-31.)continue;
             if(H.Type==TEXT("house")||H.Type==TEXT("shed"))
@@ -730,7 +757,8 @@ public:
         }
         Landmarks(false);
         for(const auto& S:Sites)SiteProp(S,Static);
-        TownWeather(Windows);RoadsideLights();
+        BuildLeisure(Static);
+        TownWeather(Windows);RoadsideLights();BuildTown();
         // Long folded shield outcrops and white quartz bands on the western escarpment.
         for(int I=0;I<40;I++){double X=-94.-R.FRandRange(0,21),Y=-100+I*5.+R.FRandRange(-3,3);
             if(CanGrow(X,Y,5.)){
@@ -764,9 +792,12 @@ public:
 #include "AlderYard.inl"
 #include "AlderEstate.inl"
 #include "AlderPastimes.inl"
+#include "AlderLeisure.inl"
+#include "AlderTown.inl"
 #include "AlderClub.inl"
 #include "AlderBody.inl"
 #include "AlderSky.inl"
+#include "AlderPrecipitation.inl"
 #include "AlderFriends.inl"
     FBeast MakeBeast(const FString& Kind);
     void Wildlife(const JPtr& State,float Dt);
@@ -799,6 +830,8 @@ AAlderLandscape::AAlderLandscape()
     Grade->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure=true;Grade->Settings.AutoExposureApplyPhysicalCameraExposure=false;
     Grade->Settings.bOverride_AutoExposureBias=true;Grade->Settings.AutoExposureBias=0.f;
     Grade->Settings.bOverride_AutoExposureBiasCurve=true;Grade->Settings.AutoExposureBiasCurve=nullptr;
+    Grade->Settings.bOverride_ColorSaturation=true;Grade->Settings.ColorSaturation=FVector4(1.,.96,.98,.955);
+    Grade->Settings.bOverride_ColorContrast=true;Grade->Settings.ColorContrast=FVector4(1.,1.,1.,1.035);
     Grade->Settings.bOverride_BloomIntensity=true;Grade->Settings.BloomIntensity=.36f;
     Grade->Settings.bOverride_BloomThreshold=true;Grade->Settings.BloomThreshold=1.15f;
     Grade->Settings.bOverride_LensFlareIntensity=true;Grade->Settings.LensFlareIntensity=.13f;

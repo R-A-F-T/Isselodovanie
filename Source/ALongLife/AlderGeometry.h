@@ -11,12 +11,12 @@ inline FLinearColor Ink(uint32 RGB)
 {
     return FLinearColor(FColor(uint8(RGB>>16),uint8(RGB>>8),uint8(RGB),255));
 }
-enum ESurface { Soil, Trail, Rock, Seam, Bark, Birch, Pine, Needles, Alder, Reeds, Wood, Board, Rust, Zinc, Oxide, Concrete, Glass, Canvas, Water, Ice, Foam, Animal, Paper, SurfaceCount };
+enum ESurface { Soil, Trail, Rock, Seam, Bark, Birch, Pine, Needles, Alder, Reeds, Wood, Board, Rust, Zinc, Oxide, Concrete, Glass, Canvas, Water, Ice, Foam, Animal, Paper, Asphalt, SurfaceCount };
 inline const TCHAR* Family(int I) {
-    static const TCHAR* Names[]={TEXT("Soil"),TEXT("Soil"),TEXT("Stone"),TEXT("Stone"),TEXT("Bark"),TEXT("Bark"),TEXT("Leaf"),TEXT("Leaf"),TEXT("Leaf"),TEXT("Leaf"),TEXT("Timber"),TEXT("Timber"),TEXT("Steel"),TEXT("Steel"),TEXT("Steel"),TEXT("Stone"),TEXT("Glass"),TEXT("Canvas"),TEXT("Water"),TEXT("Ice"),TEXT("Foam"),TEXT("Bark"),TEXT("Canvas")}; return Names[I];
+    static const TCHAR* Names[]={TEXT("Meadow"),TEXT("Soil"),TEXT("Stone"),TEXT("Stone"),TEXT("Bark"),TEXT("Bark"),TEXT("Leaf"),TEXT("Leaf"),TEXT("Leaf"),TEXT("Leaf"),TEXT("Timber"),TEXT("Timber"),TEXT("Steel"),TEXT("Steel"),TEXT("Steel"),TEXT("Stone"),TEXT("Glass"),TEXT("Canvas"),TEXT("Water"),TEXT("Ice"),TEXT("Foam"),TEXT("Bark"),TEXT("Canvas"),TEXT("Asphalt")}; return Names[I];
 }
 inline FLinearColor Base(int I) {
-    static const uint32 C[]={0x6C7150,0xBBAB92,0x978D8C,0xCDBCB1,0x645144,0xE2DFCE,0x304B49,0x597369,0xA1AB69,0xA9A976,0x7F6351,0xB79776,0xAC593E,0x818B86,0x556F68,0xAAA493,0x354A4B,0xD29E63,0x255964,0x91C0C7,0xD5DFD2,0x907C6A,0xDFD5AD}; return Ink(C[I]);
+    static const uint32 C[]={0x6C7150,0xBBAB92,0x978D8C,0xCDBCB1,0x645144,0xE2DFCE,0x304B49,0x597369,0xA1AB69,0xA9A976,0x7F6351,0xB79776,0xAC593E,0x818B86,0x556F68,0xAAA493,0x354A4B,0xD29E63,0x255964,0x91C0C7,0xD5DFD2,0x907C6A,0xDFD5AD,0x444442}; return Ink(C[I]);
 }
 struct FPart
 {

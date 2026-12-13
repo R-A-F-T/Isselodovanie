@@ -88,6 +88,45 @@ void WindbreakTree(FBatch& B,const FVector& Root,double H,FRandomStream& R,bool 
         LeafSpray(B,J,H*(.16-.062*T),Angle,LeafTint*(.83f+K*.04f),5,false);
     }
 }
+// At driving distance a forest needs mass, gaps and varied silhouettes.
+// The existing crown pool adds the finer sprays when a trunk comes near.
+void BackTree(FBatch& B,const FVector& Root,double H,double Angle,bool Evergreen){
+    const FVector Axis(FMath::Cos(Angle),FMath::Sin(Angle),0);
+    const FVector Top=Root+Lift(H)+Axis*(.044*H);
+    CrownSpots.Add(FCrownSpot{Root,H,Angle,Evergreen});
+    const auto Trunk=FMath::Lerp(Root,Top,.76);
+    const auto HueLeaf=Evergreen?FMath::Lerp(Ink(0x193D33),Ink(0x426440),float(.5+.48*Axis.X)):
+                                  FMath::Lerp(Ink(0x496335),Ink(0x889844),float(.55+.35*Axis.Y));
+    auto Ray=[](double A){return FVector(FMath::Cos(A),FMath::Sin(A),0);};
+    for(int I=0;I<3;++I){
+        const auto U=Ray(Angle+I*2.*PI/3.),V=Ray(Angle+(I+1)*2.*PI/3.);
+        B.Quad(Evergreen?Bark:Birch,Root+U*(H*.015),Root+V*(H*.015),Trunk+V*.042,Trunk+U*.042,
+               U+V,Ink(Evergreen?0x503E33:0xC8C5AE));
+    }
+    const int Layers=Evergreen?4:3;
+    for(int K=0;K<Layers;++K){
+        const auto Q=FMath::Lerp(Root,Top,(Evergreen?.25:.43)+.163*K);
+        const double Width=H*((Evergreen?.177:.158)-K*(Evergreen?.032:.019));
+        const auto Peak=K==Layers-1?Top:Q+Lift(.283*H);
+        for(int J=0;J<5;++J){
+            const double A=Angle+K*2.39+J*2.*PI/5.;
+            const FVector Along=Ray(A),Side(-Along.Y,Along.X,0);
+            const FVector Tip=Q+Along*Width-Lift(Width*(.39+.32*FMath::Sin(3.*A)));
+            const auto Span=Side*Width*(Evergreen?.53:.66);
+            const auto Shade=HueLeaf*float(.72+.14*K+.11*FMath::Cos(A));
+            const auto Upper=Tip+Span+Lift(Width*.31);
+            const auto Lower=Tip-Span+Lift(.12*Width);
+            if(Evergreen){
+                const auto Needle=Tip+Along*(Width*.21)-Lift(Width*(.23+.14*FMath::Cos(7.*A)));
+                B.Face(Pine,Peak,Lower,Needle,Along+FVector::UpVector,Shade);
+                B.Face(Pine,Peak,Needle,Upper,Along+FVector::UpVector,Shade*.81f);
+            }else{
+                B.Face(Alder,Peak,Lower,Upper,Along+FVector::UpVector,Shade);
+                B.Face(Alder,Lower,Upper,Tip-Lift(.93*Width),Along,Shade*.91f);
+            }
+        }
+    }
+}
 void BuildCrownPool(){
     for(int Type=0;Type<2;Type++){
         for(int Slot=0;Slot<(Type?MaxCrowns:32);Slot++){
@@ -108,7 +147,7 @@ void BuildCrownPool(){
                 }
             }
             auto* Mesh=Emit(B);
-            Mesh->SetVisibility(false);Mesh->SetCastShadow(false);
+            Mesh->SetVisibility(false);Mesh->SetCastShadow(true);
             if(!Type)BirchGroves.Add(Mesh);
             CrownPool[Type].Add(FCrownSlot{Mesh,-1});
         }
@@ -207,7 +246,7 @@ void RoadGrass(FBatch& B,FVector2D Centre,FVector2D Side,FRandomStream& R){
         const FVector Root(V.X,V.Y,SurfaceHeight(V.X,V.Y)-.014);
         const double H=R.FRandRange(.13f,.64f);
         const FLinearColor Colour=FMath::Lerp(Ink(0x627746),Ink(0xB49E63),R.FRand());
-        for(int J=0;J<5;J++){
+        for(int J=0;J<4;J++){
             const double A=J*2.385+I*.59;
             const FVector F(FMath::Cos(A),FMath::Sin(A),0),S(-F.Y,F.X,0);
             const FVector BasePoint=Root+F*.16;
@@ -260,7 +299,7 @@ void RoadsideLakes(){
             if(!CanGrow(P.X,P.Y,2.1))continue;
             const double H=R.FRandRange(7.5f,15.f);
             WindbreakTree(B,Foot(P.X,P.Y,-.16),H,R,K%3!=L%3,K%4==0);
-            Thicket(B,P,Shrubs,5);
+            Thicket(B,P,Shrubs,4);
             SolidTrees.Add(FVector(P.X,P.Y,.014*H));
         }
         auto* Bank=Emit(B);Bank->SetCullDistance(67000.f);Bank->SetCastShadow(false);
@@ -283,15 +322,16 @@ void CountryGroves(){
     FRandomStream R(Seed^0x2995ED3),Shrubs(Seed^0x3071B);
     for(const auto& Stand:Clusters){
         FBatch Grove;
-        for(int I=0;I<42;I++){
-            const double Phi=I*2.39996,T=Stand[2]*FMath::Sqrt((.5+I)/42.);
+        for(int I=0;I<86;I++){
+            const double Phi=I*2.39996,T=Stand[2]*FMath::Sqrt((.5+I)/86.);
             const double X=Stand[0]+T*FMath::Cos(Phi)+R.FRandRange(-1.5f,1.5f);
             const double Y=Stand[1]+T*FMath::Sin(Phi)+R.FRandRange(-1.5f,1.5f);
             if(!CanGrow(X,Y,1.3))continue;
             const double H=R.FRandRange(6.f,14.4f);
             const FVector BasePoint(X,Y,SurfaceHeight(X,Y)-.15);
-            WindbreakTree(Grove,BasePoint,H,R,I%3!=0,I%7==0);
-            if(Stand[0]<-1400.||Stand[0]>500.)Thicket(Grove,BasePoint,Shrubs,9);
+            if(I%4==0)WindbreakTree(Grove,BasePoint,H,R,I%3!=0,I%8==0);
+            else BackTree(Grove,BasePoint,H,Phi,I%3!=0);
+            if(I%3==0)Thicket(Grove,BasePoint,Shrubs,6);
             SolidTrees.Add(FVector(X,Y,.014*H));
             if(I%2==0){
                 const double U=X+1.,V=Y+.15;
@@ -311,12 +351,16 @@ void CountryGroves(){
     // birches along the lane. The clearance in CanGrow protects these yards
     // from random placements, so use explicit positions for the residents.
     const FVector2D Planters[]={{-31,76},{-27,76},{-10,76},{-9,90},{-14,90},{-25,90},{-36,71},
-        {20,61},{24,61},{29,61},{34,63},{19,79},{24,81},{26,77},{-7,53},{-24,55},
+        {20,59.7},{27,60.1},{31,59.7},{38,59.7},{19,79},{24,81},{26,77},{-7,53},{-24,55},
         {92,-50},{101,-51},{76,-77},{73,-89},{47,-72},{40,-68}};
     FBatch Park;
     for(const FVector2D& Slot:Planters){
         const auto Root=Foot(Slot.X,Slot.Y,-.06);
-        PaperBirch(Park,Root,R.FRandRange(5.5f,10.5f),R,true);
+        // Keep young birches under the kitchen windows and balcony. Use the
+        // same number of draws so the rest of the planted row stays put.
+        const bool BelowBalcony=Slot.X>=19.&&Slot.X<=32.&&Slot.Y>59.&&Slot.Y<61.;
+        const double Height=BelowBalcony?R.FRandRange(3.1f,4.1f):R.FRandRange(5.5f,10.5f);
+        PaperBirch(Park,Root,Height,R,true);
         SolidTrees.Add(FVector(Slot.X,Slot.Y,.15));
         for(int K=0;K<12;K++){
             const double Az=2.*PI*K/12.;
@@ -324,7 +368,7 @@ void CountryGroves(){
             GroundPlant(Park,Plant,R,K%4==0);
             if(K%4==1)LeafSpray(Park,Plant+Lift(.34),.31,Az,Ink(0x607D3B),7,true);
             for(int Blade=0;Blade<7;Blade++){
-                const double Reach=Shrubs.FRandRange(.38f,1.76f),A=Az+Blade*.087;
+                const double Reach=Shrubs.FRandRange(.38f,(Slot.Y<61.&&Slot.Y>59.)?.57f:1.76f),A=Az+Blade*.087;
                 const FVector Tuft=Root+FVector(Reach*FMath::Cos(A),Reach*FMath::Sin(A),.034);
                 Sedge(Park,Tuft,Shrubs,Shrubs.FRandRange(.12f,.33f),6);
             }
@@ -332,4 +376,126 @@ void CountryGroves(){
     }
     auto* Plot=Emit(Park);Plot->SetCullDistance(29500.f);
     BirchGroves.Add(Plot);
+}
+
+struct FTrailTurn { double X,Y;bool Begin; };
+inline static constexpr FTrailTurn WoodlandTurns[]={
+    {-1530,-76,true},{-1520,-62,false},{-1529,-49,false},{-1512,-30,false},{-1511,-14,false},{-1492,8,false},
+    {-1497,23,false},{-1513,33,false},{-1524,53,false},{-1542,54,false},{-1566,63,false},
+    {-522,498,true},{-548,504,false},{-568,519,false},{-568,542,false},{-579,556,false},{-564,592,false},
+    {-569,618,false},{-551,641,false},{-562,674,false},{-546,705,false},{-522,709,false},
+    {-518,-181,true},{-491,-169,false},{-477,-156,false},{-485,-143,false},{-481,-118,false},
+    {-462,-103,false},{-462,-85,false},{-491,-62,false},{-518,-57,false},
+    {1234,-474,true},{1248,-492,false},{1257,-507,false},{1283,-507,false},{1294,-527,false},{1313,-530,false},{1322,-548,false},
+    {663,748,true},{683,733,false},{696,740,false},{716,733,false},{742,745,false},{763,744,false},{779,761,false},{785,789,false},
+    {0,533,true},{-9,566,false},{-46,583,false},{-54,600,false},{-81,597,false},{-103,624,false},{-125,623,false},{-140,645,false}
+};
+static bool WoodlandPath(double X,double Y,double M){
+    const double D=M+.82;
+    for(int I=1;I<int(sizeof(WoodlandTurns)/sizeof(WoodlandTurns[0]));++I){
+        const auto& A=WoodlandTurns[I-1];const auto& B=WoodlandTurns[I];
+        if(B.Begin||X<FMath::Min(A.X,B.X)-D||X>FMath::Max(A.X,B.X)+D||
+           Y<FMath::Min(A.Y,B.Y)-D||Y>FMath::Max(A.Y,B.Y)+D)continue;
+        if(SegDist({X,Y},{A.X,A.Y},{B.X,B.Y})<D)return true;
+    }
+    return false;
+}
+void Deadwood(FBatch& B,const FVector& Root,FRandomStream& Random){
+    const double H=Random.FRandRange(.27f,.58f),Radius=Random.FRandRange(.156f,.308f);
+    B.Rod(Bark,Root-Lift(.14),Root+Lift(H),Radius*1.35,Radius,9,Ink(0x514132));
+    B.Rod(Wood,Root+Lift(H),Root+Lift(H+.012),Radius*.85,Radius*.85,9,Ink(0xCC9B65));
+    B.Rod(Wood,Root+Lift(H+.012),Root+Lift(H+.016),Radius*.56,Radius*.56,9,Ink(0x956947));
+    SolidTrees.Add(FVector(Root.X,Root.Y,Radius));
+    for(int I=0;I<5;++I){
+        const double A=I*1.25+H;
+        const auto Tip=Foot(Root.X+Radius*2.7*FMath::Cos(A),Root.Y+Radius*2.7*FMath::Sin(A),-.03);
+        B.Rod(Bark,Root+Lift(.13),Tip,.088,.017,4,Ink(0x564738));
+    }
+    if(Random.FRand()>.58f)return;
+    const double Az=Random.FRandRange(0.f,6.28f);
+    const auto Axis=FVector(FMath::Cos(Az),FMath::Sin(Az),0);
+    auto At=[&](double D){return Foot(Root.X+Axis.X*D,Root.Y+Axis.Y*D,.123);};
+    for(int I=1;I<7;++I){
+        const auto P=At(I*.66);
+        if(!CanGrow(P.X,P.Y,.51))return;
+    }
+    const auto A=At(.51),C=At(4.);
+    B.Rod(Bark,A,C,.153,.106,8,Ink(0x665342));
+    B.Rod(Wood,A-Axis*.009,A,.122,.122,8,Ink(0xB48D5E));
+    for(int K=0;K<5;++K){
+        const auto P=FMath::Lerp(A,C,.16+K*.18);
+        const double Side=K%2?.25:-.3;
+        B.Rod(Bark,P,P+FVector(-Axis.Y*Side,Axis.X*Side,.244)+Axis*.18,.055,.012,4,Ink(0x655240));
+    }
+}
+static constexpr int TurfCells=9;
+UProceduralMeshComponent* Meadow[TurfCells][TurfCells]={};
+void ForestFloor(){
+    FRandomStream R(Seed^0x21C8E62);
+    FBatch Woodlot;
+    auto Finish=[&](){
+        if(Woodlot.Sections[Trail].I.IsEmpty())return;
+        auto* TrailMesh=Emit(Woodlot);TrailMesh->SetCullDistance(27000.f);
+        Woodlot=FBatch();
+    };
+    constexpr int Count=int(sizeof(WoodlandTurns)/sizeof(WoodlandTurns[0]));
+    for(int I=1;I<Count;++I){
+        const auto& A=WoodlandTurns[I-1];const auto& C=WoodlandTurns[I];
+        if(C.Begin){Finish();continue;}
+        const FVector2D V(C.X-A.X,C.Y-A.Y);
+        const int N=FMath::CeilToInt(V.Size()/1.32);
+        auto Side=[](const FTrailTurn& P,const FTrailTurn& Q){
+            return FVector2D(P.Y-Q.Y,Q.X-P.X).GetSafeNormal();
+        };
+        const auto Across=Side(A,C);
+        const auto U=A.Begin?Across:Miter(Side(WoodlandTurns[I-2],A),Across);
+        const auto W=I+1==Count||WoodlandTurns[I+1].Begin?Across:Miter(Across,Side(C,WoodlandTurns[I+1]));
+        auto At=[&](int K,double D,double DZ){
+            const double T=double(K)/N;
+            const auto XY=FVector2D(A.X,A.Y)+V*T+FMath::Lerp(U,W,T)*(D*(.94+.14*FMath::Sin((I+T)*8.34)));
+            return Foot(XY.X,XY.Y,DZ);
+        };
+        for(int K=0;K<N;++K){
+            const auto P=At(K,0.,0.);
+            if(RoadHeight(P.X,P.Y)>.028||LakeRadius(P.X,P.Y)<1.02)continue;
+            Woodlot.Quad(Trail,At(K,-.53,.036),At(K,.53,.036),At(K+1,.53,.036),At(K+1,-.53,.036),
+                         FVector::UpVector,Ink(0x896847)*R.FRandRange(.84f,1.08f));
+            const double Sign=R.FRand()<.5f?-1.:1.;
+            const auto Q=At(K,Sign*R.FRandRange(1.42f,2.77f),-.022);
+            if(!CanGrow(Q.X,Q.Y,.24))continue;
+            GroundPlant(Woodlot,Q,R,true);
+            if(K%5==1)Sedge(Woodlot,Q,R,.43,9);
+            if(K==2||K==10)Deadwood(Woodlot,Q,R);
+        }
+    }
+    Finish();
+    // A fixed pool of opaque grass clumps follows the nearest grid cells.
+    // Re-entering a cell restores exactly the same blade placement.
+    for(int I=0;I<TurfCells;++I)for(int J=0;J<TurfCells;++J){
+        FBatch Tufts;
+        for(int K=0;K<92;++K){
+            const auto Root=FVector(R.FRandRange(-1.95f,1.95f),R.FRandRange(-1.95f,1.95f),-.054);
+            const double H=R.FRandRange(.14f,.48f);
+            if(K%31==1)GroundPlant(Tufts,Root,R,true);
+            else Sedge(Tufts,Root,R,H,5);
+        }
+        auto* Cell=Emit(Tufts);
+        Cell->SetVisibility(false);Cell->SetCastShadow(false);
+        Meadow[I][J]=Cell;
+    }
+}
+void MeadowAround(const FVector& Position){
+    const int U=FMath::FloorToInt(Position.X/4.),V=FMath::FloorToInt(Position.Y/4.);
+    for(int I=U-4;I<=U+4;++I)for(int J=V-4;J<=V+4;++J){
+        const int A=(I+TurfCells*100)%TurfCells,D=(J+TurfCells*100)%TurfCells;
+        auto* Cell=Meadow[A][D];if(!Cell)continue;
+        const double X=I*4.+2.,Y=J*4.+2.;
+        const bool Show=!Winter&&CanGrow(X,Y,1.81,true);
+        if(Cell->IsVisible()!=Show)Cell->SetVisibility(Show);
+        if(!Show)continue;
+        const double Dx=SurfaceHeight(X+2.,Y)-SurfaceHeight(X-2.,Y);
+        const double Dy=SurfaceHeight(X,Y-2.)-SurfaceHeight(X,Y+2.);
+        Cell->SetRelativeLocationAndRotation(Unreal(Foot(X,Y))*100.,
+            FRotator(FMath::RadiansToDegrees(FMath::Atan(Dy/4.)),0.,-FMath::RadiansToDegrees(FMath::Atan(Dx/4.))));
+    }
 }

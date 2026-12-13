@@ -50,7 +50,7 @@
     }else if(site.kind==='landmark'||site.kind==='fish')check(FleetRules.walkable(s,w,site.x,site.z),'inaccessible point '+site.id);
   }
   // With the lanes empty, a van must fit every half metre of every road.
-  const empty={...s,traffic:[],drive:{id:'probe'}};
+  const empty={...s,traffic:[],town:null,drive:{id:'probe'}};
   const van={d:4.7,w:2.05};
   for(const r of w.roads){
     const dx=r.x2-r.x1,dz=r.z2-r.z1;

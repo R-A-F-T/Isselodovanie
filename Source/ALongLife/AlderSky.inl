@@ -11,7 +11,7 @@ void ResetSky(){
     for(auto& Layer:Clouds)Layer=FSkyBank{};
     Stars=MoonDisk=Lightning=FSkyBank{};
     for(auto& Kind:Showers)for(auto& Part:Kind)Part=nullptr;
-    SkyAge=0.;
+    ResetWeatherMarks();SkyAge=0.;
 }
 FSkyBank SkyMesh(const FBatch& B,float Opacity){
     UMaterialInterface* Mat=VapourMaterial();
@@ -29,6 +29,7 @@ FSkyBank SkyMesh(const FBatch& B,float Opacity){
     return {Mesh,Tint};
 }
 void BuildSky(){
+    BuildWeatherMarks();
     FRandomStream Random(Seed^0x38080);
     // Eight independently staggered curtains of short triangular streaks.
     // An entire curtain moves as one object. Both pools stay alive while hidden.
@@ -46,7 +47,9 @@ void BuildSky(){
                 Field.Face(Canvas,P+Side,P-Side,P+Tip,-N,C);
             }
         }
-        auto* Mesh=Emit(Field);Mesh->SetCastShadow(false);Mesh->SetVisibility(false);
+        auto* Mesh=SkyMesh(Field,K?.86f:.45f).Mesh;
+        if(!Mesh)Mesh=Emit(Field);
+        Mesh->SetCastShadow(false);Mesh->SetVisibility(false);
         Showers[K][L]=Mesh;
     }
     // Puffy lobes have denser bases, ragged edges and sun-tinted crowns.
@@ -92,8 +95,8 @@ void SkyMotion(const JPtr& State,const FVector& Eye,float Dt){
     SkyAge+=FMath::Clamp(double(Dt),0.,.2);
     const bool Storm=Weather==TEXT("storm");
     const double Time=Num(State,TEXT("elapsed"));
-    const double Day=Ease(-.13,.14,FMath::Cos((Hour-12.)*PI/(Winter?9.4:16.)));
-    const float Horizon=1.f-float(Ease(.08,.38,FMath::Abs(FMath::Cos((Hour-12.)*PI/(Winter?9.4:16.)))));
+    const double Day=Ease(-.13,.14,FMath::Cos(FMath::Clamp((Hour-12.)/(Winter?9.4:16.),-1.,1.)*PI));
+    const float Horizon=1.f-float(Ease(.08,.38,FMath::Abs(FMath::Cos(FMath::Clamp((Hour-12.)/(Winter?9.4:16.),-1.,1.)*PI))));
     const double Flash=Storm?FMath::Fmod(Time+11.,26.):2.;
     const bool Spark=Flash<.11||(Flash>.23&&Flash<.29);
     const auto Colour=FMath::Lerp(Ink(0x263344),FMath::Lerp(Ink(0xF6F9FF),Ink(0xFFA97B),Horizon),float(Day))*WeatherLight;

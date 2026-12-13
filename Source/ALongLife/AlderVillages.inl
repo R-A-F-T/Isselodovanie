@@ -178,3 +178,104 @@
             }
         }
         B.Quad(Oxide,P+FVector(-.92,-.94,1.04),P+FVector(.92,-.94,1.04),P+FVector(.92,-1.34,2.19),P+FVector(-.92,-1.34,2.19),FVector(0,1,1),Ink(0x914936));
+    }else if(H.Type==TEXT("flats")){
+        Apartment(B,Windows,P);
+    }else if(H.Type==TEXT("bins")){
+        Block(Concrete,0,0,.075,W,D,.18,0x938C7F);
+        Block(Oxide,0,-D*.47,.88,W,.11,1.65,0x567D72);
+        for(double S:{-1.,1.})Block(Oxide,S*W*.48,0,.88,.12,D,1.65,0x567D72);
+        for(int I=-1;I<=1;I++){
+            const double X=1.21*I;
+            Block(Zinc,X,0,.84,1.06,1.09,1.19,I?0x3E6259:0x876B50);
+            Block(Zinc,X,0,1.41,1.15,1.16,.11,0x314840);
+            for(double S:{-.39,.39})Block(Rust,X+S,.51,.25,.12,.21,.23,0x373636);
+            for(int K=0;K<3;K++)B.Blob(Canvas,P+FVector(X-.26+.25*K,.10*K,1.42),{.26,.24,.21},Ink(K?0x3D4341:0x756951),6,4,.13);
+        }
+    }else if(H.Type==TEXT("playset")){
+        // Blue A-frame swings and a timber-roofed slide in a low sandpit.
+        constexpr uint32 Blue=0x356A8E,Red=0xAA4734,Ochre=0xE3A23B;
+        Block(Soil,0,0,.034,W,D,.115,0xDAB979);
+        for(double Side:{-1.,1.}){
+            Block(Board,0,Side*(D*.5-.1),.115,W,.17,.23,Side>0?Red:Blue);
+            Block(Board,Side*(W*.5-.1),0,.115,.17,D,.23,Ochre);
+            for(double X:{-4.9,-.67})B.Rod(Oxide,P+FVector(X,Side*1.2,.11),P+FVector(X,0,2.61),.077,.065,7,Ink(Blue));
+            for(double X:{1.23,2.8})Block(Oxide,X,Side*.69,1.4,.12,.12,2.88,Red);
+            B.Rod(Zinc,P+FVector(2.8,Side*.58,1.91),P+FVector(5.1,Side*.58,.56),.06,.06,7,Ink(Blue));
+            B.Quad(Oxide,P+FVector(1.,Side,2.7),P+FVector(3.1,Side,2.7),P+FVector(3.1,0,3.34),P+FVector(1.,0,3.34),{0,Side,1},Ink(Red));
+        }
+        Block(Oxide,-2.8,0,2.63,4.6,.15,.15,Red);
+        for(double X:{-3.85,-1.79}){
+            Block(Board,X,0,.64,.76,.44,.087,Ochre);
+            for(double K:{-.34,.34})Block(Zinc,X+K,0,1.6,.03,.044,1.96,0x464B49);
+        }
+        Block(Board,2,0,1.49,1.74,1.51,.18,Ochre);
+        for(int I=0;I<6;I++)Block(Oxide,.18+.18*I,0,.26+.21*I,.24,1.03,.095,Blue);
+        B.Quad(Zinc,P+FVector(2.8,-.56,1.54),P+FVector(5.1,-.56,.23),P+FVector(5.1,.56,.23),P+FVector(2.8,.56,1.54),FVector::UpVector,Ink(0x9DAAA6));
+    }else if(H.Type==TEXT("canteen")){
+        Wall(0xE0B57A);
+        for(double S:{-1.,1.}){
+            Block(Glass,S*2.85,D*.5+.074,1.68,3.26,.16,2.14,0x3F585A);
+            WarmPane(S*2.85,D*.5+.16,1.7,3.18,2.,1.);
+            Block(Zinc,S*2.85,D*.5+.175,1.68,.084,.085,2.21,0xEADABA);
+        }
+        Block(Oxide,0,D*.5+.22,3.66,W+.2,.55,.91,0x923C2A);
+        Block(Board,0,D*.5+.13,1.22,1.64,.31,2.5,0x704739);
+        Block(Zinc,0,D*.5+.48,2.56,2.35,1.15,.095,0x6C7A74);
+        Inscription(TEXT("ПЕЛЬМЕННАЯ  •  УРАЛЬСКАЯ"),P+FVector(0,D*.5+.525,3.65),FRotator(0,180,0),33);
+    }else if(H.Type==TEXT("works")){
+        Wall(0x9D7964);
+        for(double S:{-1.,1.}){
+            Block(Oxide,0,S*(D*.5+.074),3.22,7.3,.19,6.53,0x43696B);
+            for(int I=-6;I<=6;I++)Block(Zinc,I*.55,S*(D*.5+.18),3.2,.047,.07,6.4,0x294D4C);
+            for(double X=-W*.45;X<W*.48;X+=3.8){
+                Block(Concrete,X,S*D*.5,Z*.5,.31,.52,Z,0xB6AC95);
+                Block(Glass,X,S*(D*.5+.1),Z-1.92,3.28,.17,2.33,0x586564);
+                for(double K:{-.76,.76})Block(Zinc,X+K,S*(D*.5+.21),Z-1.92,.055,.07,2.33,0x808781);
+            }
+            Block(Oxide,0,S*(D*.5+.21),6.86,7.4,.23,.7,0x824130);
+            Inscription(H.X< -440?TEXT("РЕМОНТНЫЙ ЦЕХ"):TEXT("КОТЕЛЬНАЯ"),P+FVector(0,S*(D*.5+.35),6.86),FRotator(0,S>0?180:0,0),32);
+        }
+        for(double X:{-9.,9.}){
+            B.Rod(Concrete,P+FVector(X,-4,Z),P+FVector(X,-4,31),1.81,1.16,12,Ink(0x9B4A35));
+            for(int K=0;K<3;K++)B.Rod(Concrete,P+FVector(X,-4,22.+3*K),P+FVector(X,-4,23.5+3*K),
+                1.53-.11*K,1.47-.11*K,12,Ink(0xDCCEB5));
+        }
+    }else if(H.Type==TEXT("unfinished")){
+        Block(Concrete,0,0,-.16,W,D,1.52,0x807E76);
+        for(int I=0;I<4;I++){
+            const double Level=.62+I*3.15;
+            Block(Concrete,0,0,Level,W,D,.32,0x9B978E);
+            for(int K=-2;K<=2;K++)for(int J=-1;J<=1;J++){
+                const double X=K*W*.225,Y=J*D*.45;
+                Block(Concrete,X,Y,Level+1.6,.49,.49,3.24,0xAAA493);
+                if(I==3)for(double E:{-.13,.13})Block(Rust,X+E,Y,Level+3.45,.047,.047,1.1,0x6F412E);
+            }
+            for(double S:{-1.,1.})for(int K=-3;K<=3;K++){
+                if((K+I*3+9)%4==0)continue;
+                const double Ht=I==0?2.55:1.21+.33*((K+4)%3);
+                Block(Concrete,K*3.14,S*(D*.5-.24),Level+Ht*.5,3.12,.34,Ht,0xA46249);
+            }
+        }
+    }else if(H.Type==TEXT("sanatorium")){
+        Wall(0xBDAD90);
+        for(double S:{-1.,1.}){
+            const double Y=D*.5*S;
+            for(int I=-5;I<=5;I++){
+                const double X=I*3.14;
+                for(int J=0;J<3;J++){
+                    const double Level=1.92+J*3.61;
+                    Block(Glass,X,Y+S*.05,Level,2.36,.18,2.12,0x333C39);
+                    Block(Concrete,X-.91,Y+S*.21,Level,.14,.12,2.28,0xB1A38B);
+                    if((I+6+J*2)%3==0)for(int K=-1;K<=1;K++)
+                        B.Rod(Board,P+FVector(X-1.25,Y+S*.32,Level+K*.46-.44),P+FVector(X+1.25,Y+S*.32,Level+K*.46+.37),.102,.102,4,Ink(0x756044));
+                    if(J==0||I%3==0)continue;
+                    Block(Concrete,X,Y+S*.66,Level-.91,3.09,1.42,.15,0x918E7F);
+                    Block(Rust,X,Y+S*1.31,Level+.075,3.14,.074,.064,0x6B4E3D);
+                    for(int K=-4;K<=4;K++)Block(Rust,X+.34*K,Y+S*1.31,Level-.41,.038,.044,1.05,0x644338);
+                }
+            }
+            Block(Concrete,0,Y+S*.92,3.21,8.52,2.93,.36,0x8B8575);
+            for(double X:{-3.74,3.74})Block(Concrete,X,Y+S*1.94,1.38,.29,.29,3.28,0xCEC4AC);
+            Block(Oxide,0,Y+S*.21,Z+.28,14.,.52,1.25,0x6F594A);
+            Inscription(TEXT("САНАТОРИЙ   СОСНЫ"),P+FVector(0,Y+S*.52,Z+.28),FRotator(0,S>0?180:0,0),54);
+        }

@@ -3,7 +3,7 @@ from pathlib import Path
 import unreal as u
 
 ROOT = '/Game/Alder/Surfaces'
-SURFACES = ('Stone', 'Soil', 'Bark', 'Timber', 'Steel', 'Leaf',
+SURFACES = ('Asphalt','Meadow','Stone', 'Soil', 'Bark', 'Timber', 'Steel', 'Leaf',
             'Water', 'Ice', 'Canvas', 'Glass', 'Foam')
 # These surfaces also appear on the two baked meshes. Their shader permutations
 # must be saved before cook because the meshes and their overrides are placed at runtime.
@@ -96,6 +96,12 @@ def build_television():
 
 def build():
     try:
+        import alder_carpaint
+        alder_carpaint.build()
+    except Exception as error:
+        u.log_warning('Vehicle enamel unavailable: ' + str(error))
+
+    try:
         build_television()
     except Exception as error:
         u.log_warning('Local TV will use a test card — ' + str(error))
@@ -106,12 +112,20 @@ def build():
         # Foliage and road materials remain usable on older editor toolchains.
         u.log_warning('Vapour disabled: ' + str(error))
     lib=u.EditorAssetLibrary
-    revision='2'
+    revision='4'
     def complete(path):
         if not lib.does_asset_exist(path): return False
         return lib.get_metadata_tag(lib.load_asset(path),'AlderSurfaceVersion') == revision
     if all(complete(ROOT+'/M_Alder_'+name) for name in SURFACES): return
     folder = Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())) / 'Resources' / 'Surface'
+    district = folder.parent.parent/'Intermediate'/'UralMaps4'
+    if any(not (district/(name+'_'+role+'.png')).is_file() for name in ('Asphalt','Meadow') for role in ('Normal','Surface')):
+        import runpy,sys
+        previous=sys.argv
+        try:
+            sys.argv=['create_surfaces.py','--district']
+            runpy.run_path(str(folder.parent.parent/'Tools/create_surfaces.py'))
+        finally:sys.argv=previous
     u.EditorAssetLibrary.make_directory(ROOT)
     assets = u.AssetToolsHelpers.get_asset_tools()
     tasks=[]
@@ -120,8 +134,9 @@ def build():
             name=surface+'_'+role
             if u.EditorAssetLibrary.does_asset_exist(ROOT+'/'+name):
                 continue
+            source = district if surface in ('Asphalt','Meadow') else folder
             task=u.AssetImportTask()
-            for key, value in [('filename', str(folder/(name+'.png'))), ('destination_path', ROOT),
+            for key, value in [('filename', str(source/(name+'.png'))), ('destination_path', ROOT),
                                ('destination_name', name), ('automated', True), ('save', True)]:
                 task.set_editor_property(key, value)
             tasks.append(task)
@@ -175,6 +190,45 @@ def build():
         link(colour,'',tintMix,'A');link(tint,'',tintMix,'B')
         grain=node(u.MaterialExpressionMultiply,-620,-250)
         link(tintMix,'',grain,'A');link(tex,'R',grain,'B')
+        if surface in ('Meadow','Asphalt','Soil','Stone'):
+            # Offset the base tiling at landscape scale. Lift the dry and gravel
+            # flecks out of the flat vertex colour with a second low-frequency mask.
+            low=node(u.MaterialExpressionTextureSample,-1690,-1070)
+            low.set_editor_property('texture',data)
+            low.set_editor_property('sampler_type',u.MaterialSamplerType.SAMPLERTYPE_MASKS)
+            uv=node(u.MaterialExpressionTextureCoordinate,-1970,-1060)
+            scaled_uv=node(u.MaterialExpressionMultiply,-1810,-1210)
+            link(uv,'',scaled_uv,'A')
+            link(scalar('PatchScale',.067,-2050,-1250),'',scaled_uv,'B')
+            link(scaled_uv,'',low,'')
+            range_mask=node(u.MaterialExpressionMultiply,-1420,-1040)
+            link(low,'B',range_mask,'A')
+            link(scalar('PatchGain',1.72,-1670,-880),'',range_mask,'B')
+            tone=rgb(u.MaterialExpressionConstant3Vector,
+                (1.45,.95,.53,1) if surface=='Meadow' else (1.09,1.02,.92,1),-1270,-760)
+            warm=node(u.MaterialExpressionMultiply,-935,-840)
+            link(grain,'',warm,'A');link(tone,'',warm,'B')
+            final=node(u.MaterialExpressionLinearInterpolate,-460,-845)
+            link(grain,'',final,'A');link(warm,'',final,'B');link(range_mask,'',final,'Alpha')
+            grain=final
+        if surface=='Leaf':
+            position=node(u.MaterialExpressionWorldPosition,-2280,1130)
+            direction=rgb(u.MaterialExpressionConstant3Vector,(.0007,.0013,.00029,1),-2280,1340)
+            dot=node(u.MaterialExpressionDotProduct,-1980,1160)
+            link(position,'',dot,'A');link(direction,'',dot,'B')
+            now=node(u.MaterialExpressionTime,-2220,1510)
+            speed=node(u.MaterialExpressionMultiply,-1890,1520)
+            link(now,'',speed,'A');link(scalar('WindSpeed',.22,-2130,1730),'',speed,'B')
+            phase=node(u.MaterialExpressionAdd,-1640,1250)
+            link(dot,'',phase,'A');link(speed,'',phase,'B')
+            wave=node(u.MaterialExpressionSine,-1400,1310);link(phase,'',wave,'')
+            amp=node(u.MaterialExpressionMultiply,-1160,1330)
+            link(wave,'',amp,'A');link(scalar('Wind',0,-1390,1540),'',amp,'B')
+            sway=node(u.MaterialExpressionMultiply,-810,1360)
+            link(amp,'',sway,'A')
+            link(rgb(u.MaterialExpressionConstant3Vector,(.4,1,.04,1),-1090,1580),'',sway,'B')
+            if not graph.connect_material_property(sway,'',u.MaterialProperty.MP_WORLD_POSITION_OFFSET):
+                raise RuntimeError('Wind material output unavailable')
         snow=scalar('Snow',0,-850,30)
         normalWS=node(u.MaterialExpressionPixelNormalWS,-1120,-650)
         axis=rgb(u.MaterialExpressionConstant3Vector,(0,0,1,1),-1120,-800)

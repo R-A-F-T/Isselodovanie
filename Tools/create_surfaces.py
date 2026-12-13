@@ -1,7 +1,9 @@
 """Generate seamless, linear data maps for Alder Falls. All patterns are original."""
-import math, random, struct, zlib
+import math, random, struct, zlib, sys
 from pathlib import Path
 out=Path(__file__).resolve().parents[1] / 'Resources' / 'Surface'
+if '--district' in sys.argv:
+    out=Path(__file__).resolve().parents[1] / 'Intermediate' / 'UralMaps4'
 out.mkdir(parents=True,exist_ok=True)
 rng=random.Random(3107)
 N=512
@@ -17,13 +19,33 @@ def png(path, buf):
     def chunk(t,v):return struct.pack('>I',len(v))+t+v+struct.pack('>I',zlib.crc32(t+v)&0xffffffff)
     rows=b''.join(b'\0'+buf[y*N*3:(y+1)*N*3] for y in range(N))
     path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',N,N,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows,8))+chunk(b'IEND',b''))
-for mode in ('Stone','Soil','Bark','Timber','Steel','Leaf','Water','Ice','Canvas','Glass','Foam'):
+for mode in (('Asphalt','Meadow') if '--district' in sys.argv else ('Stone','Soil','Bark','Timber','Steel','Leaf','Water','Ice','Canvas','Glass','Foam')):
     packed=bytearray();height=[]; tau=math.tau
     for yy in range(N):
         y=yy/N
         for xx in range(N):
             x=xx/N; g=n(x,y,128); f=n(x,y,45);m=n(x,y,12);l=n(x,y,4);b=n(x,y,2)
-            if mode=='Stone':
+            if mode=='Asphalt':
+                # Aggregate embedded in tar, open pores and short irregular cracks.
+                grit=n(x,y,251)
+                facet=clamp((grit-.52)*4.5)
+                pore=clamp((.36-grit)*6.)
+                seam=clamp(1-abs(m+g*.055+f*.08-.574)*75)*clamp((l-.51)*8.)
+                h=.31+.12*f+.10*g+.19*facet-.20*pore-.39*seam
+                shade=.54+.22*g+.24*facet-.17*pore+.07*l-.43*seam
+                rough=.65+.22*f+.11*pore-.12*facet
+            elif mode=='Meadow':
+                # Soil, dry thatch and finely striated blades. Phase wrapping
+                # maintains the same tangent across opposite edges of the tile.
+                stems=n(x+y+.04*m,y,226,32)
+                straw=n(x,y-x+.02*f,39,209)
+                patch=clamp((.38*m+.41*l+.21*f-.34)*3)
+                root=clamp((stems-.59)*5)*patch
+                bits=clamp((straw-.58)*4.3)
+                h=.13*l+.12*g+.24*f+.38*root+.16*bits
+                shade=.33+.24*f+.11*g+.35*root+.15*bits+.06*patch
+                rough=.78+.15*l-.10*bits
+            elif mode=='Stone':
                 band=.5+.5*math.sin(tau*(10*y+3*x+.67*l+.24*m))
                 vein=max(0,(band-.86)*6); mica=clamp((g-.72)*5.5);h=.28*m+.21*f+.27*g+.14*l-.30*vein
                 shade=.62+.29*g-.13*vein+.08*l+.13*mica;rough=.68+.24*f-.33*mica

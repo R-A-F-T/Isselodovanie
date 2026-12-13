@@ -208,8 +208,8 @@
       const t=g.table,score=t.goals[i]+' : '+t.goals[1-i];
       return score+'   ·   '+(t.moving?'Шары в движении':turn+'   ·   '+Math.round(100*t.power)+'%   ·   A/D прицел   W/S сила   E удар');
     }
-    if(g.kind==='cards')return turn+' · козырь '+SUIT[g.trump]+' · '+(g.open>=0?'отбить '+card(g.open):g.note)+' · в колоде '+g.stock.length+' · J рука';
-    return turn+' · '+(g.ends?'края '+g.ends.join(' / '):'первый камень')+' · базар '+g.stock.length+' · J кости';
+    if(g.kind==='cards')return turn+' · козырь '+SUIT[g.trump]+' · '+(g.open>=0?'отбить '+card(g.open):g.note)+' · в колоде '+g.stock.length+' · удерживайте E рука';
+    return turn+' · '+(g.ends?'края '+g.ends.join(' / '):'первый камень')+' · базар '+g.stock.length+' · удерживайте E кости';
   }
   function publish(g){
     for(const [i,p] of g.players.entries()){

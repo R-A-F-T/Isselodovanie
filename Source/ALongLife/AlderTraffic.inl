@@ -1,3 +1,4 @@
+#include "AlderWorkshop.inl"
 // Inside FAlderScenery. The bodywork is lofted in authoring metres. All six
 // silhouettes use the same axle locations, widths and lengths as traffic AI.
 struct FPassingVehicle
@@ -5,7 +6,7 @@ struct FPassingVehicle
     USceneComponent* Root=nullptr;
     UProceduralMeshComponent *Shell=nullptr,*Headlights=nullptr,*Brake=nullptr,*Amber=nullptr;
     UProceduralMeshComponent* Axle[2]={nullptr,nullptr};
-    USpotLightComponent* Beam=nullptr;
+    USpotLightComponent* Beam[2]={};
     bool Shown=false;
 };
 TMap<FString,FPassingVehicle> Vans;
@@ -16,6 +17,8 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
     const bool Bus=Model==TEXT("minibus"),BoxTruck=Model==TEXT("van"),Cargo=Model==TEXT("pickup"),
                Estate=Model==TEXT("wagon"),Hatch=Model==TEXT("hatch"),Tall=Bus||BoxTruck;
     const double L=Num(Car,TEXT("d"))*.5,W=Num(Car,TEXT("w"))*.5;
+    const bool Taxi=!Tall&&!Cargo&&!Hatch&&!Estate&&((Index/6)%3==0);
+    const bool Rack=Estate||(Hatch&&((Index/6)%2==0));
     const double Radius=Tall?.348:Cargo?.352:.307;
     const double FrontAxle=-L+(Tall?.78:.84),RearAxle=L-(Hatch?.70:Cargo?.91:1.);
     const double Belt=Tall?1.19:Cargo?1.07:Hatch?.91:.94;
@@ -26,7 +29,7 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
     const double End=Back-(Tall||Cargo?.1:Estate?.21:Hatch?.37:.55);
     const double Crown=W*(Tall?.92:Cargo?.86:.80),Shoulder=W*.956;
     constexpr uint32 Colours[]={0xE2D9CB,0x405850,0xC5AC76,0x437CA0,0x9D3A35,0x676E79,0xD5DBDB,0x3D4662,0xE0B057};
-    const FLinearColor Paint=Ink(Colours[(Index*7+Index/6)%9]),Steel=Ink(0xB6BAB6),Rubber=Ink(0x202327),
+    const FLinearColor Paint=Ink(Taxi?0xE2B442:Colours[(Index*7+Index/6)%9]),Steel=Ink(0xB6BAB6),Rubber=Ink(0x202327),
                        Black=Ink(0x101419),Glaze=Ink(0x314955),Cloud=Ink(0x61818D);
     FBatch B,Heads,Red,Signals;
     Rig.Root=Make<USceneComponent>();
@@ -35,6 +38,27 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
         Part->SetCastShadow(false);
         return Part;
     };
+    // Family-specific luggage, working accessories and two-tone coachlines
+    // are part of the shell batch. They don't add per-car scene components.
+    if(Taxi){
+        B.Box(Rust,{0.,Pillar+.29,Cabin+.091},{.56,.189,.074},Black);
+        B.Box(Glass,{0.,Pillar+.29,Cabin+.176},{.51,.165,.135},Ink(0xF9B131));
+        for(int I=-3;I<=3;I++)B.Box(Rust,{I*.062,Pillar+.201,Cabin+.176+(I%2?.023:-.023)},{.054,.015,.045},Black);
+    }
+    if(Rack){
+        for(double K:{-.38,.40}){
+            const double Along=(Pillar+End)*.5+K;
+            B.Box(Zinc,{0,Along,Cabin+.098},{1.59,.036,.027},Steel);
+            for(double Side:{-1.,1.})B.Box(Rust,{Side*.628,Along,Cabin+.069},{.074,.095,.082},Rubber);
+        }
+        if(Estate){
+            B.Blob(Canvas,{0,(Pillar+End)*.5,Cabin+.206},{.492,.765,.179},Ink(0x384950),12,5,.018);
+            for(double Y:{-.36,.36})B.Rod(Rust,{-.487,.31+Y,Cabin+.228},{.487,.31+Y,Cabin+.228},.014,.014,5,Black);
+        }else{
+            for(int I=-2;I<=2;I++)B.Box(Board,{.116*I,(Pillar+End)*.5,Cabin+.157},{.112,2.095+.075*I,.077},Ink(I%2?0xBD9566:0x9D7855));
+            for(double Y:{-.38,.4})B.Box(Rust,{0.,(Pillar+End)*.5+Y,Cabin+.169},{.603,.035,.092},Black);
+        }
+    }
     // Eight points round a cross section. Tapered sills, shoulders, and
     // five successive bonnet sections give each car a distinct side profile.
     struct FSlice{double Y,Width,Height;};
@@ -86,6 +110,10 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
             Wing(Axle+Arc,Bottom,true);
         }
         Wing(L-.025,Bottom,false);
+        B.Box(Rust,{Side*(W-.11),RearAxle+Radius+.101,Bottom-.053},{.21,.026,.257},Rubber);
+        if(Taxi)for(int Check=0;Check<14;Check++)
+            B.Box(Rust,{Side*(W+.01),Check*.127-.878,Belt-.246+(Check%2?.055:-.055)},{.024,.121,.106},Black);
+        if(Hatch||Estate)B.Rod(Rust,{Side*Crown*.78,End-.027,Cabin+.05},{Side*Crown*.78,End+.259,Cabin+.316},.011,.005,5,Black);
         B.Box(Rust,{Side*(W+.009),0,Bottom+(Tall?.49:.401)},
             {.023,2*L-.078,.047},Rubber);
         B.Box(Zinc,{Side*(W+.022),0,Bottom+(Tall?.50:.41)},
@@ -103,6 +131,21 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
                     (Screen+(Back-Screen)*K)*(1-H)+(Pillar+(End-Pillar)*K)*H,Belt+H*(Cabin-Belt));
             };
             B.Quad(Glass,Pane(U,0),Pane(V,0),Pane(V,1),Pane(U,1),{Side,0,0},Glaze);
+            // Small sloping sky band and silhouettes below the sun-strip.
+            if(J==0||Bus){
+                const double Mid=U+(V-U)*.49;
+                const FVector Shift(Side*.004,0,0);
+                const auto Silhouette=Ink(J==0?0x21343E:0x293F47);
+                B.Quad(Glass,Pane(U+.14*(V-U),.033)+Shift,Pane(V-.167*(V-U),.033)+Shift,
+                    Pane(Mid+.135*(V-U),.31)+Shift,Pane(Mid-.13*(V-U),.31)+Shift,{Side,0,0},Silhouette);
+                for(int Step=0;Step<10;Step++){
+                    auto Head=[&](int K){
+                        const double Angle=K*PI*.2;
+                        return Pane(Mid+(V-U)*.103*FMath::Cos(Angle),.44+.207*FMath::Sin(Angle))+Shift;
+                    };
+                    B.Face(Glass,Head(Step),Head(Step+1),Pane(Mid,.44)+Shift,{Side,0,0},Silhouette);
+                }
+            }
             B.Quad(Glass,Pane(U,.81)+FVector(.003*Side,0,0),Pane(V,.81)+FVector(.003*Side,0,0),
                 Pane(V,.962)+FVector(.003*Side,0,0),Pane(U,.962)+FVector(.003*Side,0,0),{Side,0,0},Cloud);
             B.Rod(Zinc,Pane(U,0),Pane(U,1),.036,.033,6,J==0?Paint:Rubber);
@@ -125,13 +168,12 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
             B.Box(Rust,{0,Y+Sign*.022,Bottom+.086},{W*1.963,.094,.142},Rubber);
             B.Box(Zinc,{0,Y+Sign*.072,Bottom+.124},{W*1.87,.012,.026},Steel);
             B.Box(Paper,{0,Y+Sign*.077,Bottom+.067},{.46,.019,.096},Ink(0xE2E0CC));
-            for(int J=-3;J<=3;J++)
-                B.Box(Rust,{.052*J,Y+Sign*.088,Bottom+.067},{J%2?.022:.032,.007,.054},Black);
+            B.Box(Rust,{-Sign*.122,Y+Sign*.088,Bottom+.067},{.005,.006,.094},Black);
 
         }
         const double Lens=Belt-.257;
         B.Box(Rust,{Side*W*.715,-L-.046,Lens},{.379,.07,.155},Rubber);
-        if(Cargo||(!Tall&&!Estate&&!Hatch)){
+        if(Cargo||(!Tall&&!Estate&&!Hatch&&!Taxi)){
             for(double Pair:{-.085,.085}){
                 const FVector LampPos(Side*W*.715+Pair,-L-.08,Lens);
                 B.Rod(Zinc,LampPos,LampPos+FVector(0,-.015,0),.077,.077,12,Steel);
@@ -188,6 +230,10 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
         B.Quad(Zinc,Skin(K,Pillar-.045),Skin(K,End+.046),Skin(K+1,End+.046),Skin(K+1,Pillar-.045),FVector::UpVector,Paint);
     }
     for(double Y:{Pillar,End})B.Box(Zinc,{0,Y,Cabin+.028},{2*Crown,.088,.085},Paint);
+    if(Hatch){
+        B.Box(Zinc,{0.,End+.08,Cabin+.036},{2.*Crown,.158,.061},Paint);
+        B.Box(Glass,{0.,End+.164,Cabin+.025},{.372,.016,.028},Ink(0xA83221));
+    }
     if(BoxTruck){
         const auto White=Ink(0xDFE0D3);
         B.Box(Zinc,{0,(L-.56)*.5,1.745},{W*2-.006,L+.56,1.65},White);
@@ -196,6 +242,11 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
             B.Box(Zinc,{(W+.016)*Side,.825,1.66},{.012,2.77,.28},Paint);
             B.Box(Zinc,{(W+.016)*Side,.825,1.447},{.012,2.77,.047},Paint);
             B.Box(Zinc,{Side*.091,L+.035,1.68},{.034,.048,1.68},Rubber);
+            for(int I=0;I<3;I++){
+                const FVector Mark(Side*(W+.033),.29+I*.377,1.77);
+                B.Face(Zinc,Mark+Lift(.19),Mark+FVector(0,.27,-.11),Mark+FVector(0,-.27,-.11),{Side,0,0},Ink(I==0?0xF6AF32:0xE6DBC4));
+            }
+            B.Box(Rust,{Side*(W-.153),L+.049,.986},{.187,.034,.047},Ink(0xD85832));
             for(double H:{1.23,1.98})B.Box(Rust,{Side*.85,L+.035,H},{.17,.063,.078},Steel);
         }
     }else if(Cargo){
@@ -233,9 +284,21 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
         Rig.Axle[K]->SetRelativeLocation(FVector((K==0?-FrontAxle:-RearAxle)*100.,0,Radius*100));
     }
     Rig.Shell=Output(B);
+    for(double Sign:{-1.,1.}){
+        auto* Plate=Make<UTextRenderComponent>(Rig.Root);
+        Plate->SetHorizontalAlignment(EHTA_Center);Plate->SetVerticalAlignment(EVRTA_TextCenter);
+        Plate->SetRelativeLocation({-Sign*(L+.095)*100.,0.,(Bottom+.068)*100.});
+        Plate->SetRelativeRotation(FRotator(0.,Sign>0.?180.:0.,0.));
+        Plate->SetWorldSize(7.46f);Plate->SetCullDistance(2600.f);
+        Plate->SetTextRenderColor(FColor(21,27,32,255));Plate->SetCastShadow(false);
+        Plate->SetText(FText::FromString(FString::Printf(TEXT("M%03dКТ  %d"),(Index*47)%899+101,Index%2?74:174)));
+    }
     Rig.Headlights=Output(Heads);
     Rig.Brake=Output(Red);
     Rig.Amber=Output(Signals);
+    if(auto* Dyn=LampGlass(HeadGlow,FLinearColor(10.f,8.5f,6.45f,1.f)))Rig.Headlights->SetMaterial(Glass,Dyn);
+    if(auto* Dyn=LampGlass(TailGlow,FLinearColor(4.5f,1.8f,1.2f,1.f)))Rig.Brake->SetMaterial(Glass,Dyn);
+    if(auto* Dyn=LampGlass(AmberGlow,FLinearColor(5.f,3.2f,1.3f,1.f)))Rig.Amber->SetMaterial(Glass,Dyn);
     if(auto* Mist=VapourMaterial()){
         FBatch Shadow;
         ContactPatch(Shadow,W*1.12,L*1.04);
@@ -243,14 +306,17 @@ void TrafficCoachwork(const JPtr& Car,int Index,FPassingVehicle& Rig)
         Patch->SetMaterial(Canvas,Mist);
         Patch->SetRelativeLocation({0.,0.,1.9});
     }
-    Rig.Beam=Make<USpotLightComponent>(Rig.Root);
-    Rig.Beam->SetRelativeLocation({L*100.+9.,0.,Belt*100.-25.});
-    Rig.Beam->SetRelativeRotation(FRotator(-6.,0.,0.));
-    Rig.Beam->SetAttenuationRadius(3650.f);Rig.Beam->SetCastShadows(false);
-    Rig.Beam->SetIntensityUnits(ELightUnits::Candelas);
-    Rig.Beam->SetIntensity(2400.f);Rig.Beam->SetLightColor(Ink(0xFFE2B3));
-    Rig.Beam->SetInnerConeAngle(13.f);Rig.Beam->SetOuterConeAngle(32.f);
-    Rig.Beam->SetVisibility(false);
+    for(int I=0;I<2;I++){
+        auto* Beam=Make<USpotLightComponent>(Rig.Root);
+        const double Side=I?1.:-1.;
+        Beam->SetRelativeLocation({L*100.+11.,Side*W*71.5,Belt*100.-25.7});
+        Beam->SetRelativeRotation(FRotator(-4.,3.*Side,0.));
+        Beam->SetAttenuationRadius(4250.f);Beam->SetCastShadows(false);
+        Beam->SetIntensityUnits(ELightUnits::Candelas);
+        Beam->SetIntensity(3200.f);Beam->SetLightColor(Ink(0xFFE2B3));
+        Beam->SetSourceRadius(5.5f);Beam->SetInnerConeAngle(12.f);Beam->SetOuterConeAngle(29.f);
+        Beam->SetVisibility(false);Rig.Beam[I]=Beam;
+    }
 }
 void UpdateTrafficFleet(const JPtr& State,const FVector& Position,bool Lit)
 {
@@ -267,9 +333,10 @@ void UpdateTrafficFleet(const JPtr& State,const FVector& Position,bool Lit)
         if(!Rig.Root)TrafficCoachwork(Car,Index,Rig);
         if(!Rig.Shown){Rig.Root->SetVisibility(true,true);Rig.Shown=true;}
         const FVector2D Axis(FMath::Sin(Heading),-FMath::Cos(Heading));
-        const double Rise=SurfaceHeight(X+Axis.X,Y+Axis.Y)-SurfaceHeight(X-Axis.X,Y-Axis.Y);
-        const double Bank=SurfaceHeight(X-Axis.Y,Y+Axis.X)-SurfaceHeight(X+Axis.Y,Y-Axis.X);
-        Rig.Root->SetRelativeLocationAndRotation(Unreal(FVector(X,Y,SurfaceHeight(X,Y)+.063))*100.,
+        auto FloorAt=[&](double A,double B){return SurfaceHeight(A,B)+RoadHeight(A,B);};
+        const double Rise=FloorAt(X+Axis.X,Y+Axis.Y)-FloorAt(X-Axis.X,Y-Axis.Y);
+        const double Bank=FloorAt(X-Axis.Y,Y+Axis.X)-FloorAt(X+Axis.Y,Y-Axis.X);
+        Rig.Root->SetRelativeLocationAndRotation(Unreal(FVector(X,Y,SurfaceHeight(X,Y)+RoadHeight(X,Y)))*100.,
             FRotator(FMath::RadiansToDegrees(FMath::Atan(Rise*.5)),FMath::RadiansToDegrees(Heading),-FMath::RadiansToDegrees(FMath::Atan(Bank*.5))));
         const double Dent=Num(Car,TEXT("dent"));
         const bool Braking=Flag(Car,TEXT("braking"));
@@ -284,6 +351,6 @@ void UpdateTrafficFleet(const JPtr& State,const FVector& Position,bool Lit)
         Rig.Amber->SetVisibility(Num(Car,TEXT("shock"))>.05&&FMath::Frac(Time*1.4)<.52);
         const bool On=Lit&&Distance2<FMath::Square(85.)&&Beams<3;
         if(On)Beams++;
-        Rig.Beam->SetVisibility(On);
+        for(auto* Beam:Rig.Beam)Beam->SetVisibility(On);
     }
 }

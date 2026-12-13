@@ -38,13 +38,66 @@
     w.outing={start:null,finish:null,marks:[],ranking:[],speakers:[]};
   }
   const outdoors=q=>!q.drive.id&&!q.tennis.active&&!q.bath.seated&&!q.fishing?.active&&
+    !q.player.flat&&!q.player.bus&&!q.player.leisure&&!q.player.perch&&!q.player.onLake&&!q.club?.active&&
     !q.player.boat&&!q.player.transit&&!q.player.relax&&!q.player.upstairs&&!q.player.swimming;
   const gestures={wave:'Помахать',point:'Показать рукой',dance:'Станцевать',clap:'Похлопать',cheers:'Поднять тост',slip:'Шлёпнуться'};
   const byId=(people,id)=>people.find(p=>p.player.id===id);
+  function dismount(s,w){
+    const c=s.social,p=s.player,spot=c.sit;
+    if(!spot)return false;
+    const valid=(x,z)=>FleetRules.walkable(s,w,x,z);
+    if(valid(spot.x,spot.z))Object.assign(p,{x:spot.x,z:spot.z});
+    else{
+      let found=false;
+      for(let j=0;j<64;j++){
+        const a=j*Math.PI/8,rad=1.5+Math.floor(j/16)*.8;
+        const x=p.x+Math.cos(a)*rad,z=p.z+Math.sin(a)*rad;
+        if(valid(x,z)){Object.assign(p,{x,z});found=true;break;}
+      }
+      if(!found)return false;
+    }
+    p.lift=0;p.perch='';delete c.sit;return true;
+  }
+  function perched(s,w){
+    const seat=s.social?.sit;
+    if(!seat)return false;
+    const car=s.vehicles.find(v=>v.id===seat.car);
+    if(!car||Math.abs(car.speed)>.15||dist(car,seat.anchor)>.15||s.drive.id){
+      dismount(s,w);return false;
+    }
+    s.player.moving=s.player.sprinting=false;
+    return true;
+  }
+  const carSeat=s=>s.vehicles.filter(v=>!['bike','quad','moped','camper'].includes(v.model)&&Math.abs(v.speed)<.15&&
+    dist(s.player,v)<3.35).sort((a,b)=>dist(s.player,a)-dist(s.player,b))[0];
+  const canToast=s=>s.hand?.open&&s.hand.left>0&&!!Life.items[s.held]?.alcohol;
+  const needsLight=s=>!s.smoke.lit&&['cigarette','cigarettes'].includes(s.held);
+  const partner=(s,others,pred)=>others.filter(q=>outdoors(q)&&dist(s.player,q.player)<2.05&&pred(q))
+    .sort((a,b)=>dist(s.player,a.player)-dist(s.player,b.player))[0];
+  function sitOn(s,w,id,others){
+    if(id==='stand')return dismount(s,w)?ok('На земле.'):no('Освободите место рядом с машиной.');
+    const car=carSeat(s);
+    if(!car||!outdoors(s)||s.social.carry||s.social.follow)return no('Нужна стоящая машина рядом.');
+    if(others.some(q=>q.social?.sit?.car===car.id&&q.player.perch===id))return no('Место занято.');
+    const p=s.player,hood=id==='hood',ahead=hood?1.52:-.24;
+    s.social.sit={x:p.x,z:p.z,anchor:{x:car.x,z:car.z},car:car.id};
+    const high=['niva','uaz','wagon','van'].includes(car.model);
+    Object.assign(p,{x:car.x+Math.sin(car.heading)*ahead,z:car.z-Math.cos(car.heading)*ahead,
+        perch:id,heading:car.heading,lift:(hood?.84:1.43)+(high?.24:0)-.46,moving:false,sprinting:false});
+    return ok('E — слезть с машины.');
+  }
+
   function phone(s,w,others){
     const rows=[],put=(id,label,enabled=true)=>rows.push({id,label,enabled});
     const ctx=s.social,r=w.outing;
     const sub=['День '+s.day,Life.weatherNames[s.weather],'В сети '+(others.length+1)];
+    if(s.player.perch)put('stand','Слезть с машины');
+    if(outdoors(s)&&!ctx.follow&&!ctx.carry){
+      if(globalThis.Leisure)put('camp','Пикник · установить лагерь');
+      if(carSeat(s)){put('hood','Сесть на капот');put('roof','Залезть на крышу');}
+      if(canToast(s)&&partner(s,others,canToast))put('clink','Чокнуться с другом');
+      if(needsLight(s)&&partner(s,others,q=>q.inventory.lighter||q.smoke.lit))put('light','Прикурить у друга');
+    }
     if(ctx.call)put('hang','Закончить звонок');
     else if(ctx.ring)put('answer','Принять звонок');
     else for(const q of others)put('call-'+q.player.id,'Позвонить · '+q.player.id+'   '+Math.round(dist(q.player,s.player))+' м');
@@ -98,7 +151,31 @@
   }
   function action(s,w,id,others){
     const c=s.social,p=s.player,r=w.outing;
+    if(id==='photo'){
+      if((c.nextPhoto||0)>s.elapsed||!outdoors(s))return no('Подождите немного.');
+      c.nextPhoto=s.elapsed+5;
+      for(const q of others)notify(q,'Общее фото через 5 секунд · '+p.id);
+      return ok('Все в кадр!');
+    }
     if(!phone(s,w,others).rows.some(row=>row.id===id&&row.enabled))return no('Действие недоступно.');
+    if(id==='camp')return Leisure.interact(s,w,'le-camp',others);
+    if(id==='hood'||id==='roof'||id==='stand')return sitOn(s,w,id,others);
+    if(id==='clink'||id==='light'){
+      if((c.together||0)>s.elapsed)return no('Секунду…');
+      const friend=partner(s,others,id==='clink'?canToast:q=>q.inventory.lighter||q.smoke.lit);
+      if(!friend)return no('Подойдите к другу поближе.');
+      if(id==='light'){
+        const res=Things.lightFrom(s);
+        if(res.ok)notify(friend,p.id+' прикурил у вас');
+        return res;
+      }
+      for(const who of [s,friend]){
+        who.gesture={kind:'cheers',start:s.elapsed,duration:1.75};
+        who.social.together=s.elapsed+1.75;
+        who.player.emote='cheers';who.player.emoteEnd=s.elapsed+1.75;
+      }
+      notify(friend,p.id+' · Будем!');return ok('Дзынь!');
+    }
     if(id.startsWith('call-')){
       const q=byId(others,id.slice(5));
       if(!q||q.social.call||q.social.ring)return no('Номер занят.');
@@ -200,6 +277,29 @@
     'Южный тракт, вези домой,','Через поле, через дым.','Пахнет лесом и грозой,','Мы опять колесим.',
     'За плотиной ждут друзья,','Свет горит за лопухом.','Слышишь, это ты и я','На весь двор поём вдвоём!'
   ];
+  // The host schedules the same short spoken links for all listeners. The five
+  // forecasts follow the actual 105-second automatic weather cycle in sim.js.
+  const airchecks=[
+    "Вы на волне «Радио двора»! У микрофона Серёга. Всем, кто в пути, ровной дороги!",
+    "С вами Серёга и «Радио двора». Передаю привет рыбаку у плотины. Тебя дома к ужину ждут!",
+    "Это «Радио двора». Кто просил песню про гаражи? Серёга обещал. Серёга ставит!",
+    "Прогноз по району. На тракте будет ясно. Самое время вымыть машину!",
+    "Прогноз по району. Ожидается дождь. Бельё с балкона лучше снять заранее.",
+    "К нам идёт гроза. На рыбалку возьмите книжку. И оставайтесь дома.",
+    "На тракт опустится туман. У плотины видимость будет ещё хуже.",
+    "Местами ожидается снег. Утром у каждого водителя будет бесплатная зарядка с лопатой.",
+    "В магазине «Фасоль» акция! Купи два пакета. В одном унесёшь второй!",
+    "Шиномонтаж у гаражей. Балансируем колёса. Личную жизнь пока не берём.",
+    "В нашей бане скидка тем, кто придёт со своим веником. Берёзам вход бесплатный!",
+    "Кафе у дороги. Пельмени ручной работы. Открываем пачку исключительно руками!"
+  ];
+  function broadcast(s){
+    const cycle=Math.floor(s.elapsed/105),slot=Math.floor(s.elapsed/35)%3;
+    const weather=s.settings.weather==='auto-weather'
+      ?['clear','rain','clear','fog','clear','storm'][(cycle+1+s.seed)%6]:s.weather;
+    const index=slot===0?cycle%3:slot===1?({clear:3,rain:4,storm:5,fog:6,snow:7}[weather]??3):8+cycle%4;
+    return {radioCue:index,bulletin:s.elapsed%35<5?airchecks[index]:''};
+  }
   function view(s,w,others){
     const r=w.outing;
     const placed=s.drops.filter(d=>r.speakers.includes(d.uid));
@@ -207,8 +307,9 @@
     const singers=[s,...others].filter(p=>p.social.singing).map(p=>p.player);
     const distance=Math.min(25,...placed.concat(owners,singers).map(p=>dist(p,s.player)));
     const chorus=singers.some(p=>dist(p,s.player)<12)?lines[Math.floor(s.elapsed/2.5)%lines.length]:'';
-    const bulletin=['На тракте · '+Life.weatherNames[s.weather].toLowerCase(),'«Фасоль» открыта даже в четыре утра','У бани опять нашли один тапок','Внимание, на переезде ходит товарный'][Math.floor(s.elapsed/35)%4];
-    return {phone:phone(s,w,others),chorus,bulletin:s.elapsed%35<3.6?bulletin:'',speakerGain:Math.max(0,1-distance/22),
+    const source=placed.concat(owners,singers).find(p=>dist(p,s.player)===distance);
+    return {phone:phone(s,w,others),chorus,...broadcast(s),speakerGain:Math.max(0,1-distance/22),
+      speakerAt:source?{x:source.x,z:source.z}:null,
       race:s.social.racing?(s.social.launched?r.finish:r.start):null};
   }
   function gain(s,q){
@@ -220,7 +321,7 @@
     let value=Math.max(0,1-dist(s.player,q.player)/32);
     for(const p of [s,q]){
       const car=p.drive.id&&p.vehicles.find(v=>v.id===p.drive.id);
-      if(car&&!car.windows&&!car.door_fl&&!car.door_fr)value*=.43;
+      if(car&&!car.windows&&!car.door_fl&&!car.door_fr&&!car.door_rl&&!car.door_rr&&!car.trunk)value*=.43;
     }
     return value;
   }
@@ -251,5 +352,5 @@
     if(!Things.add(s,loot))return ok('Сумка полна.');
     return ok('В инвентаре · '+Life.items[loot].name);
   }
-  globalThis.Outing={items,recipes,init,world,shop,collect,tick,action,view,field,leave,gain};
+  globalThis.Outing={perched,items,recipes,init,world,shop,collect,tick,action,view,field,leave,gain};
 })();

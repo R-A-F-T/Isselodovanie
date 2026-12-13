@@ -237,6 +237,89 @@
     check(F.action(s,w,c.id,'trunk').ok&&!c.trunk,'trunk closes after exit');
   }
 
+
+  // Effective wheel power determines the top half of each acceleration run.
+  // Simulate the same clean, flat test strip with a hitch-free steering input.
+  {
+    function sprint(model,dt,loaded=false){
+      const f=fixture(model);
+      if(loaded)F.setPlayers(f.w,[f.s,{...f.s,drive:{id:'a',seat:'passenger'}}]);
+      while(f.c.speed<100/3.6&&f.s.elapsed<34)f.tick(dt);
+      check(f.c.speed>=100/3.6&&f.c.gear>=4&&f.c.rpm>2200,model+' reaches 100 km/h under its own power');
+      return f.s.elapsed;
+    }
+    const a=sprint('lada',1/30);
+    check(a>=14&&a<17&&Math.abs(a-sprint('lada',1/120))<.08,'VAZ acceleration and frame independence');
+    check(sprint('lada',.02,true)>a+.6,'carrying a passenger makes a measurable difference');
+    const order=['skyline','mark2','bmw','priora','vaz2114','volga','vaz2109','lada','niva','uaz'];
+    let last=0;
+    for(const model of order){
+      const time=sprint(model,.03);check(time>last,model+' has independent gearing and engine output');last=time;
+    }
+  }
+  {
+    const s=Life.create(245),w=Life.world(s),desk=w.sites.find(t=>t.kind==='dealer');
+    check(desk&&F.showroom.length===7,'dealer entrance and stock');
+    Object.assign(s.player,{x:desk.x,z:desk.z});
+    check(Life.near(s,w)===desk&&Life.actions(s,w).length===7,'all showroom models can be selected');
+    for(const [model,,x,z] of F.showroom){
+      const c=s.vehicles.find(v=>v.model===model);
+      check(c.x===x&&c.z===z,model+' has a clear forecourt stall');
+      check(!F.collect(s,w,'get-'+model,[{drive:{id:c.id}}]).ok,'cannot summon another player’s vehicle');
+    }
+    const quad=s.vehicles.find(v=>v.model==='quad');
+    check(Life.interact(s,w,'get-quad').ok&&quad.z>-105,'free handover to pickup lane');
+    Object.assign(s.player,{x:quad.x+1.23,z:quad.z});
+    check(!F.action(s,w,quad.id,'passenger').ok&&F.action(s,w,quad.id,'seat').ok,'single-seat quad');
+    Life.step(s,w,{forward:1},.5);
+    check(quad.speed>1&&quad.wheelAngle!==0,'ATV drives');
+  }
+  {
+    const {s,c,w,tick}=fixture();
+    const press=id=>F.action(s,w,c.id,id).ok;
+    check(press('left-signal')&&c.signal===-1&&c.blink,'turn relay starts on the selected side');
+    tick(.36);F.tickCabins(s,w,.36);
+    check(!c.blink&&press('right-signal')&&c.signal===1,'opposite switch cancels previous side');
+    tick(.31,{forward:1,strafe:1});tick(.41,{forward:1});F.tickCabins(s,w,.01);
+    check(!c.signal&&!c.blink,'indicator cancels when wheel returns');
+    tick(.5,{handbrake:true});
+    check(press('windows')&&!press('arm-out'),'wait for the pane to travel');
+    F.tickCabins(s,w,.3);check(c.windowOpen>.2&&c.windowOpen<.8,'window is part-open');
+    F.tickCabins(s,w,.6);check(press('arm-out')&&s.drive.armOut,'arm can rest on sill');
+    check(press('windows')&&!s.drive.armOut,'closing retracts arm');
+    check(press('tree'),'pendant attached');tick(.35);
+    check(Math.abs(c.swing)>.5,'pendant responds to acceleration');
+    c.speed=22;w.boxes.push({x:c.x,z:c.z-4,w:30,d:.1});
+    tick(.25);
+    check(c.frontBar&&c.brokenL&&c.brokenR&&!c.rearBar,'front collision breaks lamps and dislodges bumper');
+    const place={...c.frontBar};tick(.3);
+    check(c.frontBar.x===place.x&&c.frontBar.z===place.z,'separated bumper has its own world pose');
+    F.repair(c);check(!c.brokenL&&!c.frontBar&&!c.damage,'garage restores lamps and bumper');
+  }
+  {
+    const f=fixture(),g=fixture();
+    f.w.roads[0].ring=true;f.w.roads[0].start=0;f.w.roads[0].z1=0;
+    for(const q of [f,g])Object.assign(q.c,{z:-22.8,x:1.68,speed:5});
+    for(let i=0;i<8;i++){f.tick(.02,{});g.tick(.02,{});}
+    check(Math.abs(f.c.roll-g.c.roll)>.02&&Math.abs(f.c.bounce-g.c.bounce)>.001,'wheelbase and offset affect suspension over road patch');
+  }
+  {
+    const s=Life.create(9),w=Life.world(s),c=s.vehicles[0],act=id=>F.action(s,w,c.id,id);
+    check(act('seat').ok,'in cabin');
+    check(Things.item(s,w,'hold','water').ok&&act('place-cup').ok,'drink fits the holder');
+    check(Things.item(s,w,'hold','lighter').ok&&!act('place-cup').ok&&act('place-dash').ok,'small prop fits dash only');
+    const plate=c.plate;
+    for(let i=0;i<7;i++){check(act('plate-next').ok&&act('plate-focus').ok,'choose character or region');}
+    check(plate!==c.plate&&plate.slice(6)!==c.plate.slice(6),'custom plate and region');
+    Life.step(s,w,{forward:1},.5);
+    check(!act('plate-next').ok,'plate changes are blocked while moving');
+    const restored=Life.restore(JSON.stringify(s));
+    check(restored.vehicles[0].plate===c.plate,'plates persist');
+    const shelves=restored.drops.filter(d=>d.shelf);
+    check(shelves.length===2&&shelves[0].shelf==='cup'&&!shelves[0].floor&&shelves[1].shelf==='dash','shelf anchors survive save');
+    check(Things.item(restored,Life.world(restored),'pickup',shelves[0].id).ok,'retrieve the same drink');
+  }
+
   // Validate both traffic lanes round the entire built-in loop, including
   // the monument. Ignore live cars that happen to occupy the tested lane.
   {

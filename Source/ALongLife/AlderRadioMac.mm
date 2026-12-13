@@ -27,6 +27,13 @@ bool Open(void* Handle,const FString& File,float Volume){
         return [P->Audio prepareToPlay]&&[P->Audio play];
     }
 }
+void SetMix(void* Handle,float Volume,float Pan){
+    if(!Handle)return;
+    AVAudioPlayer* Player=static_cast<FPlayer*>(Handle)->Audio;
+    if(!Player)return;
+    if(FMath::Abs(Player.volume-Volume)>.001f)[Player setVolume:Volume fadeDuration:.045];
+    if(FMath::Abs(Player.pan-Pan)>.001f)Player.pan=FMath::Clamp(Pan,-1.f,1.f);
+}
 void SetPlaying(void* Handle,bool Enabled){if(!Handle)return;auto* P=static_cast<FPlayer*>(Handle);if(!P->Audio)return;if(Enabled){if(!P->Audio.playing&&!P->Delegate->Done.load())[P->Audio play];}else [P->Audio pause];}
 bool IsPlaying(void* Handle){return Handle&&static_cast<FPlayer*>(Handle)->Audio.playing;}
 bool Finished(void* Handle){return Handle&&static_cast<FPlayer*>(Handle)->Delegate->Done.load();}

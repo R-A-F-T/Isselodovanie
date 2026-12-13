@@ -122,6 +122,9 @@ def main():
         checked([sys.executable,ROOT/'Tools/vehicle_parts.py'])
     if not (ROOT/'Resources/Vehicles/lada_body.glb').is_file():
         checked([sys.executable,ROOT/'Tools/prepare_lada.py'])
+    maps=ROOT/'Intermediate/UralMaps4'
+    if any(not (maps/(name+'_'+role+'.png')).is_file() for name in ('Asphalt','Meadow') for role in ('Surface','Normal')):
+        checked([sys.executable,ROOT/'Tools/create_surfaces.py','--district'])
     marker=ROOT/'Saved/AlderAssets.ready'
     if marker.is_file():marker.unlink()
     checked([cmd,UPROJECT,'-run=pythonscript',"-script=__import__('alder_assets').prepare_for_launch()",
@@ -152,7 +155,7 @@ def main():
         directory.mkdir(parents=True,exist_ok=True)
         names=('lada-cockpit','lada-steering','lada-exterior','skyline-cockpit','skyline-exterior',
                'road-monument','niva-cockpit','uaz-cockpit','first-person','smoke','steam','table',
-               'rain','storm','bath-yard')
+               'rain','storm','bath-yard','bag','atlas','actions','market','club')
         shots=[directory/f'{i:02}-{name}.png' for i,name in enumerate(names,1)]
         previous={p:p.stat().st_mtime_ns for p in shots if p.is_file()}
         checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode',

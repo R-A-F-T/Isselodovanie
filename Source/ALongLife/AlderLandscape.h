@@ -34,6 +34,7 @@ public:
     void PrepareLandmarksForEditor();
 #endif
     // UE centimetres. X is geographic north, Y is east. Includes walkable ice and bridge deck.
+    FVector SeatPosition(const FString& Model,bool Boot,bool Passenger) const;
     float GroundAt(float X,float Y) const;
     TArray<TSharedPtr<FJsonValue>> SolidObstacles() const;
     TSharedPtr<FJsonObject> UseTarget(const FVector& Eye,const FVector& Direction,const TSharedPtr<FJsonObject>& State) const;

@@ -8,7 +8,7 @@
   const weatherNames={clear:'Ясно',rain:'Дождь',storm:'Гроза',fog:'Туман',snow:'Снег'};
   const seasonNames={spring:'Весна',summer:'Лето',autumn:'Осень',winter:'Зима'};
   const entry=(id,name,description,usable=true,extra={})=>[id,{name,description,usable,...extra}];
-  const items={...Things.items,...Nature.items,...Outing.items,...Object.fromEntries([
+  const items={...Things.items,...Nature.items,...Outing.items,...globalThis.Leisure?.items,...Object.fromEntries([
     entry('lamp','Фонарь','Включить или выключить свет.'),
     entry('water','Вода','Бутылка воды.'),
     entry('fish','Рыба','Улов с берега.',false),
@@ -35,16 +35,16 @@
   const starts=[
     ['lada','ВАЗ-2107',3,69,0],['niva','Лада Нива',47,-91,Math.PI/2],
     ['uaz','УАЗ-452 «Буханка»',61,-84,Math.PI/2],['skyline','Nissan Skyline R34',-4,76,0],
-    ['bike','Велосипед «Урал»',5,63,0],['moped','Мопед «Рассвет»',7,63,0],['camper','Прицеп-дача',38,-91,Math.PI/2]
+    ['bike','Велосипед «Урал»',5,63,0],['moped','Мопед «Рассвет»',7,63,0],['camper','Прицеп-дача',38,-91,Math.PI/2],...FleetRules.showroom
   ];
   function world(s) {
     const sites=fixed.map(([id,kind,x,z,name])=>({id,kind,x,z,name}));
     for(const v of s.vehicles)sites.push({id:v.id,kind:'vehicle',subtype:v.model,x:v.x,z:v.z,name:v.name});
     const w={halfSize:RULES.halfSize,homeShell:{width:4.7,depth:4.9,setback:3},sites,boxes:[],solids:[],
       roads:[],obstacles:[],lakes:[]};
-    Tract.build(s,w);
+    Tract.build(s,w);FleetRules.build(w);globalThis.Town?.build(s,w);
     Estate.build(s,w);
-    Yard.build(s,w);
+    Yard.build(s,w);globalThis.Leisure?.build(s,w);
     w.boxes.push(...Pastimes.boxes(w));
     FleetRules.recover(s,w);
     Boat.build(s,w);Nature.build(s,w);Outing.world(s,w);
@@ -100,7 +100,7 @@
       s.settings.fps=opts.fps===30?30:60;
       for(const k of Object.keys(items)){
         const n=r.inventory[k];
-        if(n===undefined&&(r.version===1||Object.hasOwn(Things.items,k)||Object.hasOwn(Nature.items,k)||Object.hasOwn(Outing.items,k)))continue;
+        if(n===undefined&&(r.version===1||Object.hasOwn(Things.items,k)||Object.hasOwn(Nature.items,k)||Object.hasOwn(Outing.items,k)||Object.hasOwn(globalThis.Leisure?.items||{},k)))continue;
         if(!Number.isInteger(n)||n<0||n>(k==='cash'?999:99))return null;
         s.inventory[k]=n;
       }
@@ -108,10 +108,13 @@
         s.inventory.lighter=Math.max(1,s.inventory.lighter);
         delete s.bag;
       }else{
-        for(const k of ['bag','quick','itemSerial','smoke','gesture','hand','bath','tennis','traffic','cones','estate','natureSave'])if(r[k]!=null)s[k]=r[k];
+        for(const k of ['town','leisure','bag','quick','itemSerial','smoke','gesture','hand','bath','tennis','traffic','cones','estate','natureSave'])if(r[k]!=null)s[k]=r[k];
         // An interrupted session resumes on foot, never trapped on a bench or in a match.
         if(r.player.boat&&[r.player.dockX,r.player.dockZ].every(v=>Number.isFinite(v)&&Math.abs(v)<1800))
           Object.assign(s.player,{x:r.player.dockX,z:r.player.dockZ});
+        if(r.player.flat)Object.assign(s.player,{x:24,z:60});
+        if(r.player.bus)Object.assign(s.player,{x:156,z:-61.5});
+        if(r.player.leisure||r.player.onLake||r.player.perch)Object.assign(s.player,{x:0,z:73});
         if(r.player.riding)Object.assign(s.player,{x:0,z:73});
         if(r.player.upstairs||r.player.swimming||r.player.transit||r.player.relax)Object.assign(s.player,{x:103,z:-94.5});
         if(s.bath?.seated){s.player.x=101.6;s.bath.seated=false;}
@@ -175,7 +178,10 @@
   function stepPlayer(s,w,input,dt,players){
     const p=s.player;
     const restricted=Pastimes.tick(s,w,input,dt);
-    if(!Estate.tick(s,w,input,dt,players)&&!Boat.tick(s,w,input,dt,players)&&!restricted&&!p.riding){
+    const inTown=globalThis.Town?.tick(s,w,input,dt,players);
+    const away=globalThis.Leisure?.tick(s,w,input,dt,players);
+    const seated=Outing.perched(s,w);
+    if(!Estate.tick(s,w,input,dt,players)&&!Boat.tick(s,w,input,dt,players)&&!restricted&&!p.riding&&!away&&!inTown&&!seated){
       if(s.drive.id){
         if(s.drive.seat==='driver')FleetRules.drive(s,w,input,dt);
       }else{
@@ -224,11 +230,15 @@
     updateLocations(s,w);
   }
   function share(host,p){
-    Boat.share(host,p);Estate.share(host,p);Nature.share(host,p);
+    globalThis.Town?.share(host,p);globalThis.Leisure?.share(host,p);Boat.share(host,p);Estate.share(host,p);Nature.share(host,p);
     if(!p.social)Outing.init(p);
+    p.shatter=host.shatter;
     for(const k of ['elapsed','weather','hour','season','day','traffic','vehicles','drops','settings','returns','cones'])p[k]=host[k];
   }
   function nearest(s,w){
+    if(s.player.perch)return {kind:'perch',id:'perch',name:s.player.perch==='roof'?'На крыше':'На капоте',x:s.player.x,z:s.player.z};
+    const visit=globalThis.Leisure?.near(s,w)||globalThis.Town?.near(s,w);
+    if(visit)return visit;
     const key=s.drive.id||(s.tennis?.active?'tennis':s.bath?.seated?'banya':'');
     if(key)return w.sites.find(t=>t.id===key)||null;
     const point=Estate.near(s,w)||Boat.near(s,w)||Nature.near(s,w);
@@ -237,7 +247,7 @@
     if(cone)return cone;
     let best=null,score=Infinity;
     for(const t of w.sites){
-      if(!['banya','tennis','store','vehicle','garage','camp','outfit'].includes(t.kind))continue;
+      if(!['banya','tennis','store','vehicle','garage','camp','outfit','dealer'].includes(t.kind))continue;
       const d=dist(s.player,t);
       if(d>(t.kind==='banya'?5.2:t.kind==='store'||t.kind==='garage'?5.6:t.kind==='vehicle'?5.1:4.25))continue;
       const rank=d+(t.kind==='camp'?6:t.kind==='garage'?2:0);
@@ -250,6 +260,10 @@
     const out=[];
     const a=(id,label)=>out.push({id,label,enabled:true,reason:''});
     if(!t)return out;
+    if(t.kind==='perch'){a('stand','Слезть с машины');return out;}
+    if(t.kind==='leisure')return Leisure.actions(s,w,t);
+    if(t.kind==='town')return Town.actions(s,w,t);
+    if(t.kind==='dealer')return FleetRules.dealerActions(s,w);
     if(t.kind==='boat')return Boat.actions(s,w,t);
     if(t.kind==='outfit')return Outing.shop();
     if(t.kind==='estate')return Estate.actions(s,w,t);
@@ -265,9 +279,9 @@
     if(t.kind==='vehicle'){
       if(s.drive.id&&s.drive.seat==='boot'){a('exit-car','Вылезти из багажника');return out;}
       if(t.subtype==='camper'){a('trunk','Открыть / закрыть ящик');a('recover','Вернуть прицеп на дорогу');return out;}
-      if(['moped','bike'].includes(t.subtype)){
+      if(['moped','bike','quad'].includes(t.subtype)){
         if(s.drive.id){a('exit-car','Слезть');a('horn','Сигнал');a('lights','Фонарь');
-          out.push(...FleetRules.cabinActions(s,w).filter(action=>action.id==='ignition'&&t.subtype==='moped'));
+          out.push(...FleetRules.cabinActions(s,w).filter(action=>action.id==='ignition'&&t.subtype!=='bike'));
         }else a('enter-car','Сесть');
         a('recover','Вернуть на дорогу');
         return out;
@@ -288,6 +302,10 @@
     if(!id)id=list[0]?.id;
     const action=list.find(x=>x.id===id);
     if(!action||!action.enabled)return result(false,action?.reason||'Подойдите ближе.');
+    if(t.kind==='perch')return Outing.action(s,w,'stand',others);
+    if(t.kind==='town')return Town.interact(s,w,id,others);
+    if(t.kind==='leisure')return Leisure.interact(s,w,id,others);
+    if(t.kind==='dealer')return FleetRules.collect(s,w,id,others);
     if(t.kind==='boat')return Boat.interact(s,w,id,others);
     if(t.kind==='outfit')return Outing.collect(s,id);
     if(t.kind==='estate')return Estate.interact(s,w,id,others);
@@ -306,7 +324,7 @@
     }
     if(id==='repair'){
       const cars=s.vehicles.filter(v=>dist(t,v)<11);
-      for(const v of cars){v.health=100;v.damage=0;}
+      for(const v of cars)FleetRules.repair(v);
       return result(!!cars.length,cars.length?'Машины у гаража отремонтированы.':'Подгоните машину ближе.');
     }
     const key=id.slice(5);

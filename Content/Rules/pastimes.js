@@ -95,7 +95,7 @@
     const {hits,bounces,best}=s.tennis;
     const t=s.tennis={active:true,mode,limit,cx:site.x,cz:site.z,you:0,bot:0,hits,bounces,best};
     ready(t);placePlayer(s,t);
-    return ok('ЛКМ + взмах мышью · вверх — накат, вниз — подрезка · J — выйти');
+    return ok('ЛКМ + взмах мышью · вверх — накат, вниз — подрезка · удерживайте E — выйти');
   }
   // Sample mouse displacement once per rendered frame, before the physics substeps.
   // A short velocity filter makes identical strokes equivalent at 30 and 144 Hz.
@@ -260,7 +260,7 @@
       case 'bath-sit':
         b.seated=true;
         Object.assign(p,{x:site.x-2.27,z:site.z-.42,heading:Math.PI/2,moving:false,sprinting:false});
-        return ok('E — встать · J — поддать пару');
+        return ok('E — встать · удерживайте E — поддать пару');
       case 'bath-up':
         b.seated=false;p.x=site.x-1.40;
         return ok();

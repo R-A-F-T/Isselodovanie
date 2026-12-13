@@ -5,6 +5,10 @@ struct FResident {
     FString Job;
     FVector2D Start=FVector2D(0.,0.),Path=FVector2D(0.,0.);
     double Facing=0.,Length=0.,Delay=0.,LastTime=-1.;
+    double Open=0.,Close=24.,Again=0.,Until=0.;
+    UProceduralMeshComponent* Parcel=nullptr;
+    UProceduralMeshComponent* DogLeg[4]={};
+    UProceduralMeshComponent* DogTail=nullptr;
     USceneComponent* Pivot=nullptr;
     UProceduralMeshComponent* Face=nullptr;
     UProceduralMeshComponent* Thigh[2]={};
@@ -27,6 +31,9 @@ void ReadResidents(const JPtr& World){
         Person.Length=Person.Path.Size();
         Person.Facing=Num(J,TEXT("heading"));
         Person.Job=Str(J,TEXT("role"));
+        Person.Open=Num(J,TEXT("start"));Person.Close=Num(J,TEXT("end"));
+        Person.Again=Num(J,TEXT("again"));Person.Until=Num(J,TEXT("until"));
+        if(Person.Close<=Person.Open)Person.Close=24.;
         Residents.Add(Person);
     }
 }
@@ -40,6 +47,44 @@ bool OnFootpath(double X,double Y,double M)const{
         }else if(SegDist(FVector2D(X,Y),C.Start,End)<M)return true;
     }
     return false;
+}
+// This smaller street dog follows its handler, including on the turn at the
+// end of a footpath. The leash is in the same frame as the hand and collar.
+void StreetDog(FResident& C,int Index){
+    FBatch Coat;
+    const auto Hide=Ink(Index%2?0xB8804B:0x815338),Saddle=Ink(0x463529);
+    const auto White=Ink(0xD5BD94),Black=Ink(0x302721);
+    const FVector Centre(.74,-.31,-.425);
+    Coat.Blob(Canvas,{0,.063,0},{.16,.389,.166},Hide,10,6,.037);
+    Coat.Blob(Canvas,{0,.073,.056},{.151,.249,.133},Saddle,10,6,.055);
+    Coat.Blob(Canvas,{0,-.238,.066},{.138,.15,.167},White,10,6,.033);
+    Coat.Rod(Canvas,{0,-.205,.09},{0,-.398,.267},.139,.101,8,Hide);
+    Coat.Rod(Canvas,{0,-.26,.146},{0,-.309,.192},.146,.128,9,Ink(0x46688A));
+    Coat.Blob(Canvas,{0,-.414,.255},{.128,.162,.135},Hide,10,6,.024);
+    Coat.Blob(Canvas,{0,-.544,.223},{.084,.143,.068},White,9,6,.016);
+    Coat.Blob(Canvas,{0,-.67,.24},{.048,.033,.031},Black,8,4,.02);
+    for(double S:{-1.,1.}){
+        Coat.Blob(Canvas,{S*.078,-.531,.278},{.015,.016,.018},Black,6,4,.02);
+        Coat.Rod(Canvas,{S*.09,-.395,.321},{S*.124,-.342,.487},.072,.009,6,Saddle);
+    }
+    const FVector Grip(-.497,.259,.26);
+    Coat.Rod(Canvas,Grip,{-.26,.01,.095},.009,.008,5,Black);
+    Coat.Rod(Canvas,{-.26,.01,.095},{0,-.26,.18},.008,.009,5,Black);
+    auto* Dog=Emit(Coat,C.Pivot,Centre);Dog->SetCastShadow(false);
+    for(int K=0;K<4;K++){
+        const double Sign=(K%2)?1.:-1.;
+        const double Bend=K<2?.035:-.064;
+        FBatch Limb;
+        Limb.Rod(Canvas,{0,0,.033},{0,Bend,-.198},.055,.043,7,Hide);
+        Limb.Rod(Canvas,{0,Bend,-.197},{0,0,-.368},.038,.027,6,White);
+        Limb.Blob(Canvas,{0,-.032,-.377},{.046,.072,.036},White,7,4,.04);
+        C.DogLeg[K]=Emit(Limb,Dog,{Sign*.102,K<2?-.162:.273,0});
+        C.DogLeg[K]->SetCastShadow(false);
+    }
+    FBatch Tail;
+    Tail.Rod(Canvas,{0,0,0},{0,.214,.097},.042,.033,7,Hide);
+    Tail.Rod(Canvas,{0,.214,.097},{0,.336,.225},.034,.009,7,White);
+    C.DogTail=Emit(Tail,Dog,{0,.342,.053});C.DogTail->SetCastShadow(false);
 }
 void DressResident(FResident& C,int Index){
     const bool Fishing=C.Job==TEXT("angler"),Work=C.Job==TEXT("mechanic"),Seated=C.Job==TEXT("bench");
@@ -80,6 +125,14 @@ void DressResident(FResident& C,int Index){
         for(double S:{-1.,1.})Body.Rod(Canvas,{S*.145,.03,.20},{S*.121,-.04,.475},.025,.024,6,Boots);
     }
     C.Pivot=Part(Body,nullptr,FVector::ZeroVector);
+    if(C.Job==TEXT("dog"))StreetDog(C,Index);
+    if(C.Job==TEXT("shopper")){
+        FBatch Bag;
+        Bag.Box(Paper,{.295,0,-.31},{.157,.279,.292},Ink(0xDECD9F));
+        Bag.Box(Paper,{.378,0,-.31},{.012,.224,.098},Ink(0x488159));
+        for(double K:{-.101,.101})Bag.Rod(Paper,{.3,K,-.178},{.248,0,-.103},.014,.016,5,Ink(0xCAAD82));
+        C.Parcel=Part(Bag,C.Pivot,FVector::ZeroVector);
+    }
     FBatch Head;
     Head.Blob(Canvas,{0,0,.114},{.111,.115,.141},Skin,12,8,.012);
     Head.Blob(Canvas,{0,.025,.165},{.119,.116,.113},Hair,11,6,.028);
@@ -146,8 +199,19 @@ void DressResident(FResident& C,int Index){
 void TownLife(const JPtr& State,const FVector& Player,double Time){
     int Shown=0;
     const auto& Vehicles=Array(State,TEXT("vehicles"));
-    for(int I=0;I<Residents.Num();I++){
+    const double Hour=Num(State,TEXT("hour"));
+    // Give the nearest occupied street precedence over distant routes earlier
+    // in the map. A small hysteresis keeps the boundary rigs from flashing.
+    for(int Pass=0;Pass<2;Pass++)for(int I=0;I<Residents.Num();I++){
         FResident& C=Residents[I];
+        const double Reach=44.+C.Length*.5;
+        const bool Foreground=FMath::Square(C.Start.X+C.Path.X*.5-Player.X)+
+            FMath::Square(C.Start.Y+C.Path.Y*.5-Player.Y)<Reach*Reach;
+        if(Foreground!=(Pass==0))continue;
+        if(!((Hour>=C.Open&&Hour<C.Close)||(Hour>=C.Again&&Hour<C.Until))){
+            if(C.Visible){C.Pivot->SetVisibility(false,true);C.Visible=false;}
+            C.LastTime=-1.;continue;
+        }
         const bool Walking=C.Length>.01,Waiting=C.Job==TEXT("wait");
         const bool Sitting=Waiting||C.Job==TEXT("bench"),Fishing=C.Job==TEXT("angler");
         const double Travel=C.Length/(1.03+(I%4)*.078);
@@ -183,6 +247,12 @@ void TownLife(const JPtr& State,const FVector& Player,double Time){
         const double WalkPhase=(Return?1.-U:U)*C.Length*PI/.67;
         const double Swing=Moving&&!Stopped?FMath::Sin(WalkPhase):0.;
         const double Idle=FMath::Sin(I*3.36+Time*1.41);
+        if(C.Parcel)C.Parcel->SetVisibility(Return);
+        if(C.DogTail){
+            const double Bound=Moving&&!Stopped?FMath::Sin(WalkPhase*1.72):0.;
+            for(int K=0;K<4;K++)C.DogLeg[K]->SetRelativeRotation(FRotator((K==1||K==2?1.:-1.)*Bound*27.,0,0));
+            C.DogTail->SetRelativeRotation(FRotator(Idle*8.,FMath::Sin(Time*6.4+I)*21.,0));
+        }
         const double Floor=Ground(Spot.X,Spot.Y,Winter)+RoadHeight(Spot.X,Spot.Y);
         const double H=Sitting?(Waiting?.643:.544):.845+.024*(1.-FMath::Abs(Swing));
         const auto Origin=Unreal(FVector(Spot.X,Spot.Y,Floor+H+Idle*.006))*100.;
@@ -194,8 +264,8 @@ void TownLife(const JPtr& State,const FVector& Player,double Time){
             const double Knee=Moving&&!Stopped?FMath::Max(0.,-S*FMath::Cos(WalkPhase)):0.;
             C.Thigh[K]->SetRelativeRotation(FRotator(Sitting?84.:SwingK*24.+Knee*8.,0,0));
             C.Shin[K]->SetRelativeRotation(FRotator(Sitting?-84.:-4.-Knee*33.,0,0));
-            const double Raise=Fishing?(K?40.:15.):Sitting?22.+Idle*3.:-SwingK*21.-6.;
-            const double Bend=Fishing?(K?49.+Idle*3.:67.):Sitting?48.+Idle*4.:12.+Idle*2.;
+            const double Raise=K&&(C.DogTail||C.Parcel)?4.:Fishing?(K?40.:15.):Sitting?22.+Idle*3.:-SwingK*21.-6.;
+            const double Bend=K&&(C.DogTail||C.Parcel)?26.:Fishing?(K?49.+Idle*3.:67.):Sitting?48.+Idle*4.:12.+Idle*2.;
             C.Arm[K]->SetRelativeRotation(FRotator(Raise,0,-S*4.));
             C.Forearm[K]->SetRelativeRotation(FRotator(Bend,0,S*(Fishing?12.:4.)));
         }

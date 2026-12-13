@@ -1,5 +1,8 @@
 #include "AlderSoundscape.h"
 #include "AlderRadioMac.h"
+#include "AlderIma.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "GameFramework/Actor.h"
@@ -10,6 +13,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #if WITH_EDITOR
 #include "DesktopPlatformModule.h"
 #include "IDesktopPlatform.h"
@@ -17,7 +23,7 @@
 
 namespace AlderMix
 {
-    // One procedural mono stream. The short queue avoids lag between a surface change and the next step.
+    // One interleaved stereo stream. The short queue avoids lag between a surface change and the next step.
     constexpr int32 Rate = 24000;
     constexpr int32 Block = 768;
     constexpr double Tau = 6.283185307179586;
@@ -83,6 +89,269 @@ namespace AlderMix
 
 }
 
+
+// All cursors live on the game thread. UE receives a single interleaved stereo
+// stream. The decoder only runs when sound is first enabled, never in Pump().
+namespace AlderMix
+{
+    enum ERecording : int32 {
+        Classic, Rev, Diesel, Touring, Sport, Compact, Sedan, Moped, Hatch, Start,
+        Stop, Door, Beep, Asphalt, Gravel, Tyres, Traffic, Train, Dog, Rainfall,
+        Roof, Birds, Crickets, FirstVoice, RecordingCount=FirstVoice+12
+    };
+    constexpr const TCHAR* Names[]={
+        TEXT("classic"),TEXT("rev"),TEXT("diesel"),TEXT("touring"),TEXT("sport"),
+        TEXT("compact"),TEXT("sedan"),TEXT("moped"),TEXT("hatch"),TEXT("start"),
+        TEXT("stop"),TEXT("door"),TEXT("horn"),TEXT("asphalt"),TEXT("gravel"),
+        TEXT("tyres"),TEXT("traffic"),TEXT("train"),TEXT("dog"),TEXT("rain"),
+        TEXT("roof"),TEXT("birds"),TEXT("crickets")
+    };
+    static_assert(UE_ARRAY_COUNT(Names)==FirstVoice);
+
+    struct FClip {
+        TArray<int16> PCM;
+        double Cursor=0.;
+        int32 OneShot=-1;
+        float Gain=0.f;
+        void Load(const FString& Name){
+            TArray<uint8> Encoded;
+            const FString Path=FPaths::ProjectContentDir()/TEXT("Audio")/(Name+TEXT(".wav"));
+            if(FFileHelper::LoadFileToArray(Encoded,*Path)){
+                PCM.SetNumUninitialized(AlderIma::SampleCount(Encoded.GetData(),Encoded.Num()));
+                if(AlderIma::Decode(Encoded.GetData(),Encoded.Num(),PCM.GetData(),PCM.Num()))return;
+            }
+            PCM.Reset();
+            UE_LOG(LogTemp,Warning,TEXT("Missing or invalid field recording: %s"),*Name);
+        }
+        float Loop(double Speed=1.){return Read(Cursor,Speed);}
+        float Read(double& Position,double Speed) const {
+            if(PCM.IsEmpty())return 0.f;
+            if(Position>=PCM.Num())Position=0.;
+            const int32 At=int32(Position),Next=(At+1<PCM.Num())?At+1:0;
+            const float X=FMath::Lerp(float(PCM[At]),float(PCM[Next]),float(Position-At));
+            Position+=Speed;
+            if(Position>=PCM.Num())Position-=PCM.Num();
+            return X/32768.f;
+        }
+        void Fire(float Volume){OneShot=0;Gain=Volume;}
+        float Pop(){
+            if(!PCM.IsValidIndex(OneShot))return 0.f;
+            return PCM[OneShot++]*Gain/32768.f;
+        }
+    };
+    struct FBalance {
+        float Gain=0.f, Pan=0.f;
+        void Add(float Volume,float Side){
+            // All radios share one timeline. Localize the dominant receiver
+            // without multiplying loudness for each car parked alongside it.
+            if(Volume>Gain){Gain=Volume;Pan=Side;}
+        }
+        void Blend(const FBalance& Target){
+            Gain+=.0014f*(Target.Gain-Gain);
+            Pan+=.0014f*(Target.Pan-Pan);
+        }
+    };
+    static float DistanceGain(double DX,double DZ,double Radius){
+        return FMath::Max(0.f,1.f-float(FMath::Sqrt(DX*DX+DZ*DZ)/Radius));
+    }
+    static int32 CarSample(const FString& Model){
+        if(Model==TEXT("skyline")||Model==TEXT("mark2"))return Sport;
+        if(Model==TEXT("uaz")||Model==TEXT("minibus")||Model==TEXT("bus"))return Diesel;
+        if(Model==TEXT("moped")||Model==TEXT("quad"))return Moped;
+        if(Model==TEXT("bmw")||Model==TEXT("volga"))return Touring;
+        if(Model==TEXT("vaz2109"))return Hatch;
+        if(Model==TEXT("priora")||Model==TEXT("vaz2114"))return Sedan;
+        if(Model==TEXT("niva"))return Compact;
+        return Classic;
+    }
+    static float DanceSample(double Time){
+        // Half-second kick and side-chained off-beat bass at 120 BPM.
+        const double Beat=FMath::Fmod(Time,.5),Hat=FMath::Fmod(Time,.25);
+        constexpr double BassHz[]={55.,65.406,49.,43.654};
+        const double Hz=BassHz[int32(Time*.5)%4];
+        const double Bass=Tau*Hz*Beat;
+        const double Kick=Tau*(50.*Beat+2.8*(1.-FMath::Exp(-38.*Beat)));
+        const double Brush=FMath::Sin(Tau*Hat*4230.+3.*FMath::Sin(Tau*Hat*1950.));
+        double V=.16*FMath::Exp(-15.*Beat)*FMath::Sin(Kick);
+        V+=.023*Brush*FMath::Exp(-60.*Hat);
+        V+=.084*FMath::Square(FMath::Sin(PI*Beat*2.))*(FMath::Sin(Bass)+.3*FMath::Sin(3.*Bass));
+        if(Beat>.25)V+=.032*FMath::Sin(PI*(Beat-.25)*4.)*(FMath::Sin(Bass*4.)+FMath::Sin(Bass*6.));
+        return float(V);
+    }
+}
+
+struct FAlderAcoustics {
+    AlderMix::FClip Clip[AlderMix::RecordingCount];
+    AlderMix::FBalance Receiver,Radio,Disco,Dance,Playlist,Traffic,Away,Motor;
+    FString CarId,HandUid,MusicCar,MusicUid;
+    bool bCabin=false,bRoom=false,bOpen=false,bThird=false,bJet=false,bPlaying=false;
+    bool bDoor=false,bBlink=false,bRunning=false,bMuffled=false,bRoof=false;
+    float Cabin=0.f, Shelter=0.f, OutsideFilter=0.f, OpenAir=1.f, RadioFilter=0.f;
+    float JetSpeed=0.f, Slip=0.f, Road=0.f, Grass=0.f, Dirt=0.f;
+    float Highway=0.f, OtherSpeed=1.f, MotorRate=1.f, WantMotorRate=1.f, RPM=0.f;
+    float Lamp=0.f, Fridge=0.f, Power=0.f, Relay=0.f, Duck=0.f;
+    float RemoteRate=1.f, MotorFilter=0.f, RailPan=0.f, DogPan=0.f;
+    double SideX=1.,SideZ=0.,NextDog=6.,RemoteCursor=0.,TrafficCursor=0.;
+    int32 Profile=AlderMix::Classic,Other=AlderMix::Compact,Voice=0;
+    FAlderAcoustics(){
+        for(int32 I=0;I<AlderMix::FirstVoice;++I)Clip[I].Load(AlderMix::Names[I]);
+        for(int32 I=0;I<12;++I)Clip[AlderMix::FirstVoice+I].Load(FString::Printf(TEXT("voice%d"),I));
+    }
+    float Side(double DX,double DZ)const{
+        return float(.83*(DX*SideX+DZ*SideZ)/FMath::Max(1.,FMath::Sqrt(DX*DX+DZ*DZ)));
+    }
+};
+
+float UAlderSoundscape::Listener(const TSharedPtr<FJsonObject>& State,double Heading,bool bPlaying,bool bThird,float Level)
+{
+    using namespace AlderMix;
+    using FObj=TSharedPtr<FJsonObject>;
+    if(!bAudible||!Mix)return 0.f;
+    FAlderAcoustics& A=*Mix;
+    auto Child=[](const FObj& O,const TCHAR* Key)->FObj{
+        const auto V=O?O->TryGetField(Key):nullptr;
+        return V&&V->Type==EJson::Object?V->AsObject():nullptr;
+    };
+    auto Flag=[](const FObj& O,const TCHAR* Key){bool V=false;if(O)O->TryGetBoolField(Key,V);return V;};
+    auto Num=[](const FObj& O,const TCHAR* Key){double V=0.;if(O)O->TryGetNumberField(Key,V);return V;};
+    auto Str=[](const FObj& O,const TCHAR* Key){FString V;if(O)O->TryGetStringField(Key,V);return V;};
+    auto Each=[](const FObj& O,const TCHAR* Key,auto Visit){
+        const TArray<TSharedPtr<FJsonValue>>* Objects=nullptr;
+        if(O&&O->TryGetArrayField(Key,Objects)&&Objects)
+            for(const auto& V:*Objects)if(V&&V->Type==EJson::Object)Visit(V->AsObject());
+    };
+    const auto P=Child(State,TEXT("player")),Hand=Child(State,TEXT("hand"));
+    const auto Town=Child(State,TEXT("town")),Shared=Child(Child(State,TEXT("leisure")),TEXT("shared"));
+    const FString Flat=Str(P,TEXT("flat"));
+    const double X=Num(P,TEXT("x")),Z=Num(P,TEXT("z"));
+    const FString Drive=bPlaying?Str(Child(State,TEXT("drive")),TEXT("id")):FString();
+    const bool bChanged=Drive!=A.CarId;
+    A.CarId=Drive;
+    A.HandUid=Str(Hand,TEXT("item"))==TEXT("speaker")?Str(Hand,TEXT("uid")):FString();
+    A.bPlaying=bPlaying;
+    A.bThird=bThird;
+    auto InBuilding=[&](double PX,double PZ,double W,double D){
+        return FMath::Abs(PX-X)<W*.5&&FMath::Abs(PZ-Z)<D*.5;
+    };
+    A.bRoom=(!Flat.IsEmpty()&&Z<58.45)||(Flag(P,TEXT("upstairs"))&&Z>-100.74)||
+        Num(P,TEXT("bus"))>0.||Flag(Child(State,TEXT("bath")),TEXT("inside"))||
+        InBuilding(156.,-77.,12.,10.)||InBuilding(24.,-121.5,24.,13.)||
+        InBuilding(14.5,85.5,9.,9.)||InBuilding(0.,-91.,10.,8.);
+    A.bRoof=A.bRoom||InBuilding(54.,-84.,8.,7.);
+    A.bJet=bPlaying&&Str(P,TEXT("leisure"))==TEXT("jet");
+    A.JetSpeed=FMath::Clamp(float(FMath::Abs(Num(P,TEXT("jetSpeed")))/18.),0.f,1.f);
+    A.SideX=FMath::Cos(Heading); A.SideZ=FMath::Sin(Heading);
+    A.Voice=FMath::Clamp(int32(Num(State,TEXT("radioCue"))),0,11);
+    A.Receiver={}; A.Disco={}; A.Playlist={}; A.Away={}; A.Traffic={};
+    A.bMuffled=false;A.bOpen=false;A.Slip=0.f;
+    bool bCabRadio=false,bClosedCar=false;
+    if(!bPlaying){
+        bRadioWanted=false;
+        A.bRunning=A.bBlink=A.bDoor=false;
+        A.Fridge=A.Power=A.Lamp=0.f;
+        return 0.f;
+    }
+    auto Near=[&](double PX,double PZ,double R){return DistanceGain(PX-X,PZ-Z,R);};
+    auto Pan=[&](double PX,double PZ){return A.Side(PX-X,PZ-Z);};
+    const auto At=Child(State,TEXT("speakerAt"));
+    A.Receiver.Add(float(Num(State,TEXT("speakerGain"))),At?Pan(Num(At,TEXT("x")),Num(At,TEXT("z"))):0.f);
+    if(Num(Shared,TEXT("radio"))==1.)A.Receiver.Add(Near(11.92,89.41,18.),Pan(11.92,89.41));
+    if(Num(Shared,TEXT("radio"))==2.)A.Disco.Add(Near(11.92,89.41,17.),Pan(11.92,89.41));
+    if(Flag(Shared,TEXT("disco")))A.Disco.Add(Near(29.,-122.,22.),Pan(29.,-122.));
+    A.Disco.Gain*=Level;
+    if(bRadioWanted&&!A.MusicUid.IsEmpty()){
+        if(A.HandUid==A.MusicUid)A.Playlist.Add(1.f,0.f);
+        else Each(State,TEXT("drops"),[&](const FObj& Drop){
+            if(Str(Drop,TEXT("uid"))==A.MusicUid){
+                const double PX=Num(Drop,TEXT("x")),PZ=Num(Drop,TEXT("z"));
+                A.Playlist.Add(Near(PX,PZ,22.),Pan(PX,PZ));
+            }
+        });
+    }
+    Each(State,TEXT("vehicles"),[&](const FObj& Car){
+        const FString Id=Str(Car,TEXT("id"));
+        const bool bLocal=Id==Drive&&!Drive.IsEmpty();
+        const bool bDoor=Flag(Car,TEXT("door_fl"))||Flag(Car,TEXT("door_fr"))||
+            Flag(Car,TEXT("door_rl"))||Flag(Car,TEXT("door_rr"))||Flag(Car,TEXT("trunk"));
+        const bool bOpen=bDoor||Flag(Car,TEXT("windows"));
+        const double PX=Num(Car,TEXT("x")),PZ=Num(Car,TEXT("z"));
+        const float Side=bLocal?0.f:Pan(PX,PZ);
+        const float Gain=bLocal?1.f:(bOpen?.82f:.32f)*Near(PX,PZ,bOpen?23.:10.);
+        if(Flag(Car,TEXT("station"))&&(Gain>A.Receiver.Gain||bLocal)){
+            A.Receiver.Add(Gain,Side);
+            A.bMuffled=!bLocal&&!bOpen;
+            bCabRadio=bLocal;
+        }
+        if(bRadioWanted&&!A.MusicCar.IsEmpty()&&Id==A.MusicCar)A.Playlist.Add(Gain,Side);
+        if(bLocal){
+            A.bOpen=bOpen;
+            const FString Model=Str(Car,TEXT("model"));
+            bClosedCar=!bOpen&&!bThird&&Model!=TEXT("bike")&&Model!=TEXT("moped")&&Model!=TEXT("quad");
+            if(!bChanged&&A.bDoor&&!bDoor)A.Clip[Door].Fire(.37f);
+            A.bDoor=bDoor;
+            const bool bFlash=Flag(Car,TEXT("blink"));
+            if((Num(Car,TEXT("signal"))!=0.||Flag(Car,TEXT("hazards")))&&bFlash!=A.bBlink)A.Relay=1.f;
+            A.bBlink=bFlash;
+            const bool bEngineOn=Flag(Car,TEXT("ignition"))&&Model!=TEXT("bike");
+            if(!bChanged&&bEngineOn!=A.bRunning)A.Clip[bEngineOn?Start:Stop].Fire(.34f);
+            A.bRunning=bEngineOn;
+            A.Slip=FMath::Clamp(float(FMath::Abs(Num(Car,TEXT("slip")))/6.),0.f,1.f);
+        }else if(Near(PX,PZ,34.)>0.f&&Flag(Car,TEXT("ignition"))&&Str(Car,TEXT("model"))!=TEXT("bike")){
+            const float Moving=FMath::Min(1.f,float(FMath::Abs(Num(Car,TEXT("speed"))))*.10f);
+            // Parked vehicles in the save default to ignition=true. Only
+            // include vehicles currently moving or occupied by another driver.
+            if(Moving<.01f){
+                bool bOccupied=false;
+                Each(State,TEXT("friends"),[&](const FObj& Friend){
+                    if(Str(Child(Friend,TEXT("drive")),TEXT("id"))==Id)bOccupied=true;
+                });
+                if(!bOccupied)return;
+            }
+            const float Volume=Near(PX,PZ,34.)*(.25f+Moving*.75f);
+            if(Volume>A.Away.Gain){
+                A.Away.Add(Volume,Side);
+                A.Other=CarSample(Str(Car,TEXT("model")));
+                A.RemoteRate=.78f+FMath::Clamp(float(Num(Car,TEXT("rpm")))/4300.f,0.f,1.42f);
+            }
+        }
+    });
+    if(Drive.IsEmpty())A.bRunning=A.bBlink=A.bDoor=false;
+    else if(bClosedCar){
+        if(!bCabRadio){
+            A.Receiver.Gain*=.38f;
+            A.bMuffled=true;
+        }
+        if(A.MusicCar!=Drive&&(A.MusicUid.IsEmpty()||A.HandUid!=A.MusicUid))A.Playlist.Gain*=.38f;
+        A.Disco.Gain*=.38f;
+    }
+    auto TrafficAt=[&](const FObj& Car){
+        const double PX=Num(Car,TEXT("x")),PZ=Num(Car,TEXT("z"));
+        const float Speed=FMath::Min(1.f,float(FMath::Abs(Num(Car,TEXT("speed"))))*.055f);
+        const float Gain=Near(PX,PZ,180.)*Speed;
+        A.Traffic.Add(Gain,Pan(PX,PZ));
+        if(Gain>=A.Traffic.Gain)A.OtherSpeed=.72f+.61f*Speed;
+    };
+    Each(State,TEXT("traffic"),TrafficAt);
+    Each(Town,TEXT("traffic"),TrafficAt);
+    A.Fridge=FMath::Max(Near(100.92,-97.42,5.)*(Flag(Child(State,TEXT("estate")),TEXT("fridge"))?1.f:.55f),
+        Near(10.63,82.04,5.)*(Flag(Shared,TEXT("fridge"))?1.f:.55f));
+    if(Flat==TEXT("room"))A.Fridge=FMath::Max(A.Fridge,Near(19.5,54.2,5.)*(Flag(Town,TEXT("fridge"))?1.f:.55f));
+    A.Power=FMath::Max(Near(-405.,1005.,19.),Near(-544.,-420.,12.));
+    constexpr double Lights[][2]={{-544,-420},{1638,857},{132,-561},{-9,56},{9.5,83},{46,97},{118,22},
+        {118,-55},{99,-72},{64,-75},{86,-100},{107,-87},{20,364},{-1581,238},{-460,-1039}};
+    A.Lamp=0.f;
+    for(const auto& L:Lights)A.Lamp=FMath::Max(A.Lamp,Near(L[0],L[1],7.));
+    if(Clock>=A.NextDog){
+        const float West=Near(-68.,69.,158.),East=Near(144.,-17.,150.);
+        if(FMath::Max(West,East)>.03f){
+            A.Clip[Dog].Fire(.12f*FMath::Max(West,East));
+            A.DogPan=West>=East?Pan(-68.,69.):Pan(144.,-17.);
+        }
+        A.NextDog=Clock+31.+double(NoiseState%41);
+    }
+    return bRadioWanted&&A.Playlist.Gain>.01f?0.f:A.Receiver.Gain;
+}
+
 void UAlderSoundscape::SetEnabled(bool bNewValue)
 {
     bAudible = bNewValue;
@@ -90,7 +359,9 @@ void UAlderSoundscape::SetEnabled(bool bNewValue)
     {
         Wave = NewObject<USoundWaveProcedural>(this);
         Wave->SetSampleRate(AlderMix::Rate);
-        Wave->NumChannels = 1;
+        Wave->NumChannels = 2;
+        Mix=MakeShared<FAlderAcoustics>();
+        Samples.SetNumUninitialized(2*AlderMix::Block);
         Wave->Duration = INDEFINITELY_LOOPING_DURATION;
         Wave->bLooping = false;
         Source = NewObject<UAudioComponent>(GetOwner());
@@ -130,15 +401,16 @@ void UAlderSoundscape::SetStation(double Time,float Gain)
     StationTarget=FMath::Clamp(Gain,0.f,1.f);
     // Align the newly generated block to its playback time, including audio
     // already queued. Smooth small network jitter instead of jumping phase.
-    const double Queued=Wave?double(Wave->GetAvailableAudioByteCount())/(Rate*sizeof(int16)):0.;
+    const double Queued=Wave?double(Wave->GetAvailableAudioByteCount())/(2*Rate*sizeof(int16)):0.;
     const double Desired=FMath::Max(Time,0.)+Queued;
     const double Error=Desired-StationClock;
-    if(StationClock<0. || StationLevel<.0001f){
+    if(StationClock<0. || (StationLevel<.0001f&&(!Mix||Mix->Dance.Gain<.0001f))){
         StationClock=Desired;
         StationRate=1.;
     }else if(FMath::Abs(Error)>.6){
         // A load, pause or large timeline change. Fade out before re-locking.
         StationTarget=0.f;
+        if(Mix)Mix->Disco.Gain=0.f;
     }else{
         StationRate=1.+FMath::Clamp(Error*.025,-.002,.002);
     }
@@ -146,31 +418,57 @@ void UAlderSoundscape::SetStation(double Time,float Gain)
 
 void UAlderSoundscape::LocalAcoustics(const FString& Model,const FString& Surface,bool bOpen,bool bInside,double Throttle)
 {
-    Outside=bInside?.21f:(!Model.IsEmpty()&&!bOpen)?.30f:1.f;
-    Loose=Surface==TEXT("dirt")?1.f:Surface==TEXT("grass")?.60f:0.f;
-    Timbre=Model==TEXT("skyline")?1.38f:Model==TEXT("uaz")?.70f:Model==TEXT("niva")?.92f:1.f;
-    Load=FMath::Clamp(float(FMath::Abs(Throttle)),0.f,1.f);
+    using namespace AlderMix;
+    if(!Mix)return;
+    auto& A=*Mix;
+    const bool bSmall=Model==TEXT("bike")||Model==TEXT("moped")||Model==TEXT("quad")||A.bJet;
+    A.bCabin=!Model.IsEmpty()&&!bSmall&&!A.bThird;
+    Outside=(bInside||A.bRoom)?.25f:A.bCabin?((bOpen||A.bOpen)?.80f:.30f):1.f;
+    A.Dirt=Surface==TEXT("dirt")?1.f:0.f;
+    A.Grass=Surface==TEXT("grass")?1.f:0.f;
+    A.Profile=A.bJet?Moped:CarSample(Model);
+    Timbre=Model==TEXT("skyline")?1.19f:Model==TEXT("uaz")?.80f:Model==TEXT("niva")?.92f:
+        Model==TEXT("quad")?.75f:Model==TEXT("bmw")?1.14f:Model==TEXT("vaz2114")?.92f:1.f;
+    Load=A.bJet?A.JetSpeed:FMath::Clamp(float(FMath::Abs(Throttle)),0.f,1.f);
 }
 
 void UAlderSoundscape::UpdateMix(const FString& Season,const FString& Weather,double Hour,double X,double Z,
     bool bDanger,bool bMoving,bool bSprinting,bool bMenu,bool bDriving,double VehicleSpeed,double Rpm,bool bIgnition)
 {
     using namespace AlderMix;
+    if(!Mix)return;
+    auto& A=*Mix;
     bNight = Hour < 6. || Hour >= 20.;
     Quarter = Season == TEXT("summer") ? 1 : Season == TEXT("autumn") ? 2 : Season == TEXT("winter") ? 3 : 0;
     bCold = Quarter == 3;
-    bWalk = bMoving&&!bDriving; bRun = bSprinting; bThreat = bDanger;
-    bEngine=bDriving&&bIgnition;
-    EngineHz=Timbre*FMath::Clamp(float(Rpm)/30.f,28.f,220.f);
-    Tyre=bDriving?FMath::Min(1.f,FMath::Abs(float(VehicleSpeed))*.04f):0.f;
+    bWalk = bMoving&&!bDriving&&!A.bJet; bRun = bSprinting; bThreat = bDanger;
+    bEngine=(bDriving&&bIgnition)||A.bJet;
+    const float SpeedRpm=A.bJet?1050.f+A.JetSpeed*5300.f:float(Rpm);
+    EngineHz=Timbre*FMath::Clamp(SpeedRpm/30.f,28.f,220.f);
+    Tyre=bDriving?FMath::Min(1.f,FMath::Abs(float(VehicleSpeed))*.055f):0.f;
+    A.RPM=FMath::Clamp((SpeedRpm-800.f)/5000.f,0.f,1.f);
+    A.WantMotorRate=FMath::Min(2.24f,Timbre*(.87f+A.RPM*1.35f));
+    // Keep the original UE sound as a fallback for builds without a field bank.
     if(MotorSource){
-        if(bEngine&&!MotorSource->IsPlaying())MotorSource->Play();else if(!bEngine&&MotorSource->IsPlaying())MotorSource->Stop();
-        MotorSource->SetPitchMultiplier(FMath::Clamp((.65f+float(Rpm)/6500.f)*Timbre,.50f,1.8f));
-        MotorSource->SetVolumeMultiplier(.14f*(.33f+.45f*Load+Tyre*.15f));
+        const bool bUseOriginal=bEngine&&A.Clip[A.Profile].PCM.IsEmpty();
+        if(bUseOriginal&&!MotorSource->IsPlaying())MotorSource->Play();
+        else if(!bUseOriginal&&MotorSource->IsPlaying())MotorSource->Stop();
+        if(bUseOriginal){
+            MotorSource->SetPitchMultiplier(FMath::Clamp(A.WantMotorRate,.50f,1.8f));
+            MotorSource->SetVolumeMultiplier(.14f*(.33f+.45f*Load+Tyre*.15f));
+        }
     }
-    if(RadioPlayer){if(bDriving&&bRadioWanted&&bAudible){if(RadioPlayer->IsPaused())RadioPlayer->Play();}else if(RadioPlayer->IsPlaying())RadioPlayer->Pause();}
+    const bool bMP3=bRadioWanted&&bAudible&&A.bPlaying&&A.Playlist.Gain>.001f;
+    const float MusicVolume=.16f*A.Playlist.Gain;
 #if PLATFORM_MAC
-    AlderMacRadio::SetPlaying(MacRadio,bDriving&&bRadioWanted&&bAudible);
+    AlderMacRadio::SetMix(MacRadio,MusicVolume,A.Playlist.Pan);
+    AlderMacRadio::SetPlaying(MacRadio,bMP3);
+#else
+    if(RadioSource)RadioSource->SetVolumeMultiplier(MusicVolume);
+    if(RadioPlayer){
+        if(bMP3&&RadioPlayer->IsPaused())RadioPlayer->Play();
+        else if(!bMP3&&RadioPlayer->IsPlaying())RadioPlayer->Pause();
+    }
 #endif
     if (bMenu) Region = Cover;
     else if (X > 25. && Z < -24.) Region = Town;
@@ -178,17 +476,21 @@ void UAlderSoundscape::UpdateMix(const FString& Season,const FString& Weather,do
     else if (FMath::Square((X+48.)/47.) + FMath::Square((Z-14.)/36.) < 1.65) Region = Shore;
     else Region = Wood;
 
-    RainTarget = Weather == TEXT("storm")?1.7f:Weather==TEXT("rain")?1.f:0.f;
+    RainTarget = Weather == TEXT("storm")?1.5f:Weather==TEXT("rain")?1.f:0.f;
     WindTarget = Weather == TEXT("snow") ? .90f : Weather == TEXT("fog") ? .18f : .32f;
     if (bCold) WindTarget += .16f;
-    Water = (!bCold && (Region == Shore || Region == Mill)) ? 1.f : 0.f;
+    Water = (!bCold && (Region == Shore || Region == Mill || A.bJet)) ? 1.f : 0.f;
 }
 
 void UAlderSoundscape::Interaction(const FString& Kind, const FString& Id)
 {
     if (!bAudible) return;
     if(Id==TEXT("impact")){Crash=.65f;return;}
-    if(Id==TEXT("horn")){Horn=.72f;return;}
+    if(Id==TEXT("horn")){
+        if(Mix&&!Mix->Clip[AlderMix::Beep].PCM.IsEmpty())Mix->Clip[AlderMix::Beep].Fire(.51f);
+        else Horn=.72f;
+        return;
+    }
     if(Kind==TEXT("table")&&Id==TEXT("pingpong")&&TennisSound){
         UGameplayStatics::PlaySound2D(this,TennisSound,.65f);return;
     }
@@ -215,15 +517,13 @@ void UAlderSoundscape::Pump()
 {
     using namespace AlderMix;
 #if PLATFORM_MAC
-    if(bRadioWanted&&bEngine&&bAudible&&AlderMacRadio::Finished(MacRadio))RadioEnded();
+    if(bRadioWanted&&bAudible&&AlderMacRadio::Finished(MacRadio))RadioEnded();
 #endif
     if (!bAudible || !Wave || !Source) return;
-    constexpr int32 AheadBytes = Rate * int32(sizeof(int16)) / 6;
+    constexpr int32 AheadBytes = 2 * Rate * int32(sizeof(int16)) / 10;
     // UE consumes on the mixer thread. Limit the work in this game-thread tick even after focus loss.
-    for (int32 I=0; I<7 && Wave->GetAvailableAudioByteCount()<AheadBytes; ++I)
+    for (int32 I=0; I<4 && Wave->GetAvailableAudioByteCount()<AheadBytes; ++I)
     {
-        TArray<int16> Samples;
-        Samples.SetNumUninitialized(Block);
         RenderBlock(Samples);
         Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
     }
@@ -232,26 +532,52 @@ void UAlderSoundscape::Pump()
 void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
 {
     using namespace AlderMix;
-    const double Dt = 1./Rate;
-    for (int16& Sample : Out)
-    {
-        Clock += Dt;
-        NoiseState = 1664525u * NoiseState + 1013904223u;
-        const float Noise = float(NoiseState >> 8u) / 8388608.f - 1.f;
-        const float OldBed = Bed;
-        Bed += .035f * (Noise-Bed);
-        River += .14f * (Noise-River);
-        Wind += .00018f * (WindTarget-Wind);
-        Rain += .00035f * (RainTarget-Rain);
-
-        const float Gust = .60f + .22f * FMath::Sin(Clock*.43) + .13f * FMath::Sin(Clock*1.19);
-        float Signal = Wind * Gust * Bed * .48f;
-        Signal += Water * (.07f*River+.012f*FMath::Sin(Clock*44.+2.*FMath::Sin(Clock*.24)));
-        Signal += Rain * (.043f*Noise+.032f*River);
+    auto& A=*Mix;
+    auto* Bank=A.Clip;
+    const double Dt=1./Rate;
+    const bool bBirds=!bNight&&!bCold&&Region!=Cover;
+    const bool bCrickets=bNight&&!bCold&&Region!=Cover;
+    const bool bFieldRain=!Bank[Rainfall].PCM.IsEmpty();
+    const float Closed=A.bMuffled?.12f:1.f;
+    const float CabinTarget=A.bCabin?(A.bOpen?.42f:1.f):A.bRoom?.68f:0.f;
+    const float ShelterTarget=A.bRoof?1.f:0.f;
+    for(int32 Frame=0;Frame<Out.Num();Frame+=2){
+        Clock+=Dt;
+        NoiseState=1664525u*NoiseState+1013904223u;
+        const float Noise=float(NoiseState>>8u)/8388608.f-1.f;
+        Bed+=.035f*(Noise-Bed);
+        River+=.14f*(Noise-River);
+        Wind+=.00018f*(WindTarget-Wind);
+        Rain+=.00035f*(RainTarget-Rain);
+        A.OpenAir+=.00055f*(Outside-A.OpenAir);
+        A.Cabin+=.00055f*(CabinTarget-A.Cabin);
+        A.Shelter+=.00048f*(ShelterTarget-A.Shelter);
+        A.Highway+=.00032f*(A.Traffic.Gain-A.Highway);
+        A.Motor.Blend(A.Away);
+        float Side=0.f;
+        const float Gust=.60f+.22f*FMath::Sin(Clock*.43)+.13f*FMath::Sin(Clock*1.19);
+        float Signal=Wind*Gust*Bed*.38f;
+        Signal+=Water*(.07f*River+.012f*FMath::Sin(Clock*44.+2.*FMath::Sin(Clock*.24)));
+        if(Rain>.0005f&&A.Shelter<.999f){
+            Signal+=Rain*(1.f-A.Shelter)*(bFieldRain?.137f*Bank[Rainfall].Loop():.034f*Noise+.045f*River);
+        }
+        if(A.Highway>.001f){
+            const float Roll=Bank[Tyres].Read(A.TrafficCursor,A.OtherSpeed);
+            const float Pass=A.Highway*(.09f*Bank[Traffic].Loop()+A.Highway*(.064f*Bed+.074f*Roll));
+            Signal+=Pass;
+            Side+=Pass*A.Traffic.Pan;
+        }
+        if(A.Motor.Gain>.001f){
+            const float Pass=A.Motor.Gain*.27f*Bank[A.Other].Read(A.RemoteCursor,A.RemoteRate);
+            Signal+=Pass;
+            Side+=Pass*A.Motor.Pan;
+        }
         if(Rail>.001f){
             const double T=FMath::Fmod(Clock,.42);
-            Signal+=Rail*(.15f*River+.035f*FMath::Sin(Clock*Tau*71.));
-            if(T<.04||(T>.11&&T<.14))Signal+=Rail*(.24f*Bed+.06f*Noise);
+            const float Rolling=Rail*(.29f*Bank[Train].Loop()+.063f*River+.014f*FMath::Sin(Clock*Tau*71.));
+            Signal+=Rolling;
+            Side+=Rolling*A.RailPan;
+            if(T<.04||(T>.11&&T<.14))Signal+=Rail*(.13f*Bed+.026f*Noise);
         }
         if(Thunder>.001f){
             Signal+=Thunder*(.8f*Bed+.045f*FMath::Sin(Tau*42.*Clock+Bed));
@@ -267,7 +593,24 @@ void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
             Signal+=CallGain*Env*(.137*FMath::Sin(Phase)+.053*FMath::Sin(2.*Phase)+(CallType==1?.43:.07)*River);
             if(T>=Length)CallType=0;
         }
-        Signal*=Outside;
+        const float Bark=Bank[Dog].Pop();
+        Signal+=Bark;
+        Side+=Bark*A.DogPan;
+        const float Calm=FMath::Max(.16f,1.f-Rain*.52f);
+        if(bBirds)Signal+=Bank[Birds].Loop()*Calm*(Region==Wood?.079f:.043f);
+        if(bCrickets)Signal+=Bank[Crickets].Loop()*Calm*.05f;
+        if(A.Power>.01f)Signal+=A.Power*(.009f*FMath::Sin(Clock*Tau*100.)+.003f*FMath::Sin(Clock*Tau*200.));
+        if(A.Lamp>.01f&&bNight)Signal+=A.Lamp*(.004f*FMath::Sin(Clock*Tau*300.)+.007f*River);
+        // A closed cabin attenuates and filters exterior sound, but the
+        // close-miked patter on the glass and dashboard remain audible.
+        A.OutsideFilter+=(.12f+.85f*A.OpenAir*A.OpenAir)*(Signal-A.OutsideFilter);
+        Signal=A.OutsideFilter*A.OpenAir;
+        Side*=A.OpenAir*A.OpenAir;
+        if(Rain>.0005f&&(A.Cabin>.0005f||A.Shelter>.0005f)){
+            const float Drip=FMath::Lerp(A.Cabin*.142f,.065f,A.Shelter);
+            Signal+=Rain*Drip*Bank[Roof].Loop();
+        }
+        if(A.Fridge>.001f)Signal+=A.Fridge*(.014f*FMath::Sin(Clock*Tau*49.7+Bed)+.006f*FMath::Sin(Clock*Tau*99.4)+.034f*Bed);
         for(auto& Stream:Talkers)if(Stream.Cursor<Stream.Samples.Num())Signal+=Stream.Samples[Stream.Cursor++];
         if(Crash>.0001f){
             Signal+=Crash*(.44f*River+.16f*Noise+.26f*FMath::Sin(Clock*Tau*77.));
@@ -276,82 +619,106 @@ void UAlderSoundscape::RenderBlock(TArray<int16>& Out)
         if(Mist>.0001f){Signal+=Mist*(Noise-River);Mist*=.99986f;}
         if(Splash>.0001f){Signal+=Splash*(River+.52f*Bed);Splash*=.99978f;}
         if(Click>.0001f){Signal+=Click*(.6f*Noise+.4f*FMath::Sin(Clock*Tau*2350.));Click*=.992f;}
+        if(A.Relay>.0001f){
+            const float ClickTone=FMath::Sin(Clock*Tau*(A.bBlink?1330.:890.));
+            Signal+=A.Relay*(.083f*ClickTone+.12f*Noise);
+            A.Relay*=.9938f;
+        }
         if(Breath>.0001f){Signal+=Breath*River;Breath*=.99989f;}
-        Engine += .0007f*((bEngine?1.f:0.f)-Engine);
+        Signal+=Bank[Door].Pop()+Bank[Start].Pop()+Bank[Stop].Pop()+Bank[Beep].Pop();
+        Engine+=.0007f*((bEngine?1.f:0.f)-Engine);
+        A.MotorRate+=.0008f*(A.WantMotorRate-A.MotorRate);
         if(Engine>.001f){
             MotorPhase+=Tau*Dt*EngineHz;
             if(MotorPhase>Tau)MotorPhase-=Tau;
             const float Body=.62f*FMath::Sin(MotorPhase)+.30f*FMath::Sin(2.*MotorPhase)+.08f*FMath::Sin(5.*MotorPhase);
-            Signal+=Engine*(MotorSound?.025f:.060f)*(.52f+.48f*Load)*Body;
-            Signal+=Tyre*(.09f*Bed+.015f*Noise+Loose*.08f*River+Outside*.045f*Bed);
-            if(Loose>0.f && Noise>.991f)Signal+=Tyre*Loose*.09f;
+            const float Push=FMath::Min(1.f,Load*.68f+A.RPM*.65f);
+            float Motor=Bank[A.Profile].Loop(A.MotorRate)*(.18f+.13f*Push);
+            if(Push>.005f)Motor+=Bank[Rev].Loop(.56+.84*A.RPM)*Push*.17f;
+            Motor+=Body*(Bank[A.Profile].PCM.IsEmpty()?.065f:.026f)*(.52f+.48f*Load);
+            A.MotorFilter+=(.92f-.72f*A.Cabin)*(Motor-A.MotorFilter);
+            Signal+=Engine*A.MotorFilter;
+            if(A.bJet)Signal+=A.JetSpeed*(.14f*River+.032f*Noise);
         }
-        if(Horn>.0001f){Signal += Horn*(.12f*FMath::Sin(Clock*Tau*315.f)+.08f*FMath::Sin(Clock*Tau*392.f));Horn*=.99972f;}
-        if (Region == Mill || Region == Cover)
-            Signal += .009f * FMath::Sin(Clock * Tau * 48. + .8 * FMath::Sin(Clock *.26));
-        if(bNight&&!bCold&&FMath::Fmod(Clock,3.8)<.95&&FMath::Fmod(Clock,.16)<.085)
-            Signal+=Outside*.009f*FMath::Sin(Clock*Tau*3580.)*(.6f+.4f*FMath::Sin(Clock*Tau*43.));
-        if (Region == Wood && !bCold && !bNight)
-        {
-            // Paired calls separated by seconds instead of a continuously audible oscillator.
-            const double Bird = FMath::Fmod(Clock,10.7);
-            if ((Bird > 2. && Bird < 2.20) || (Bird > 2.32 && Bird < 2.48))
-            {
-                const double Start = Bird > 2.3 ? 2.32 : 2.;
-                const double Age = Bird-Start;
-                Signal += .018f * FMath::Sin(Clock*Tau*1540.+5.*FMath::Sin(Age*32.))
-                    * FMath::Sin(FMath::Min(1.,Age/(Bird>2.3?.16:.20))*PI);
-            }
+        // Rolling noise persists when coasting with the engine switched off.
+        A.Road+=.00065f*(Tyre-A.Road);
+        if(A.Road>.001f){
+            const double RateWheel=.61+.73*A.Road;
+            const float Soft=1.f-A.Grass-A.Dirt;
+            const float DirtGain=A.Dirt+.26f*A.Grass+(bCold?.25f:0.f);
+            const float Rubber=Bank[Tyres].Loop(RateWheel);
+            float Wheel=Soft*.12f*Bank[Asphalt].Loop(RateWheel);
+            Wheel+=DirtGain*.17f*Bank[Gravel].Loop(RateWheel);
+            Wheel+=A.Grass*(.11f*Rubber+.048f*River)+(.025f+.022f*Rain)*Noise;
+            Wheel+=A.Slip*(.16f*Rubber+.055f*Noise);
+            if(DirtGain>0.f&&Noise>.994f)Wheel+=DirtGain*.085f;
+            Signal+=A.Road*(.62f+.38f*A.OpenAir)*Wheel;
         }
-
-        if (Clock >= NextNote)
-        {
-            constexpr float Roots[] = {146.83f,164.81f,130.81f,110.f};
-            const int32 Degree = Motifs[Region][NoteIndex % 6] + (Quarter==2 && (NoteIndex%3)==2 ? -2 : 0);
-            const float Base = Roots[Quarter];
-            PitchHz = Base * FMath::Pow(2.f, (Degree + (bNight ? -5 : 0)) / 12.f);
-            MusicAmp = Region==Cover?.055f:0.f;
+        if(Horn>.0001f){Signal+=Horn*(.12f*FMath::Sin(Clock*Tau*315.f)+.08f*FMath::Sin(Clock*Tau*392.f));Horn*=.99972f;}
+        if(Region==Cover&&Clock>=NextNote){
+            constexpr float Roots[]={146.83f,164.81f,130.81f,110.f};
+            const int32 Degree=Motifs[Cover][NoteIndex%6]+(Quarter==2&&(NoteIndex%3)==2?-2:0);
+            PitchHz=Roots[Quarter]*FMath::Pow(2.f,(Degree+(bNight?-5:0))/12.f);
+            MusicAmp=.055f;
             ++NoteIndex;
-            NextNote = Clock + (bThreat ? .82 : bNight ? 3.2 : 2.3) + ((NoteIndex%6)==0 ? 2.8 : 0.) + (bCold ? .65 : 0.);
+            NextNote=Clock+(bThreat?.82:bNight?3.2:2.3)+((NoteIndex%6)==0?2.8:0.)+(bCold?.65:0.);
         }
-        VoicePhase += Dt * Tau * PitchHz;
-        if (VoicePhase > Tau) VoicePhase -= Tau;
-        OverPhase += Dt * Tau * PitchHz * (Region == Mill ? 2.007 : 1.499);
-        if (OverPhase > Tau) OverPhase -= Tau;
-        const float Tone = .68f*FMath::Sin(VoicePhase) + .28f*FMath::Sin(OverPhase)
-            + .09f*FMath::Sin(2.*VoicePhase);
-        const bool bPersonalMusic=bRadioWanted&&bEngine;
-        const float Goal=bPersonalMusic?0.f:StationTarget;
-        StationLevel+=.0012f*(Goal-StationLevel);
-        if(StationLevel>.00001f && StationClock>=0.){
-            Signal+=StationLevel*StationSample(StationClock);
+        if(MusicAmp>.00001f){
+            VoicePhase+=Dt*Tau*PitchHz;
+            if(VoicePhase>Tau)VoicePhase-=Tau;
+            OverPhase+=Dt*Tau*PitchHz*1.499;
+            if(OverPhase>Tau)OverPhase-=Tau;
+            Signal+=MusicAmp*(.68f*FMath::Sin(VoicePhase)+.28f*FMath::Sin(OverPhase)+.09f*FMath::Sin(2.*VoicePhase));
+            MusicAmp*=bThreat?.99991f:.99995f;
+        }
+        A.Radio.Blend(A.Receiver);
+        A.Dance.Blend(A.Disco);
+        StationLevel+=.0012f*(StationTarget-StationLevel);
+        if((StationLevel>.00001f||A.Dance.Gain>.00001f)&&StationClock>=0.){
+            if(StationLevel>.00001f){
+                // Read the announcer at the host's position, so joining late
+                // doesn't restart an advert. Duck just this station's music.
+                const auto& Announcer=Bank[FirstVoice+A.Voice].PCM;
+                // The stream runs up to 132 ms ahead. Leave a short lead-in
+                // for the next host snapshot before opening the speech fader.
+                const int32 At=int32((FMath::Fmod(StationClock,35.)-.24)*Rate);
+                const bool bLine=Announcer.IsValidIndex(At);
+                A.Duck+=.0009f*((bLine?1.f:0.f)-A.Duck);
+                const float Speech=bLine?Announcer[At]*(.55f/32768.f):0.f;
+                const float Programme=Speech+(1.f-.78f*A.Duck)*StationSample(StationClock);
+                A.RadioFilter+=Closed*(Programme-A.RadioFilter);
+                const float FM=StationLevel*A.RadioFilter;
+                Signal+=FM;
+                Side+=FM*A.Radio.Pan;
+            }
+            if(A.Dance.Gain>.00001f){
+                const float Disco=DanceSample(StationClock)*A.Dance.Gain;
+                Signal+=Disco;
+                Side+=Disco*A.Dance.Pan;
+            }
             StationClock+=Dt*StationRate;
         }
-        Signal += Tone*MusicAmp*(bPersonalMusic?.12f:1.f-.88f*StationLevel);
-        MusicAmp *= bThreat ? .99991f : .99995f;
-
-        if (bWalk && Clock >= NextStep)
-        {
-            Step = bRun ? .24f : .14f;
-            NextStep = Clock + (bRun ? .36 : .52);
+        if(bWalk&&Clock>=NextStep){
+            Step=bRun?.24f:.14f;
+            NextStep=Clock+(bRun?.36:.52);
         }
-        Signal += Step * ((bCold ? .65f : .90f)*Bed + (Region==Town || Region==Mill ? .20f*Noise : .10f*Noise));
-        Step *= .9988f;
-        if (Strike > .00005f)
-        {
-            BellPhase += Dt*Tau*StrikeHz;
-            if (BellPhase > Tau) BellPhase -= Tau;
-            Signal += Strike * (.78f*FMath::Sin(BellPhase) + .22f*FMath::Sin(BellPhase*2.7));
-            Strike *= .99930f;
+        Signal+=Step*((bCold?.65f:.90f)*Bed+(Region==Town||Region==Mill?.20f*Noise:.10f*Noise));
+        Step*=.9988f;
+        if(Strike>.00005f){
+            BellPhase+=Dt*Tau*StrikeHz;
+            if(BellPhase>Tau)BellPhase-=Tau;
+            Signal+=Strike*(.78f*FMath::Sin(BellPhase)+.22f*FMath::Sin(BellPhase*2.7));
+            Strike*=.99930f;
         }
-        // A little high-passed noise leaves breathing space between the low wind layers.
-        Signal += (Bed-OldBed)*Rain*.12f;
-        Sample = static_cast<int16>(FMath::Clamp(Signal, -.94f, .94f)*32767.f);
+        Out[Frame]=int16(FMath::Clamp(Signal-Side,-.94f,.94f)*32767.f);
+        Out[Frame+1]=int16(FMath::Clamp(Signal+Side,-.94f,.94f)*32767.f);
     }
 }
 
 void UAlderSoundscape::EndPlay(const EEndPlayReason::Type Reason)
 {
+    bRadioWanted=false;
+    Mix.Reset();
     if (Source)
     {
         Source->Stop();
@@ -367,14 +734,21 @@ void UAlderSoundscape::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
-FString UAlderSoundscape::MusicDirectory(){return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Music"));}
+FString UAlderSoundscape::MusicDirectory(){
+#if PLATFORM_MAC && !WITH_EDITOR
+    // Do not write into a signed .app bundle.
+    return FPaths::ConvertRelativePathToFull(FString(FPlatformProcess::UserDir())/TEXT("ALongLife/Music"));
+#else
+    return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Music"));
+#endif
+}
 void UAlderSoundscape::OpenMusicFolder(){IFileManager::Get().MakeDirectory(*MusicDirectory(),true);FPlatformProcess::ExploreFolder(*MusicDirectory());}
 FString UAlderSoundscape::ImportRadio()
 {
     IFileManager::Get().MakeDirectory(*MusicDirectory(),true);
 #if WITH_EDITOR
     TArray<FString> Files;
-    if(auto* Desktop=FDesktopPlatformModule::Get())if(Desktop->OpenFileDialog(nullptr,TEXT("Добавить музыку в автомобиль"),MusicDirectory(),TEXT(""),TEXT("MP3 (*.mp3)|*.mp3"),EFileDialogFlags::Multiple,Files)){
+    if(auto* Desktop=FDesktopPlatformModule::Get())if(Desktop->OpenFileDialog(nullptr,TEXT("Добавить музыку в автомобиль или колонку"),MusicDirectory(),TEXT(""),TEXT("MP3 (*.mp3)|*.mp3"),EFileDialogFlags::Multiple,Files)){
         int32 Count=0;
         for(const FString& File:Files){if(!FPaths::GetExtension(File).Equals(TEXT("mp3"),ESearchCase::IgnoreCase))continue;
             FString Dest=MusicDirectory()/FPaths::GetCleanFilename(File);
@@ -383,25 +757,28 @@ FString UAlderSoundscape::ImportRadio()
             for(int32 I=2;IFileManager::Get().FileExists(*Dest);I++)Dest=MusicDirectory()/FString::Printf(TEXT("%s_%d.mp3"),*Base,I);
             if(IFileManager::Get().Copy(*Dest,*File,false)==COPY_OK)Count++;
         }
-        return FString::Printf(TEXT("Добавлено MP3: %d. В машине нажмите R."),Count);
+        return FString::Printf(TEXT("Добавлено MP3: %d. Нажмите R в машине или с колонкой в руке."),Count);
     }
     return TEXT("Загрузка отменена.");
 #else
-    OpenMusicFolder();return TEXT("Положите MP3 в открытую папку Music. В машине нажмите R.");
+    OpenMusicFolder();return TEXT("Положите MP3 в открытую папку Music. Нажмите R в машине или с колонкой в руке.");
 #endif
 }
 FString UAlderSoundscape::ToggleRadio(bool bDriving)
 {
-    if(!bDriving)return TEXT("Радио работает только в машине.");
+    if(!bAudible||!Mix)return TEXT("Сначала включите звук в настройках.");
     if(bRadioWanted){bRadioWanted=false;if(RadioPlayer)RadioPlayer->Pause();
 #if PLATFORM_MAC
         AlderMacRadio::SetPlaying(MacRadio,false);
 #endif
         return TEXT("Личные MP3 выключены.");}
+    if(!bDriving&&Mix->HandUid.IsEmpty())return TEXT("Сядьте в машину или возьмите колонку «Волна».");
+    Mix->MusicCar=bDriving?Mix->CarId:FString();
+    Mix->MusicUid=bDriving?FString():Mix->HandUid;
     IFileManager::Get().MakeDirectory(*MusicDirectory(),true);
     Tracks.Reset();IFileManager::Get().FindFiles(Tracks,*(MusicDirectory()/TEXT("*")),true,false);
     Tracks.RemoveAll([](const FString& File){return !FPaths::GetExtension(File).Equals(TEXT("mp3"),ESearchCase::IgnoreCase);});Tracks.Sort();
-    if(Tracks.IsEmpty())return TEXT("Общее радио — J. Личные MP3 — Esc → Добавить MP3.");
+    if(Tracks.IsEmpty())return TEXT("Личные MP3 — Esc → Добавить MP3. Включение — R.");
 #if PLATFORM_MAC
     if(!MacRadio)MacRadio=AlderMacRadio::Create();
 #else
@@ -409,15 +786,20 @@ FString UAlderSoundscape::ToggleRadio(bool bDriving)
         RadioPlayer->OnEndReached.AddDynamic(this,&UAlderSoundscape::RadioEnded);RadioPlayer->OnMediaOpenFailed.AddDynamic(this,&UAlderSoundscape::RadioFailed);
         RadioSource=NewObject<UMediaSoundComponent>(GetOwner());RadioSource->SetMediaPlayer(RadioPlayer);RadioSource->SetVolumeMultiplier(.14f);RadioSource->RegisterComponent();RadioSource->Start();}
 #endif
-    bRadioWanted=true;TrackIndex=TrackIndex%Tracks.Num();PlayRadioTrack();return bRadioWanted?TEXT("Радио: ")+RadioTrack:RadioTrack;
+    bRadioWanted=true;
+    TrackIndex=TrackIndex%Tracks.Num();
+    PlayRadioTrack();
+    if(!bRadioWanted)return RadioTrack;
+    return FString(bDriving?TEXT("Машина · "):TEXT("Колонка · "))+RadioTrack;
 }
 void UAlderSoundscape::PlayRadioTrack(){
-    if(Tracks.IsEmpty())return;RadioTrack=Tracks[TrackIndex];
+    if(Tracks.IsEmpty())return;
+    RadioTrack=Tracks[TrackIndex];
 #if PLATFORM_MAC
-    if(!AlderMacRadio::Open(MacRadio,MusicDirectory()/RadioTrack,.14f)){bRadioWanted=false;RadioTrack=TEXT("Не удалось воспроизвести MP3");}
+    if(!AlderMacRadio::Open(MacRadio,MusicDirectory()/RadioTrack,0.f)){bRadioWanted=false;RadioTrack=TEXT("Не удалось воспроизвести MP3");}
     else if(!bAudible)AlderMacRadio::SetPlaying(MacRadio,false);
 #else
-    if(RadioPlayer)RadioPlayer->OpenFile(MusicDirectory()/RadioTrack);
+    if(RadioPlayer&&!RadioPlayer->OpenFile(MusicDirectory()/RadioTrack))RadioFailed(RadioTrack);
 #endif
 }
 void UAlderSoundscape::RadioEnded(){if(bRadioWanted&&!Tracks.IsEmpty()){TrackIndex=(TrackIndex+1)%Tracks.Num();PlayRadioTrack();}}
@@ -444,6 +826,11 @@ void UAlderSoundscape::NatureCall(const FString& Kind,float Gain){
     if(!bAudible)return;
     if(Kind==TEXT("splash")){Splash=.33f;return;}
     if(Kind==TEXT("reel")){Click=.15f;return;}
+    if(Kind==TEXT("bark")&&Mix&&!Mix->Clip[AlderMix::Dog].PCM.IsEmpty()){
+        Mix->DogPan=0.f;
+        Mix->Clip[AlderMix::Dog].Fire(.32f*FMath::Clamp(Gain,0.f,1.f));
+        return;
+    }
     CallType=Kind==TEXT("bark")?1:Kind==TEXT("howl")?2:3;
     CallAge=0.f;CallGain=FMath::Clamp(Gain,0.f,1.f);
 }
@@ -452,8 +839,34 @@ void UAlderSoundscape::RoadAudio(double Time,double X,double Z,bool bStorm){
     const double DX=X-FMath::Clamp(X,Front-140.,Front);
     const double Range=FMath::Sqrt(DX*DX+FMath::Square(Z+455.));
     Rail=FMath::Clamp(1.f-float(Range)/125.f,0.f,1.f);
+    if(Mix)Mix->RailPan=Mix->Side(Front-70.-X,-455.-Z);
+    if(Front-140.>434.)Rail=0.f;
     const double Pulse=FMath::Fmod(Time+11.,26.);
     if(bStorm&&Pulse>1.38&&Pulse<1.78&&(Time-LastThunder>2.||Time<LastThunder)){
         LastThunder=Time;Thunder=.97f;
     }
 }
+
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlderAcousticsTest,"ALongLife.Native.Acoustics",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FAlderAcousticsTest::RunTest(const FString& Parameters)
+{
+    using namespace AlderMix;
+    FAlderAcoustics Scene;
+    for(int32 I=0;I<RecordingCount;++I){
+        const auto& Clip=Scene.Clip[I];
+        TestTrue(FString::Printf(TEXT("ADPCM clip %d available"),I),Clip.PCM.Num()>Rate/4);
+        double Head=Clip.PCM.Num()-.5;
+        if(!Clip.PCM.IsEmpty()){
+            const float Wrapped=Clip.Read(Head,1.5);
+            TestTrue(TEXT("Interpolated loop remains in range"),Head==1.&&FMath::Abs(Wrapped)<=1.f);
+        }
+    }
+    TestTrue(TEXT("Vehicle position selects the correct channel"),Scene.Side(-4.,0.)<-.7f&&Scene.Side(4.,0.)>.7f);
+    TestTrue(TEXT("A distant radio fades out"),DistanceGain(25.,0.,23.)==0.f);
+    TestTrue(TEXT("Different engine recordings selected"),CarSample(TEXT("uaz"))!=CarSample(TEXT("lada")));
+    return true;
+}
+#endif

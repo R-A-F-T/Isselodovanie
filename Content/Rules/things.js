@@ -15,6 +15,9 @@
   const edible=(name,description,verb='Съесть')=>({name,description,verb,usable:true});
   const keepsake=(name,description)=>({name,description,usable:false});
   const items={
+    shawarma:edible('Шаурма','В лаваше с овощами.'),
+    pelmeni:edible('Пельмени','Со сметаной и укропом.'),
+    cutlet:edible('Котлета с пюре','Обед из дорожной столовой.'),
     mors:edible('Ягодный морс','Смородина и лесная ягода. Можно оставить другу в бардачке.','Выпить'),
     soup:edible('Уха','Походная порция с кусочками речной рыбы.'),
     mushroom_mix:edible('Грибная похлёбка','Горячая похлёбка в эмалированной кружке.'),
@@ -149,6 +152,7 @@
           if(interior) {
             item.floor=!!d.floor;
             item.place=clamp(Math.trunc(finite(d.place)),0,2);
+            if(['cup','dash'].includes(d.shelf))item.shelf=d.shelf;
             item.rollDegrees=clamp(finite(d.rollDegrees),-90,90);
           }
         }
@@ -206,7 +210,7 @@
     const loss=!car||twoWheels(car) ? 1.8 : car.windows ? .45+Math.abs(car.speed)*.05 : .035;
     a.air=clamp(a.air+dt*((car&&a.lit ? .013 : 0)+a.exhale*.25-loss*a.air),0,1);
   }
-  function use(s,obj,single=false) {
+  function use(s,obj,single=false,friend=false,w=null) {
     const id=obj.item;
     if(single && id!=='cigarettes') return fail('Возьмите пачку.');
     if(id==='cigarettes'||id==='cigarette'||id==='lighter') {
@@ -218,7 +222,7 @@
       if(single) {
         if(!add(s,'cigarette')) return fail('Нет места в карманах.');
       } else {
-        if(!s.inventory.lighter) return fail('Нужна зажигалка.');
+        if(!friend&&!s.inventory.lighter) return fail('Нужна зажигалка.');
         Object.assign(s.smoke,{lit:true,left:1,puff:1,ash:0,exhale:0});
       }
       obj.open=true;
@@ -238,7 +242,18 @@
     if(Life.items[id].alcohol) {
       if(!obj.left) return fail('Бутылка пустая.');
       if(!obj.open) {
-        obj.open=true; gesture(s,'open',.7);
+        obj.open=true;
+        const p=s.player;
+        if(!s.drive.id&&w&&['okhota','garage_lemon','baltika9'].includes(id)){
+          for(let n=.4;n<1.46;n+=.1){
+            const h=topAt(w,p.x+Math.sin(p.heading)*n,p.z-Math.cos(p.heading)*n);
+            if(h>.55&&h<1.18){
+              gesture(s,'edge',.8);s.gesture.h=h;s.gesture.reach=n;
+              return ok('Открыли о край стола. E — отпить.');
+            }
+          }
+        }
+        gesture(s,'open',.7);
         return ok('Открыто. E — отпить.');
       }
       const n=portions(id);
@@ -314,9 +329,9 @@
     niva:[1.62,1.225,.77,-.56],uaz:[2.05,1.79,.87,-.18],camper:[2.45,1.6,.865,-.04]};
   // Matches CabinLayout in AlderVehicles.inl: seat X,Y, seat top, floor,
   // window centre and half-width, in local vehicle coordinates.
-  const cabins={lada:[.17,-.325,.52,.24,1.09,.81],skyline:[.05,.35,.53,.22,1.05,.87],
+  const cabins={mark2:[.17,.325,.52,.22,1.09,.88],lada:[.17,-.325,.52,.24,1.09,.81],skyline:[.05,.35,.53,.22,1.05,.87],
     niva:[.18,-.40,.695,.35,1.2,.86],uaz:[1.04,-.42,1.025,.58,1.55,.97]};
-  const twoWheels=car=>car.model==='moped'||car.model==='bike';
+  const twoWheels=car=>car.model==='moped'||car.model==='bike'||car.model==='quad';
   const radius=item=>item==='beer_crate' ? .23 : .055;
   function carPosition(d,c,along,height) {
     const u=Math.sin(c.heading),v=Math.cos(c.heading);
@@ -324,7 +339,16 @@
     d.h=height+finite(c.bounce)+Math.PI/180*(finite(c.pitch)*along-finite(c.roll)*d.across);
     d.heading=c.heading;
   }
+  function mount(d,c,shelf){
+    const [seatX,driverY,seat]=cabins[c.model]||cabins.lada;
+    const cup=shelf==='cup';
+    Object.assign(d,{shelf,cabin:c.id,along:seatX+(cup?.037:.62),across:cup?0:-driverY,
+      lastSpeed:c.speed,lastHeading:c.heading,driftX:0,driftZ:0,rollDegrees:0,floor:false});
+    const pad=c.model==='uaz'||c.model==='niva'||c.model==='skyline'?.407:.37;
+    carPosition(d,c,d.along,seat+(cup?-.03:pad));
+  }
   function slide(d,c,dt) {
+    if(d.shelf){mount(d,c,d.shelf);return;}
     const r=roofs[c.model]||roofs.lada;
     const inside=!!d.cabin;
     // Load inertia in the vehicle frame. Static friction holds at gentle
@@ -407,6 +431,7 @@
   // through the upper floor or collect one from below the pool.
   function groundRestriction(s) {
     const p=s.player;
+    if(p.flat||p.bus||p.onLake||p.leisure||p.perch)return 'Сначала вернитесь на землю.';
     if(p.transit) return 'Дождитесь конца перехода.';
     if(p.upstairs) return 'Сначала спуститесь во двор.';
     if(p.swimming) return 'Сначала выберитесь из бассейна.';
@@ -414,20 +439,28 @@
     if(p.riding||s.social?.follow) return 'Сначала слезьте с плеч друга.';
     return '';
   }
-  function release(s,w,obj,placing) {
+  function release(s,w,obj,placing,shelf) {
     const reason=groundRestriction(s);
     if(reason) return fail(reason);
     if(s.drops.length>=maxDrops) return fail('Слишком много вещей на земле. Поднимите одну.');
     const p=s.player;
     const d={...obj,id:obj.uid,x:p.x,z:p.z,h:1.28,vx:0,vz:0,vh:0,heading:p.heading,roof:'',rest:false};
     const c=s.vehicles.find(car=>car.id===s.drive.id);
+    if(shelf&&(!c||s.drive.seat==='boot'))return fail('Сядьте на переднее сиденье.');
     if(c) {
       const [seatX,driverY,seat,,windowY,width]=cabins[c.model]||cabins.lada;
       if(twoWheels(c)&&placing)return fail('Здесь нет пассажирского места.');
       if(obj.item==='rod'||(!placing&&obj.item==='beer_crate')) return fail('Габаритную вещь лучше убрать в багажник.');
-      if(placing) {
+      if(shelf){
+        const drink=!!Life.items[obj.item].alcohol||obj.item==='water';
+        if(shelf==='cup'&&!drink)return fail('Подстаканник подходит для бутылки.');
+        if(shelf==='dash'&&!['lamp','cigarettes','lighter','cigarette','camera','speaker'].includes(obj.item))
+          return fail('На полке поместится мелочь, например зажигалка.');
+        if(s.drops.some(other=>other.cabin===c.id&&other.shelf===shelf))return fail('Место уже занято.');
+        mount(d,c,shelf);
+      }else if(placing) {
         const places=obj.item==='beer_crate'?[1,2]:[0,1,2];
-        const place=places.find(n=>!s.drops.some(other=>other.cabin===c.id&&(other.place||0)===n));
+        const place=places.find(n=>!s.drops.some(other=>other.cabin===c.id&&!other.shelf&&(other.place||0)===n));
         if(place===undefined) return fail('На сиденьях нет места.');
         Object.assign(d,{cabin:c.id,place,along:seatX+.08-(place?.82:0),across:place===2?driverY:-driverY,
           rollDegrees:0,driftX:0,driftZ:0,lastSpeed:c.speed,lastHeading:c.heading});
@@ -484,6 +517,9 @@
       const floor=topAt(w,d.x,d.z);
       if(d.h>floor) continue;
       d.h=floor;
+      if(Math.hypot(d.vx,d.vz,d.vh)>11&&Life.items[d.item]?.alcohol&&d.item!=='beer_crate'){
+        s.shatter={x:d.x,z:d.z,h:floor,time:s.elapsed};d.broken=true;return;
+      }
       if(Math.abs(d.vh)<.8) {
         d.vx=d.vz=d.vh=0; d.rest=true; return;
       }
@@ -504,6 +540,10 @@
         d.roof=''; delete d.cabin;
       }
       fall(s,w,d,dt);
+    }
+    if(s.shatter){
+      for(let j=s.drops.length-1;j>=0;--j)if(s.drops[j].broken)s.drops.splice(j,1);
+      if(s.elapsed-s.shatter.time>9)delete s.shatter;
     }
   }
 
@@ -543,20 +583,25 @@
       id=s.bag.find(o=>o.item===id && o.shortcut && o.left>0)?.uid || id;
       command='hold';
     }
-    if(!['hold','use','single','place','drop'].includes(command)) return fail('Действие недоступно.');
+    if(!['hold','use','single','place','drop','place-cup','place-dash'].includes(command)) return fail('Действие недоступно.');
     if(command==='use'&&!id&&!s.held&&s.smoke.lit) return smokeAction(s,'puff');
     const key=id||s.hand.uid;
     const obj=s.bag.find(o=>o.uid===key)||s.bag.find(o=>o.item===key && o.left>0)||s.bag.find(o=>o.item===key);
     if(!obj) return fail('Сначала возьмите предмет в руку.');
+    if(command==='place-cup'||command==='place-dash')return release(s,w,obj,true,command.slice(6));
     if(command==='drop'||command==='place') return release(s,w,obj,command==='place');
     select(s,obj);
     if(command==='hold') return ok('В руке: '+title(obj.item));
-    return use(s,obj,command==='single');
+    return use(s,obj,command==='single',false,w);
   }
   function reclaim(s,original){
     if(!known(original.item)||s.inventory[original.item]>=99||s.bag.some(o=>o.uid===original.uid))return false;
     const obj=instance(s,original.item,original);
     putInBag(s,obj);select(s,obj);return true;
   }
-  globalThis.Things={items,get recipes(){return allRecipes();},prepare,item,add,consume,reclaim,drops,tickPlayer,storage,give};
+  function lightFrom(s){
+    const obj=s.bag.find(o=>o.uid===s.hand.uid);
+    return obj&&['cigarette','cigarettes'].includes(obj.item)&&!s.smoke.lit?use(s,obj,false,true):fail('Возьмите сигарету.');
+  }
+  globalThis.Things={lightFrom,items,get recipes(){return allRecipes();},prepare,item,add,consume,reclaim,drops,tickPlayer,storage,give};
 })();

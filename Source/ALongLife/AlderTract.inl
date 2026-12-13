@@ -6,48 +6,39 @@
 #include "AlderResidents.inl"
 TArray<UPointLightComponent*> StreetLamps;
 TArray<UProceduralMeshComponent*> WindowGlow;
-UProceduralMeshComponent* Puddles=nullptr;
+
 void ResetTract(){
     CrownSpots.Reset();CrownPool[0].Reset();CrownPool[1].Reset();LastGroveView=FVector(1.e6,1.e6,0);
     Residents.Reset();Checkpoint=nullptr;
     ResetRail();
     Vans.Reset();StreetLamps.Reset();
-    WindowGlow.Reset();Puddles=nullptr;
+    WindowGlow.Reset();LastRain=-1000.;
+    for(auto& Tier:WetVerge)Tier.Reset();
+    ResetFarms();
 }
 
-double RoadHeight(double X,double Y)const{
-    if(X>=35.&&X<=43.&&Y>=-53.&&Y<=-29.)return 0.;
-    const FVector2D Q(X,Y);
-    double Height=0.;
-    for(int I=0;I<Roads.Num();++I){
-        const auto& R=Roads[I];
-        const double L=R.Ring?5.1:R.W*.39;
-        if(X<FMath::Min(R.A.X,R.B.X)-L||X>FMath::Max(R.A.X,R.B.X)+L||
-           Y<FMath::Min(R.A.Y,R.B.Y)-L||Y>FMath::Max(R.A.Y,R.B.Y)+L)continue;
-        const double D=SegDist(Q,R.A,R.B);
-        if(D<L)Height=FMath::Max(Height,(R.Ring?.063:.032+.001*(I%7))*Ease(L,L-.29,D));
-    }
-    return Height;
-}
 void FarFields(){
+    IndexRoads();
     for(int TX=-6;TX<=6;TX++)for(int TY=-6;TY<=6;TY++){
         if(TX==0&&TY==0)continue;
         FBatch Field;
-        for(int I=0;I<12;I++)for(int J=0;J<12;J++){
-            const double X=TX*288.-144.+I*24.,Y=TY*288.-144.+J*24.;
-            const int N=FinePlot(X+12,Y+12)?4:1;
-            const double Step=24./N;
+        for(int I=0;I<24;I++)for(int J=0;J<24;J++){
+            const double X=TX*288.-144.+I*12.,Y=TY*288.-144.+J*12.;
+            const int N=FinePlot(X+6,Y+6)?2:1;
+            const double Step=12./N;
             for(int U=0;U<N;U++)for(int V=0;V<N;V++){
                 const double East=X+U*Step,South=Y+V*Step;
-                const double Noise=Dune(East*.003,South*.003);
-                const FLinearColor Oats=Ink(0xBAA46A),Grass=Ink(0x637845);
-                const FLinearColor Tone=FMath::Lerp(Grass,Oats,float(Ease(-.28,.47,Noise)));
+                const double Noise=Dune(East*.003,South*.003)*.64+.31*Dune(East*.0113+4.4,South*.0123);
+                const FLinearColor Oats=Ink(0x918E4C),Grass=Ink(0x4F6F39);
+                const FLinearColor Tone=FMath::Lerp(Grass,Oats,float(Ease(-.17,.54,Noise)));
                 const FVector A=Foot(East,South),B=Foot(East+Step,South),C=Foot(East+Step,South+Step),D=Foot(East,South+Step);
                 const double Radius=LakeRadius(East+Step*.5,South+Step*.5);
                 const FLinearColor GrassTint=Tone*(.92+.19*Dune(East*.014,South*.019));
                 const FLinearColor ShoreGrass=FMath::Lerp(Ink(0x6E8345),GrassTint,float(Ease(1.19,1.82,Radius)));
                 const FLinearColor Beach=FMath::Lerp(Ink(0xB5A280),ShoreGrass,float(Ease(1.015,1.135,Radius)));
-                Field.Quad(Soil,A,B,C,D,FVector::UpVector,Beach);
+                const auto* Parcel=FarmAt(East+Step*.5,South+Step*.5);
+                const FLinearColor Earth=Parcel?(Parcel->Crop==Stubble?Ink(0xAB8949):Ink(0x91703F)):Beach;
+                Field.Quad(Soil,A,B,C,D,FVector::UpVector,Earth);
             }
         }
         auto* Mesh=Emit(Field);Mesh->SetCullDistance(150000.f);Mesh->SetCastShadow(false);
@@ -74,7 +65,7 @@ static FVector2D Miter(const FVector2D& A,const FVector2D& B){
 }
 #include "AlderTimber.inl"
 void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,FRandomStream& Random){
-    // Crooked rows of birch windbreaks separated by long open oat fields.
+    const FVector2D Axis(Side.Y,-Side.X);
     for(double Sign:{-1.,1.}){
         const FVector2D Stake=Centre+Side*(Sign*5.58);
         if(CanGrow(Stake.X,Stake.Y,.2)){
@@ -84,129 +75,84 @@ void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,
             B.Box(Paper,P+Lift(.72),FVector(.14,.14,.07),Ink(0xC54A2A));
             SolidTrees.Add(FVector(Stake.X,Stake.Y,.075));
         }
-        const bool Forest=(Index+(Sign>0?14:0))%40<15;
-        const int Count=Forest?12:2;
+        // Break up a woodland edge into bays, scattered regeneration and
+        // close stands. Keep a narrow clearing under telephone feeders.
+        const double Mass=FMath::Sin(Index*.253+Sign*2.)+.56*FMath::Cos(Index*.57+Sign*.61);
+        const bool Forest=Mass>-.28;
+        const int Count=Forest?31:Mass<-.83?1:6;
         for(int J=0;J<Count;J++){
-            const double Reach=Random.FRandRange(8.7f,Forest?82.f:43.f);
-            const FVector2D Q=Centre+Side*(Sign*Reach)+FVector2D(Side.Y,-Side.X)*Random.FRandRange(-18.f,18.f);
-            if(!CanGrow(Q.X,Q.Y,1.5))continue;
-            const double H=Random.FRandRange(6.f,Forest?16.f:11.f);
-            const bool SpruceStand=(Index/26+J/6)%3==0;
-            WindbreakTree(B,Foot(Q.X,Q.Y,-.16),H,Random,SpruceStand,Reach<17.);
+            const double Reach=Forest?7.34+FMath::Square(J*.223)+Random.FRandRange(-.3f,3.8f):Random.FRandRange(11.f,58.f);
+            const double Shift=FMath::Fmod(J*13.72,36.)-18.+Random.FRandRange(-1.4f,1.4f);
+            const FVector2D Q=Centre+Side*(Sign*Reach)+Axis*Shift;
+            if((Sign>0.&&Reach<10.35)||!CanGrow(Q.X,Q.Y,1.19))continue;
+            const double H=Random.FRandRange(6.6f,Forest?17.2f:12.3f);
+            const bool SpruceStand=Random.FRand()<(Index/11%3==0?.23f:.72f);
+            const FVector P=Foot(Q.X,Q.Y,-.16);
+            if(Reach<11.6)WindbreakTree(B,P,H,Random,SpruceStand,true);
+            else BackTree(B,P,H,Random.FRandRange(0.f,6.28f),SpruceStand);
             SolidTrees.Add(FVector(Q.X,Q.Y,.014*H));
+        }
+        if(Forest){
+            const auto Place=Centre+Side*(Sign*9.1);
+            Thicket(B,Foot(Place.X,Place.Y),Random,4);
         }
     }
     RoadGrass(B,Centre,Side,Random);
     if(Index%2)return;
-    const FVector2D Pylon=Centre+Side*16.;
+    const FVector2D Pylon=Centre+Side*7.9;
     if(!CanGrow(Pylon.X,Pylon.Y,1.))return;
-    const FVector BasePoint=Foot(Pylon.X,Pylon.Y);
-    B.Rod(Concrete,BasePoint,BasePoint+Lift(9),.21,.13,6,Ink(0xA29D8B));
-    B.Box(Zinc,BasePoint+Lift(8.55),FVector(3.2,.15,.13),Ink(0x696B5F));
-    for(double X:{-1.42,0.,1.42})
-        B.Rod(Glass,BasePoint+FVector(X,0,8.6),BasePoint+FVector(X,0,8.93),.105,.075,6,Ink(0xC6C9C1));
-    SolidTrees.Add(FVector(Pylon.X,Pylon.Y,.21));
+    const FVector BasePoint=Foot(Pylon.X,Pylon.Y),Across=FVector(Side.X,Side.Y,0);
+    B.Rod(Concrete,BasePoint,BasePoint+Lift(9),.18,.104,6,Ink(0xA29D8B));
+    B.Box(Zinc,BasePoint+Lift(8.55),FVector(3.2,.15,.13),Ink(0x696B5F),FMath::Atan2(Side.Y,Side.X));
+    for(double X:{-1.42,0.,1.42}){
+        const auto Top=BasePoint+Across*X+Lift(8.6);
+        B.Rod(Glass,Top,Top+Lift(.33),.105,.075,6,Ink(0xC6C9C1));
+    }
+    SolidTrees.Add(FVector(Pylon.X,Pylon.Y,.18));
+    if(Index%18==2&&CanGrow(Pylon.X,Pylon.Y,2.1))Transformer(B,BasePoint,Across);
     if(!LastPylon.IsZero() && (LastPylon-BasePoint).SizeSquared()<FMath::Square(103.)){
         for(double X:{-1.42,0.,1.42}){
-            auto Cable=[&](double T){return FMath::Lerp(LastPylon,BasePoint,T)+FVector(X,0,8.93-5.8*T*(1.-T));};
-            for(int K=0;K<7;K++)B.Rod(Zinc,Cable(K/7.),Cable((K+1)/7.),.023,.023,4,Ink(0x404141));
+            auto Cable=[&](double T){
+                return FMath::Lerp(LastPylon+LastCrossarm*X,BasePoint+Across*X,T)+Lift(8.93-5.8*T*(1.-T));
+            };
+            for(int K=0;K<6;K++)B.Rod(Zinc,Cable(K/6.),Cable((K+1)/6.),.022,.022,3,Ink(0x404141));
         }
     }
-    LastPylon=BasePoint;
+    LastPylon=BasePoint;LastCrossarm=Across;
 }
-FVector LastPylon=FVector::ZeroVector;
-void TractRoads(){
-    BuildRail();RoadsideLakes();CountryGroves();BuildCrownPool();
-    FBatch Road,Verge;
-    FRandomStream Random(Seed^0x3801CF20);
-    LastPylon=FVector::ZeroVector;
-    const int First=Roads.IndexOfByPredicate([](const FRoad& R){return R.Ring;});
-    int Last=Roads.Num()-1;
-    while(Last>=0&&!Roads[Last].Ring)--Last;
-    int Marker=0;
-    double BatchLength=0,NextMarker=10.,Chainage=0;
-    auto Flush=[&](){
-        if(BatchLength>0){
-            auto* Strip=Emit(Road);Strip->SetCastShadow(false);Strip->SetCullDistance(119000.f);
-            if(!Verge.Sections[Concrete].I.IsEmpty()||!Verge.Sections[Alder].I.IsEmpty()||!Verge.Sections[Pine].I.IsEmpty()||!Verge.Sections[Reeds].I.IsEmpty()){
-                auto* Mesh=Emit(Verge);Mesh->SetCullDistance(58000.f);Mesh->SetCastShadow(false);
-                if(!Verge.Sections[Alder].I.IsEmpty())BirchGroves.Add(Mesh);
-            }
-            Road=FBatch();Verge=FBatch();BatchLength=0;
-        }
-    };
-    for(int I=0;I<Roads.Num();++I){
-        const FRoad& R=Roads[I];
-        // The next service lane can be a kilometre away. Do not merge it
-        // into a component whose bounds would span both settlements.
-        if(I>0&&(Roads[I-1].B-R.A).SizeSquared()>FMath::Square(235.))Flush();
-        const FVector2D V=R.B-R.A,Side=TractSide(R);
-        const double Length=V.Size();
-        if(Length<.001)continue;
-        const FVector2D Left=R.Ring?Miter(TractSide(Roads[I==First?Last:I-1]),Side):Side;
-        const FVector2D Right=R.Ring?Miter(Side,TractSide(Roads[I==Last?First:I+1])):Side;
-        const bool Village=FMath::Max(FMath::Abs(R.A.X),FMath::Abs(R.A.Y))<145.;
-        const int N=FMath::Max(1,FMath::CeilToInt(Length/(R.Ring?4.:Village?1.25:3.)));
-        for(int K=0;K<N;++K){
-            const double A=double(K)/N,D=double(K+1)/N;
-            const FVector2D Mid=R.A+V*((A+D)*.5);
-            if((Mid.X>34&&Mid.X<44&&Mid.Y< -29&&Mid.Y> -53)||LakeRadius(Mid.X,Mid.Y)<.985)continue;
-            auto Point=[&](double T,double L,double H){
-                const FVector2D C=R.A+V*T+FMath::Lerp(Left,Right,T)*L;
-                const double Z=(C.X>=35&&C.X<=43&&C.Y>=-57.5&&C.Y<=-24.5)?
-                    Ground(C.X,C.Y,false):SurfaceHeight(C.X,C.Y);
-                return FVector(C.X,C.Y,Z+H);
-            };
-            auto Stripe=[&](int Material,double Lo,double Hi,double H,FLinearColor Colour){
-                Road.Quad(Material,Point(A,Lo,H),Point(A,Hi,H),Point(D,Hi,H),Point(D,Lo,H),FVector::UpVector,Colour);
-            };
-            BatchLength+=Length/N;
-            if(R.Ring){
-                const FLinearColor Shoulder=Ink(0x968D7D);
-                Stripe(Rock,-5.1,-3.6,.063,Shoulder);
-                Stripe(Concrete,-3.6,3.6,.063,Ink(0x383B3C)*(.96+.035*(Marker%3)));
-                Stripe(Rock,3.6,5.1,.063,Shoulder);
-                for(double Line:{-3.35,3.35})Stripe(Paper,Line-.06,Line+.06,.078,Ink(0xEBE8D6));
-                if(FMath::Fmod(Chainage,12.)<4.)Stripe(Paper,-.065,.065,.078,Ink(0xE4DFC7));
-                if(Chainage>=NextMarker){
-                    if(FMath::Max(FMath::Abs(Mid.X),FMath::Abs(Mid.Y))>155.)RoadEdge(Verge,Mid,Side,Marker,Random);
-                    NextMarker+=36.;++Marker;
-                }
-                Chainage+=Length/N;
-            }else{
-                const double W=R.W*.39,H=.032+.001*(I%7);
-                Stripe(Trail,-W,0,H,Hue(Trail,.81+.035*(K%3)));
-                Stripe(Trail,0,W,H,Hue(Trail,.81+.035*(K%3)));
-                for(double Sign:{-1.,1.}){
-                    const double O=R.W*.24*Sign;
-                    Stripe(Soil,O-.13,O+.13,H+.008,Hue(Soil,.73));
-                }
-            }
-            if(BatchLength>235.)Flush();
-        }
-    }
-    Flush();
-}
+FVector LastPylon=FVector::ZeroVector,LastCrossarm=FVector::ZeroVector;
+#include "AlderRoadbed.inl"
+#include "AlderFarmland.inl"
 
 // Window surrounds, parapets and balcony rails are only emitted on buildings
 // with façades facing a courtyard. Distant fields use simpler silhouettes.
 void TractBuilding(const FBuilding& H,FBatch& Windows){
     FBatch B;
     const FVector P=Foot(H.X,H.Y);
-    const double W=H.W,D=H.D,Z=H.H;
+    // Build cottages in their local street-facing frame. Swapping the two
+    // spans before a quarter turn keeps the original collision footprint.
+    const auto Facing=H.Type==TEXT("cottage")||H.Type==TEXT("garages")?
+        StreetFacing(H):FVector2D(0.,1.);
+    const bool Cottage=H.Type==TEXT("cottage"),Across=Cottage&&Facing.X!=0.;
+    const double W=Across?H.D:H.W,D=Across?H.W:H.D,Z=H.H;
+    auto Turn=[&](FVector Q){
+        return Cottage?FVector(Q.X*Facing.Y+Q.Y*Facing.X,Q.Y*Facing.Y-Q.X*Facing.X,Q.Z):Q;
+    };
     auto Block=[&](int Mat,double X,double Y,double Height,double Width,double Depth,double Size,uint32 Colour){
         B.Box(Mat,P+FVector(X,Y,Height),FVector(Width,Depth,Size),Ink(Colour));
     };
     auto WarmPane=[&](double X,double Y,double Level,double Width,double Height,double Side){
-        const FVector C=P+FVector(X,Y,Level),U(Width*.5,0,0),V=Lift(Height*.5);
-        Windows.Quad(Glass,C-U-V,C+U-V,C+U+V,C-U+V,FVector(0,Side,0),Ink(0xFFD19D));
+        const FVector C=P+Turn({X,Y,Level}),U=Turn({Width*.5,0,0}),V=Lift(Height*.5);
+        Windows.Quad(Glass,C-U-V,C+U-V,C+U+V,C-U+V,Turn({0,Side,0}),Ink(0xFFD19D));
     };
     auto Wall=[&](uint32 Tint){
         Block(Concrete,0,0,(Z-.6)*.5,W,D,Z+.6,Tint);
         Block(Concrete,0,0,.24,W+.1,D+.1,.48,0x645F59);
         Block(Zinc,0,0,Z+.06,W+.48,D+.56,.18,0x566367);
     };
-    if(H.Type==TEXT("panel")){
+    if(H.Type==TEXT("parkedSemi")){
+        ParkedLorry(B,P);
+    }else if(H.Type==TEXT("panel")){
         Wall(H.X<0?0xBEB6A9:0xCAC4B7);
         const int N=FMath::Max(4,FMath::FloorToInt(W/3.));
         for(double Side:{-1.,1.}){
@@ -221,6 +167,10 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
                         Block(Zinc,X,Y,1.3,1.72,.17,2.52,0x334A4C);
                         Block(Concrete,X,Y+Side*.48,2.65,2.42,1.22,.16,0x717572);
                         Block(Paper,X+.55,Y+Side*.1,1.18,.06,.12,.43,0xCFD4D3);
+                        Block(Zinc,X-1.,Y+Side*.116,1.38,.26,.086,.417,0x31403D);
+                        Block(Glass,X-1.,Y+Side*.165,1.49,.18,.022,.063,0x8AC2A0);
+                        for(int J=0;J<3;J++)Block(Zinc,X-1.,Y+Side*.175,1.273+J*.061,.16,.03,.03,0xB9B89F);
+                        Block(Oxide,X+1.12,Y+Side*.114,2.1,.62,.082,.39,0x335978);
                         continue;
                     }
                     const bool Balcony=!Landing && Floor && (I%5==1||I%5==3);
@@ -249,7 +199,7 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
         Wall(0xAC7561);
         const int Count=FMath::Max(1,FMath::FloorToInt(W/3.33));
         const double Span=W/Count;
-        const double Sign=(H.Y==95||H.Y==298)?-1.:1.;
+        const double Sign=Facing.Y;
         for(int I=0;I<Count;I++){
             const double X=Span*(I+.5)-W*.5,Y=Sign*(D*.5+.076);
             const uint32 C=(I%3==0)?0x47756D:(I%3==1)?0x765049:0x597E91;
@@ -402,16 +352,20 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
         Wall(0xE3BF82);
         Block(Oxide,0,0,3.58,W+.14,D+.14,.77,0x99432E);
         for(double Y:{-5.3,-2.,1.4,4.75})Block(Glass,-W*.5-.1,Y,1.72,.13,2.91,2.26,0x628087);
-        Inscription(TEXT("КАФЕ   •   24 ЧАСА"),P+FVector(-W*.5-.12,0,3.6),FRotator(0,-90,0),32);
+        Block(Board,-W*.5-.16,0,1.05,.41,2.35,.105,0x916D51);
+        Inscription(H.X==27.?TEXT("СТОЛОВАЯ   •   24 ЧАСА"):TEXT("КАФЕ   •   24 ЧАСА"),
+            P+FVector(-W*.5-.12,0,3.6),FRotator(0,-90,0),32);
     }
     auto* Mesh=Emit(B);
+    if(Cottage&&Facing.Y!=1.)Mesh->SetRelativeLocationAndRotation(Unreal(P-Turn(P))*100.,
+        FRotator(0,FMath::RadiansToDegrees(FMath::Atan2(-Facing.X,Facing.Y)),0));
     const bool Large=Z>4.5;
     Mesh->SetCullDistance(Large?84000.f:37500.f);
     Mesh->SetCastShadow(H.Type!=TEXT("fence")&&H.Type!=TEXT("glasshouse"));
 }
 
 void TownWeather(const FBatch (&Windows)[3]){
-    // One unlit layer per neighbourhood, with the original glass below it.
+    // Group panes by building, floor and bay to vary lights without per-window draw calls.
     // Avoid a movable light, shadow or reflection capture per apartment.
     UMaterialInstanceDynamic* Glow=nullptr;
     const TCHAR* Path=TEXT("/Game/Alder/Surfaces/M_Alder_Vapour.M_Alder_Vapour");
@@ -424,10 +378,25 @@ void TownWeather(const FBatch (&Windows)[3]){
     }
     for(const FBatch& Area:Windows){
         if(Area.Sections[Glass].I.IsEmpty())continue;
-        auto* Panes=Emit(Area);Panes->SetCastShadow(false);
-        Panes->SetCullDistance(48000.f);
-        if(Glow)Panes->SetMaterial(Glass,Glow);
-        WindowGlow.Add(Panes);
+        FBatch Rooms[6];
+        const auto& Src=Area.Sections[Glass];
+        for(int32 J=0;J+5<Src.P.Num();J+=6){
+            const auto& P=Src.P[J];
+            const int32 Slot=FMath::Abs(int32(P.X/250.)*11+int32(P.Y/305.)*7+int32(P.Z/175.)*13)%6;
+            auto& Dst=Rooms[Slot].Sections[Glass];
+            const int32 K=Dst.P.Num();
+            for(int32 T=J;T<J+6;++T){
+                Dst.P.Add(Src.P[T]);Dst.UV.Add(Src.UV[T]);Dst.N.Add(Src.N[T]);
+                Dst.T.Add(Src.T[T]);Dst.C.Add(Src.C[T]);Dst.I.Add(K+Src.I[T]-J);
+            }
+        }
+        for(const auto& Room:Rooms){
+            if(Room.Sections[Glass].I.IsEmpty())continue;
+            auto* Panes=Emit(Room);Panes->SetCastShadow(false);
+            Panes->SetCullDistance(48000.f);
+            if(Glow)Panes->SetMaterial(Glass,Glow);
+            WindowGlow.Add(Panes);
+        }
     }
 
     FBatch Wet;
@@ -443,7 +412,7 @@ void TownWeather(const FBatch (&Windows)[3]){
     Pool(-1.35,61.,.55,2.4);Pool(.75,76.,.87,1.95);Pool(3.1,74.,1.4,.46);
     Pool(121.35,0.,.56,2.6);Pool(126.9,-51.,.56,1.85);
     Pool(83.,-81.7,1.8,.65);Pool(108.,-91.5,2.2,.73);Pool(73.,-98.,1.53,.61);
-    Puddles=Emit(Wet);Puddles->SetCastShadow(false);Puddles->SetCullDistance(21000.f);
+    AddRoadWater(Wet,1);
 }
 void RoadsideLights(){
     // Only the few light sources within reach of the local camera are active.
@@ -505,12 +474,22 @@ void UpdateTract(const JPtr& State){
     const FVector Position(Num(Player,TEXT("x")),Num(Player,TEXT("z")),0);
     const double Hour=Num(State,TEXT("hour"));
     const bool Lit=Hour<6.||Hour>18.||Weather==TEXT("fog")||Weather==TEXT("rain")||Weather==TEXT("storm");
-    for(auto* Panes:WindowGlow)if(IsValid(Panes)&&Panes->IsVisible()!=Lit)Panes->SetVisibility(Lit);
+    const double Cycle=FMath::Fmod(Num(State,TEXT("elapsed"))+11.,78.);
+    const bool Outage=Weather==TEXT("storm")&&Cycle>.31&&Cycle<4.2;
+    if(IsValid(Lamp)&&Lamp->IsVisible()==Outage)Lamp->SetVisibility(!Outage);
+    int32 Index=0;
+    for(auto* Panes:WindowGlow){
+        const int32 Bucket=(Index++*5+int32(Num(State,TEXT("day"))))%6;
+        const double Rise=Hour>=12.?18.+.63*Bucket:5.1+.36*Bucket;
+        const bool On=!Outage&&(Hour>=12.?Hour>Rise:Hour<Rise&&(Bucket<2||Hour>3.7+.23*Bucket||Hour<.47*Bucket));
+        if(IsValid(Panes)&&Panes->IsVisible()!=On)Panes->SetVisibility(On);
+    }
     const bool Wet=Weather==TEXT("rain")||Weather==TEXT("storm");
-    if(IsValid(Puddles)&&Puddles->IsVisible()!=Wet)Puddles->SetVisibility(Wet);
+    RoadWater(Wet,Num(State,TEXT("elapsed")));
+    FieldLife(Position,Num(State,TEXT("elapsed")),Hour,Wet);
     for(auto* Source:StreetLamps){
         if(!IsValid(Source))continue;
-        const bool Show=Lit&&(Source->GetRelativeLocation()*.01-Unreal(Position)).SizeSquared()<FMath::Square(90.);
+        const bool Show=Lit&&!Outage&&(Source->GetRelativeLocation()*.01-Unreal(Position)).SizeSquared()<FMath::Square(90.);
         if(Source->IsVisible()!=Show)Source->SetVisibility(Show);
     }
     UpdateCrowns(Position);

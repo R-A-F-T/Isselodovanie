@@ -39,6 +39,11 @@ void AAlderController::ReviewTick(float Dt)
     if(FScreenshotRequest::IsScreenshotRequested()||FPlatformTime::Seconds()-ReviewClock<2)return;
     ReviewClock=FPlatformTime::Seconds();
     auto Picture=[&](const TCHAR* Name){const FString Path=FPaths::ProjectSavedDir()/TEXT("VehicleReview")/Name;FScreenshotRequest::RequestScreenshot(Path,false,false,false);UE_LOG(LogTemp,Display,TEXT("FLEET_REVIEW %s camera=%s"),Name,*ExpeditionCamera->GetActorLocation().ToString());};
+    auto InterfaceShot=[&](const TCHAR* Name){
+        const FString Path=FPaths::ProjectSavedDir()/TEXT("VehicleReview")/Name;
+        FScreenshotRequest::RequestScreenshot(Path,true,false,false);
+        UE_LOG(LogTemp,Display,TEXT("FLEET_REVIEW %s"),Name);
+    };
     // Route the activity scenes through the same save loader, proximity tests
     // and interaction handlers as a regular game. Fail if a control stopped working.
     auto WalkTo=[this](double X,double Z,double Yaw,double ViewPitch){
@@ -110,6 +115,25 @@ void AAlderController::ReviewTick(float Dt)
             break;
         case 57: Picture(TEXT("15-bath-yard.png"));break;
         case 58: Check(Bool(Perform(TEXT("setting"),TEXT("clear")),TEXT("ok")));break;
+        case 59:
+            Check(WalkTo(0.,73.,.55,-25.));
+            ItemAction(TEXT("pickup"),TEXT("spawn-crate"));
+            BeginUse();EndUse();
+            Check(String(State,TEXT("held"))==TEXT("okhota"));
+            BeginUse();EndUse();
+            Check(Bool(Child(State,TEXT("hand")),TEXT("open")));
+            BeginUse();EndUse();
+            Check(Number(Child(State,TEXT("hand")),TEXT("left"))==3.);
+            OpenPanel(TEXT("Bag"));break;
+        case 60: InterfaceShot(TEXT("16-bag.png"));break;
+        case 61: OpenPanel(TEXT("Map"));break;
+        case 62: InterfaceShot(TEXT("17-atlas.png"));break;
+        case 63: OpenPanel(TEXT("Play"));ActionsKey();break;
+        case 64: InterfaceShot(TEXT("18-actions.png"));break;
+        case 65: OpenPanel(TEXT("Play"));Check(WalkTo(150.,-63.,.4,-12.));break;
+        case 66: InterfaceShot(TEXT("19-market.png"));break;
+        case 67: Check(WalkTo(24.,-116.,0.,-8.));break;
+        case 68: Picture(TEXT("20-club.png"));break;
         default:UE_LOG(LogTemp,Display,TEXT("FLEET_REVIEW_COMPLETE"));bVehicleReview=false;FPlatformMisc::RequestExit(false);break;
     }
 }

@@ -45,7 +45,7 @@
     for(let i=0;i<points.length;i++){
       const [x1,z1]=points[i],[x2,z2]=points[(i+1)%points.length];
       const length=Math.hypot(x2-x1,z2-z1);
-      const road={x1,z1,x2,z2,width:10.2,ring:true,start:metres,length};
+      const road={x1,z1,x2,z2,width:10.2,ring:true,name:'А-310',start:metres,length};
       w.roads.push(road);
       ring.push({...road,from:offsets[i],to:offsets[(i+1)%points.length]});metres+=length;
     }
@@ -81,7 +81,10 @@
     const box=(x,z,width,depth)=>w.boxes.push({x,z,w:width,d:depth});
     const house=(kind,x,z,width,depth,h)=>w.obstacles.push({x,z,w:width,d:depth,h,kind});
     const poi=(id,x,z,name)=>w.sites.push({kind:'landmark',id:'tract-'+id,x,z,name});
-    const road=(x1,z1,x2,z2,width=7)=>w.roads.push({x1,z1,x2,z2,width});
+    const road=(x1,z1,x2,z2,width=7,name='')=>w.roads.push({x1,z1,x2,z2,width,name});
+    const street=(name,width,...points)=>{
+      for(let i=1;i<points.length;i++)road(...points[i-1],...points[i],width,name);
+    };
     // A drive-through bay with two open gates. The store counter faces north.
     box(49.9,-84,.20,7);box(58.1,-84,.20,7);box(88,-76.75,8.7,3.8);
     box(34.9,-41,.30,24);box(43.1,-41,.30,24);
@@ -95,23 +98,27 @@
     house('shed',-86,53,7,6,3.6);
     // The short run from the courtyard crosses the timber bridge. The
     // old mill is reachable without driving across its raised sluice gates.
-    road(0,87,0,49,6);road(0,49,12,38,5);road(12,38,37,-12,6);
-    road(37,-12,39,-28,6);road(39,-28,39,-54,6);road(39,-54,69,-68);
-    road(69,-68,107,-68,6);road(0,49,-11,20,5);road(-11,20,-11,-10,4);
-    road(-11,-10,-47,-26,5);road(-47,-26,-79,-8,5);road(-79,-8,-86,3,4);
-    road(-11,-10,-10,-49,5);road(-10,-49,10,-66,5);road(10,-66,39,-54,4);
-    road(0,49,-14,39,4);road(-14,39,-72,44,4);road(-72,44,-94,40,4);
-    road(0,87,0,105);road(0,80,25,105);
+    street('Мостовая',6,[0,87],[0,49],[12,38],[37,-12]);
+    street('Мостовая',6,[37,-12],[39,-28],[39,-54],[69,-68]);
+    street('Торговая',6,[69,-68],[107,-68]);
+    street('Озёрная',5,[0,49],[-11,20],[-11,-10]);
+    street('Мельничный переулок',5,[-11,-10],[-47,-26],[-79,-8],[-86,3]);
+    street('Садовая',5,[-11,-10],[-10,-49],[10,-66],[39,-54]);
+    street('Дачный проезд',5,[10,-66],[0,-74]);
+    street('Набережная',4,[0,49],[-14,39],[-34,44],[-72,44],[-88,44]);
+    street('Школьная',6,[12,38],[26,43],[61,43],[101,43],[124,43]);
+    street('Спортивная',6,[15,95],[42,95],[50,105]);
+    street('Мостовая',7,[0,87],[0,105]);road(0,95,15,95,6);
     road(50,105,58,94,8);road(58,94,72,94,8);road(72,94,80,105,8);
     road(69,-68,69,-107);road(69,-107,86,-107,5);
-    road(124,-82,69,-82);road(69,-82,54,-75);road(54,-75,54,-97);
+    street('Сервисная',7,[124,-82],[69,-82],[54,-75],[54,-97]);
     road(107,-68,111,-82,6);road(103,-82,103,-87.5,5);
     // Cross-streets lead to the front of the bath and the tennis court.
     road(95,-82,95,-87,5);
     road(0,66,-17,58);road(-17,58,-34,58,6);
     ringRoad(w);
     house('garages',-21,50,21,6,3);house('panel',-22,83,27,9,15);
-    house('panel',24,54,24,9,15);house('garages',-16,95,16,6,3);
+    house('flats',24,54,24,9,15);house('garages',-16,95,16,6,3);
     house('bench',-16,76,2.4,.65,.87);house('bench',17,61,2.4,.65,.87);
     house('bench',78,-101,2.4,.65,.87);house('bench',81,-99,2.4,.65,.87);
     house('kiosk',-19,68,4.2,3.8,3.12);house('kiosk',-30,68,4.5,3.2,3.12);
@@ -125,6 +132,13 @@
     // Roadside service areas have open bays and a separate exit.
     road(0,290,15,320);road(15,320,15,390,8);road(15,390,0,420);
     house('garageCafe',27,345,12,16,4);
+    for(const [x,z] of [[0,349],[-1570,-186]]){
+      road(x,z-51,x-17,z-29,8);road(x-17,z-29,x-17,z+29,8);road(x-17,z+29,x,z+51,8);
+      for(const row of [-1,1])for(const dx of [27,33,45])house('parkedSemi',x-dx,z+row*16,2.52,16.3,4);
+      poi('truck-'+x,x-20,z,'Стоянка фур');
+    }
+    street('Полевой проезд',5,[0,256],[-92,218],[-194,225],[-380,316],[-520,320]);
+    street('Лесной объезд',5,[-520,-672],[-705,-636],[-829,-759],[-998,-814],[-1096,-993]);
     house('pump',10,337,1.3,1.2,5);house('pump',10,353,1.3,1.2,5);
     poi('fuel',15,347,'АЗС · кафе');
     house('stop',-795,1049,8,2.5,3);
@@ -209,11 +223,40 @@
     house('cottage',-21,113,9,7,4.6);house('cottage',-34,113,9,7,4.6);
     house('panel',91,-204,32,10,15);house('panel',52,-204,30,10,15);
     house('school',72,-240,32,13,8.2);house('garages',72,-181,33,6,3);
-    road(124,-222,29,-222,6);road(29,-222,29,-151,5);
-    road(29,-151,69,-107,5);
+    street('Северная',9.2,[124,-222],[29,-222],[29,-151]);
+    street('Клубная',6,[39,-54],[23,-80],[23,-111]);
+    street('Северная',6,[29,-151],[70,-139],[70,-107]);
     house('arcade',163,-31,31,9,7.6);house('tower',193,-31,6,6,20);
     house('chapel',185,-78,9,14,10);
-    road(124,-56,199,-56,7);road(199,-56,199,-23,6);
+    // Four stops around the old market square. Keep the rounded bus turns on
+    // paved streets, outside the through traffic and the school courtyard.
+    street('Посадская',9.2,[124,-56],[137,-56],[199,-56],[218,-56]);
+    street('Вокзальная',9.2,[137,-56],[137,-132]);
+    street('Лётная',9.2,[124,-132],[137,-132],[199,-132],[229,-132]);
+    street('Улица Мира',9.2,[199,-132],[199,-56],[199,-23],[199,5]);
+    street('Молодёжная',9.2,[124,5],[199,5],[236,5],[236,-56],[218,-56]);
+    street('Заводская',6,[236,-56],[236,-96],[199,-96]);
+    house('panel',164,-10,31,9,15);house('panel',218,-10,25,9,15);
+    house('panel',218,-37,25,9,15);house('garages',219,-71,24,7,3);
+    house('panel',163,-114,30,10,15);house('garages',218,-114,23,7,3);
+    house('panel',167,21,30,9,15);house('panel',209,21,28,9,15);
+    house('playset',51,56,11,7,3.3);house('playset',218,-23,11,6,3.3);
+    house('bins',-35,65,4.2,1.9,1.7);house('bins',227,-45,4.2,1.9,1.7);
+    house('bins',76,59,4.2,1.9,1.7);house('pipes',231,-25,.86,23,1.14);
+    house('canteen',173,-80,10,8,4.2);
+    house('bench',148,-87,2.4,.65,.87);house('bench',152,-87,2.4,.65,.87);
+    house('bench',167,-94,2.4,.65,.87);house('bench',171,-94,2.4,.65,.87);
+    // Industrial spur with a gatehouse, active workshops and the disused end.
+    street('Промышленная',7,[-520,1010],[-455,1010],[-358,1010],[-358,1080]);
+    house('works',-463,990,38,20,10);house('works',-404,990,47,20,12);
+    house('garages',-456,1023,26,6,3);house('unfinished',-340,1031,23,17,13);
+    street('Санаторный проезд',5,[646,721],[610,738],[556,738]);
+    house('sanatorium',577,757,36,13,11.8);house('ruin',548,758,16,10,6);
+    house('gazebo',605,750,4.6,4.6,3);
+    street('Кооперативная',6,[-524,-1050],[-524,-1079],[-407,-1079],[-407,-1050]);
+    house('garages',-492,-1090,30,7,3);house('garages',-445,-1090,33,7,3);
+    house('garages',-429,-1066,29,7,3);
+
     poi('chapel',175,-70,'Старый посад');
     // Truck stops, repair works and landmarks on the outer loop.
     house('motel',1632,845,21,11,6.5);house('garageCafe',1651,845,12,16,4);
@@ -241,8 +284,13 @@
     // pedestrian run. Authored routes never cross through a house or a road.
     // These are scenery, shared once with the generated map, not snapshots.
     w.residents=[];
+    const hours={
+      bench:[8,13,16,21],walker:[6,23],mechanic:[7,20],wait:[5,23],
+      angler:[4,11,16,23],dog:[5.5,9.5,17,22.5],shopper:[8,13.5,16.5,21.5]
+    };
     function person(role,x,z,heading,dx=0,dz=0){
-      w.residents.push({role,x,z,heading,dx,dz});
+      const [start,end,again=0,until=0]=hours[role];
+      w.residents.push({role,x,z,heading,dx,dz,start,end,again,until});
     }
     person('bench',-16.5,76,.29);person('bench',-15.58,76,-.38);
     person('walker',-31,72.5,0,20,0);
@@ -273,6 +321,19 @@
     person('angler',647,766.2,Math.PI);
     person('angler',-1461,-89,1.65);
     person('angler',1247,-566,0);
+    // Market deliveries in the morning, dog walkers at dawn and dusk.
+    // These are actual trips from the adjacent apartment block to the shop.
+    person('shopper',155.55,-107,0,0,26.8);
+    person('shopper',156.46,-107,0,0,26.65);
+    person('shopper',109,-75,0,-15,0);
+    person('dog',147,-91,0,39,0);
+    person('dog',21.5,61.6,0,20.5,0);
+    person('dog',144,-17,0,39,0);
+    person('dog',-68,69,0,20,0);
+    person('walker',211,-31,0,16,0);
+    person('walker',184,11,0,42,0);
+    person('mechanic',-389,1003,.55);
+    person('walker',-452,1004,0,55,0);
     const old=Array.isArray(s.traffic)?s.traffic:[];
     const types=[
       ['van',1.98,4.7,2180,18],['saloon',1.72,4.29,1150,22],
@@ -308,8 +369,8 @@
         if(front>0)target=Math.min(target,Math.sqrt(Math.max(0,(front-clearance)*12)));
       };
       for(const car of s.vehicles)brake(car,6.3);
-      if(!s.drive?.id)brake(s.player,3.65);
-      for(const peer of peers)if(!peer.state.drive.id)brake(peer.state.player,3.65);
+      if(!s.drive?.id&&!s.player.bus&&!s.player.flat)brake(s.player,3.65);
+      for(const peer of peers)if(!peer.state.drive.id&&!peer.state.player.bus&&!peer.state.player.flat)brake(peer.state.player,3.65);
       for(const other of s.traffic)brake(other,6.3);
       if(v.shock>0){target=0;v.shock=Math.max(0,v.shock-dt);}
       v.braking=v.speed>target+.2||v.shock>0;
@@ -331,7 +392,7 @@
       position(v,w);
       // The public tick function also supports a single pedestrian without
       // the session roster used by Life.step.
-      const pedestrian=q=>!q.drive?.id&&!q.player.upstairs&&!q.player.swimming&&!q.player.transit&&
+      const pedestrian=q=>!q.drive?.id&&!q.player.flat&&!q.player.bus&&!q.player.upstairs&&!q.player.swimming&&!q.player.transit&&
         Math.abs(q.player.x-v.x)<3.1&&Math.abs(q.player.z-v.z)<3.1&&
         !!FleetRules.vehicleContact(v,q.player,.31);
       const blocked=pedestrian(s)||peers.some(p=>pedestrian(p.state));

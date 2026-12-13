@@ -66,9 +66,51 @@
     Bulb->SetIntensity(3.5f);Bulb->SetCastShadows(false);Bulb->SetVisibility(false);
     Rig.Parts.Add(TEXT("bulb"),Bulb);Rig.Pivots.Add(TEXT("bulb"),Ceiling-Lift(5.));
     const FVector Mount(D.WindBase-D.WindRake-8.,0.,D.Roof-12.);
+    // Three mirror faces share a capture pool for the occupied vehicle.
+    // Reverse the projected U coordinate, leaving the mount and casing fixed.
+    auto FaceMirror=[&](int Index,FVector Pivot,double HalfW,double HalfH,double Angle){
+        FBatch Face;
+        Face.Quad(Glass,{-HalfW,0,-HalfH},{HalfW,0,-HalfH},{HalfW,0,HalfH},{-HalfW,0,HalfH},{0,1,0},Ink(0x779194));
+        auto& Sheet=Face.Sections[Glass];
+        for(int I=0;I<Sheet.P.Num();I++)
+            Sheet.UV[I]=FVector2D(.5-Sheet.P[I].Y/(200.*HalfW),.5-Sheet.P[I].Z/(200.*HalfH));
+        auto* PanelMesh=Emit(Face,Rig.Root);
+        PanelMesh->SetRelativeLocationAndRotation(Pivot,FRotator(0.,Angle,0.));
+        PanelMesh->SetCastShadow(false);
+        Extra.Mirrors[Index]=PanelMesh;
+    };
+    FaceMirror(0,Mount+FVector(-2.01,0,0),.1055,.0275,0.);
+    for(double Side:{-1.,1.}){
+        FBatch Casing;
+        const double Width=D.Van?.11:.099,Height=D.Van?.117:.064;
+        const FVector Centre(D.WindBase-19.,Side*(D.HalfWidth+13.),D.WindHeight+10.);
+        Casing.Rod(Rust,{-.15*Side,0,-.071},{0,0,-.036},.024,.018,6,Trim);
+        Casing.Blob(Rust,{0,-.023,0},{Width+.016,.052,Height+.012},Tyre,12,7,.009);
+        Casing.Box(Rust,{0,.015,0},{Width*2+.018,.025,Height*2+.013},Trim);
+        auto* Cover=Emit(Casing,Rig.Root);
+        Cover->SetRelativeLocationAndRotation(Centre,FRotator(0.,Side*18.,0.));Cover->SetCastShadow(false);
+        FaceMirror(Side<0.?1:2,Centre+FRotator(0.,Side*18.,0.).Quaternion().RotateVector({-3.1,0,0}),Width,Height,Side*18.);
+    }
+    const double SeatLevel=D.Van?1.025:D.Niva?.695:bSky?.53:.52;
+    const double PadLift=D.Van||D.Niva||bSky?.407:.37;
+    const FVector Cup(0.,-DX-.037,SeatLevel-.03),Pad(-DY,-DX-.62,SeatLevel+PadLift);
+    FBatch Storage;
+    Storage.Rod(Rust,Cup-Lift(.036),Cup,.066,.059,22,Trim);
+    Storage.Rod(Rust,Cup,Cup+Lift(.001),.049,.049,22,Tyre);
+    for(int I=0;I<20;I++){
+        auto Rim=[&](double K){return Cup+FVector(.048*FMath::Cos(PI*K*.1),.048*FMath::Sin(PI*K*.1),.035);};
+        Storage.Rod(Rust,Rim(I),Rim(I+1),.006,.006,5,Steel);
+        Storage.Quad(Rust,Rim(I),Rim(I+1),Rim(I+1)-Lift(.036),Rim(I)-Lift(.036),Rim(I)-Cup,Trim);
+    }
+    Storage.Box(Rust,Pad-Lift(.012),{.286,.162,.024},Tyre);
+    for(double Side:{-1.,1.}){
+        Storage.Box(Rust,Pad+FVector(Side*.146,0,.003),{.006,.164,.009},Trim);
+        Storage.Box(Rust,Pad+FVector(0,Side*.081,.003),{.293,.006,.009},Trim);
+    }
+    Emit(Storage,Rig.Root)->SetCastShadow(false);
     FBatch Mirror;
     Mirror.Box(Rust,{0,0,0},{.225,.032,.069},Tyre);
-    Mirror.Box(Glass,{0,.019,0},{.211,.011,.055},Ink(0x779194));
+
     Mirror.Rod(Rust,{0,0,0},{0,-.075,.076},.014,.016,7,Trim);
     PartAt(TEXT("mirror"),Mirror,Mount);
     Hooks.Rod(Paper,{0,0,0},{0,0,-.069},.0015,.0015,4,Ivory);
@@ -80,15 +122,15 @@
     }
     Hooks.Box(Paper,{0,.008,-.132},{.053,.004,.012},Ivory);
     PartAt(TEXT("fir"),Hooks,Mount);
-    FBatch Blink,Fracture,Accent,Bar;
+    FBatch Fracture,Accent;
     for(double Side:{-1.,1.}){
-        for(double End:{-1.,1.})Blink.Box(Glass,{Side*W*.884,End*(L+.052),Belt-.262},{.119,.043,.073},Amber);
+
         const double SideL=Side*(W+.008);
         // Accents stop at panel seams so an open door doesn't drag a painted
         // stripe through an empty opening. Fit colour to the roof panel instead.
         Accent.Box(Rust,{SideL,.04,.297},{.021,L*.72,.033},Trim);
     }
-    PartAt(TEXT("flashers"),Blink,FVector::ZeroVector);
+
     PartAt(TEXT("sills"),Accent,FVector::ZeroVector);
     // Three crack branches run from a single impact on the passenger side.
     for(int Branch=0;Branch<5;Branch++){
@@ -102,9 +144,6 @@
         }
     }
     PartAt(TEXT("cracks"),Fracture,{D.WindBase-4,0,D.WindHeight});
-    Bar.Box(Rust,{0,0,0},{W*1.86,.075,.097},Trim);
-    Bar.Box(Zinc,{0,-.039,.014},{W*1.63,.011,.023},Steel);
-    PartAt(TEXT("bumper"),Bar,{D.HalfLength+3.,0.,37.});
     for(int J=1;J<=3;J++){
         FBatch Colour;
         const auto Tone=Ink(J==1?0xF5EFE1:J==2?0xBA321D:0x171C21);
@@ -117,29 +156,34 @@
         FBatch DarkGlass;
         for(double Side:{-1.,1.})DarkGlass.Box(Glass,{Side*(W-.077),-.05,(Belt+H)*.5},{.004,1.42,H-Belt-.117},Ink(0x09161E));
         PartAt(TEXT("tint"),DarkGlass,FVector::ZeroVector)->SetMaterial(Glass,Mist);
-        // Three contiguous bands creep up the lower windscreen. The centre
-        // remains readable and ventilating the cab removes each band in turn.
-        for(int J=0;J<3;J++){
+        Extra.Dew=VehicleMaterial(TEXT("/Game/Alder/Surfaces/M_Alder_Vapour.M_Alder_Vapour"));
+        if(Extra.Dew){
+            // Vertex opacity rises along the edge seals. Let the heater clear
+            // continuously, rather than toggling horizontal sheets of glass.
             FBatch Dew;
-            const double Start=.018+.126*J,Top=Start+.128;
             auto Pane=[&](double X,double K){
-                return FVector(X*W*.806,.054+K*D.WindRake*.01,K*(H-Belt));
+                return FVector(X*W*(.87-.09*K),.048+K*D.WindRake*.01,K*(H-Belt));
             };
-            Dew.Quad(Glass,Pane(-1,Start),Pane(1,Start),Pane(1,Top),Pane(-1,Top),{0,1,0},Ink(0xBCDBE3));
-            PartAt(FString::Printf(TEXT("mist_%d"),J),Dew,{D.WindBase,0,D.WindHeight})->SetMaterial(Glass,Mist);
+            for(int I=0;I<16;I++)for(int J=0;J<10;J++){
+                const double U=I*.125-1.,V=J*.094;
+                Dew.Quad(Glass,Pane(U,V),Pane(U+.125,V),Pane(U+.125,V+.094),Pane(U,V+.094),{0,1,0},Ink(0xC2D3DA));
+            }
+            auto& MistSheet=Dew.Sections[Glass];
+            for(int I=0;I<MistSheet.P.Num();I++){
+                const auto& MistPoint=MistSheet.P[I];
+                const double Edge=FMath::Max(FMath::Abs(MistPoint.Y)/(W*84.),FMath::Abs(MistPoint.Z/(H-Belt)*.02-1.));
+                MistSheet.C[I].A=uint8(52.+202.*Ease(.35,.99,Edge));
+            }
+            PartAt(TEXT("mist"),Dew,{D.WindBase,0,D.WindHeight})->SetMaterial(Glass,Extra.Dew);
         }
     }
-    for(int J=0;J<3;J++){
-        FBatch Splash;
-        for(int I=0;I<42;I++){
-            const double A=FMath::Frac(.61803*(I+J*37)),U=FMath::Frac(.13562*(I+J*27));
-            const double Side=I%2?1.:-1.;
-            const double Y=(A-.5)*L*.80,Z=.29+.062*J+.104*U;
-            const double Size=.011+.043*FMath::Frac(I*.275+J*.704);
-            Splash.Blob(Soil,{Side*(W-.015),Y,Z},{.036,Size*1.74,Size},Ink(I%3?0x6B523D:0x80674C),5,4,.09);
-        }
-        PartAt(FString::Printf(TEXT("mud_%d"),J),Splash,FVector::ZeroVector);
+    FBatch Spray;
+    for(int I=0;I<36;I++){
+        const double Side=I%2?1.:-1.,Y=L*(FMath::Frac(I*.618)-.5)*1.8;
+        const FVector Jet(Side*(W+.75),Y,2.24);
+        Spray.Rod(Glass,Jet,{Side*(W+.012),Y+.21*FMath::Sin(I*1.7),.50+.32*FMath::Sin(I*4.)},.004,.039,4,Ink(0xC9E1E9));
     }
+    if(auto* Mist=VapourMaterial())PartAt(TEXT("wash_spray"),Spray,FVector::ZeroVector)->SetMaterial(Glass,Mist);
     for(const TCHAR* Axle:{TEXT("fl"),TEXT("fr"),TEXT("rl"),TEXT("rr")}){
         const FString Key=FString(TEXT("wheel_"))+Axle;
         if(!Rig.Pivots.Contains(Key))continue;

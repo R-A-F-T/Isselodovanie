@@ -1,3 +1,4 @@
+#include "AlderLunch.inl"
     // Small hand props also appear on seats, at the grill and inside the open boot.
     }else if(Item==TEXT("shashlik")){
         B.Rod(Zinc,{0,-.25,.04},{0,.16,.04},.003,.006,8,Steel);

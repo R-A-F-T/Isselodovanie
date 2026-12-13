@@ -9,6 +9,7 @@ struct FCabinLayout
 };
 static FCabinLayout CabinLayout(const FString& Model)
 {
+#include "AlderFleetLayout.inl"
     if(Model==TEXT("bike")||Model==TEXT("moped"))return {{-5,0,151},{42,0,108},91.,34.,58.,102.,0.,151.};
     if(Model==TEXT("camper"))return {{0,0,150},{55,0,105},210.,105.,153.,117.,12.,245.};
     if(Model==TEXT("uaz"))return {{104,-42,167},{151,-42,136},222.,97.,202.,139.,12.,205.,true,false};
@@ -24,9 +25,37 @@ struct FAvatarLimb
     UProceduralMeshComponent *Upper=nullptr,*Sleeve=nullptr,*Hand=nullptr;
     UProceduralMeshComponent *OpenPalm=nullptr,*Pointer=nullptr;
 };
+// Secondary motion during a stumble. Four end points, fixed substeps,
+// unilateral reach constraints and contacts against the sampled ground.
+struct FFallingLimb {
+    FVector Point=FVector::ZeroVector,Speed=FVector::ZeroVector;
+    bool Started=false;
+    FVector Advance(FVector Rest,FVector Joint,FVector Throw,double Reach,double Floor,double Delta){
+        if(!Started){Point=Rest;Speed=Throw;Started=true;}
+        double Remaining=FMath::Clamp(Delta,0.,.09);
+        while(Remaining>1.e-6){
+            const double Step=FMath::Min(1./90.,Remaining);Remaining-=Step;
+            Speed.Z-=981.*Step;
+            Point+=Speed*Step;
+            const FVector Offset=Point-Joint;
+            if(Offset.SizeSquared()>Reach*Reach){
+                const FVector Axis=Offset.GetSafeNormal();
+                Point=Joint+Axis*Reach;
+                Speed-=Axis*FMath::Max(0.,FVector::DotProduct(Axis,Speed));
+            }
+            if(Point.Z<Floor){
+                Point.Z=Floor;
+                Speed.Z=FMath::Abs(Speed.Z)*.19;
+                Speed.X*=.81;Speed.Y*=.81;
+            }
+        }
+        return Point;
+    }
+};
 struct FAvatarPose
 {
     FAvatarLimb Side[2];
+    FFallingLimb Loose[4];
     TArray<UPrimitiveComponent*> Parts;
     UProceduralMeshComponent *Head=nullptr,*Jacket=nullptr,*Held=nullptr;
     UProceduralMeshComponent *Spark=nullptr,*Lighter=nullptr,*Ember=nullptr,*Ash=nullptr;
@@ -44,7 +73,8 @@ struct FWetPrint{
     UProceduralMeshComponent* Mark=nullptr;
     double Born=0.;
 };
-FWetPrint Prints[8];
+FWetPrint Prints[40];
+UProceduralMeshComponent* Fragments=nullptr;
 int32 PrintIndex=0;
 double WetUntil=-1.;
 FVector LastPrintPos=FVector::ZeroVector;
@@ -54,7 +84,7 @@ bool bVapourLoaded=false;
 void ResetBody()
 {
     FirstPerson=FAvatarPose{};
-    DropDetails.Reset();
+    DropDetails.Reset();Fragments=nullptr;
     for(auto& Stamp:Prints)Stamp=FWetPrint{};
     PrintIndex=0;WetUntil=-1.;LastPrintPos=FVector::ZeroVector;
     Vapour=nullptr;bVapourLoaded=false;
@@ -87,13 +117,15 @@ void WetFootprint(const FVector& Position,const FQuat& Angle,double Now)
 {
     if(Now>WetUntil||FVector::DistSquared(Position,LastPrintPos)<2100.)return;
     LastPrintPos=Position;
-    auto& Stamp=Prints[PrintIndex];PrintIndex=(PrintIndex+1)%8;
+    auto& Stamp=Prints[PrintIndex];PrintIndex=(PrintIndex+1)%40;
     if(!Stamp.Mark){
         auto* Mist=VapourMaterial();if(!Mist)return;
         FBatch Sole;
-        for(int I=0;I<2;I++){
-            Sole.Blob(Canvas,{0,I==0?.02:-.10,0},{.05,I==0?.047:.079,.002},Ink(0x141C25),8,4,0.);
-            for(int J=0;J<3;J++)Sole.Box(Canvas,{0,(I?.0:.10)-.021*J,0},{.087,.012,.001},Ink(0x141C25));
+        for(int J=0;J<10;J++){
+            if(J==6)continue;
+            const double Width=J==0||J==9?.031:J>=5?.041:.052;
+            for(double Side:{-1.,1.})Sole.Box(Canvas,{Side*Width*.52,-.168+.028*J,0},
+                {Width,.019,.001},Ink(0x172537),Side*(J>6?-.24:.27));
         }
         Stamp.Mark=Emit(Sole);
         Stamp.Mark->SetMaterial(Canvas,Mist);Stamp.Mark->SetCastShadow(false);
@@ -261,13 +293,19 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     const double Time=Num(State,TEXT("elapsed"));
     const FString Ride=Str(Drive,TEXT("id"));
     const auto* Rig=Rigs.Find(Ride);
-    const bool bRider=Rig&&(Rig->Model==TEXT("bike")||Rig->Model==TEXT("moped"));
+    const bool bRider=Rig&&(Rig->Model==TEXT("bike")||Rig->Model==TEXT("moped")||Rig->Model==TEXT("quad"));
     const bool bInCar=Rig!=nullptr,bDriver=bInCar&&Str(Drive,TEXT("seat"))==TEXT("driver");
     const bool bBoot=bInCar&&Str(Drive,TEXT("seat"))==TEXT("boot");
     const auto Tennis=Obj(Person,TEXT("tennis")),Bath=Obj(Person,TEXT("bath"));
-    const bool bRelaxing=!Str(Player,TEXT("relax")).IsEmpty(),bSwimming=Flag(Player,TEXT("swimming"));
-    const bool bBoat=!Str(Player,TEXT("boat")).IsEmpty();
-    const bool bPlaying=Flag(Tennis,TEXT("active")),bBench=Flag(Bath,TEXT("seated"))||bRelaxing||bBoat;
+    const FString Activity=Str(Player,TEXT("leisure"));
+    const bool bTower=Activity==TEXT("climb")||Activity==TEXT("top")||Activity==TEXT("jump")||Activity==TEXT("dip");
+    const bool bJet=Activity==TEXT("jet");
+    const double KickAge=Time-Num(Player,TEXT("kickAt"),-1.);
+    const double ShotAge=Time-Num(Player,TEXT("shotAt"),-1.);
+    const double RollAge=Time-Num(Player,TEXT("rollAt"),-1.);
+    const bool bRelaxing=!Str(Player,TEXT("relax")).IsEmpty()||!Str(Player,TEXT("leisureSeat")).IsEmpty()||!Str(Player,TEXT("perch")).IsEmpty()||Num(Player,TEXT("bus"))>0.,bSwimming=Flag(Player,TEXT("swimming"))||Activity==TEXT("dip");
+    const bool bBoat=!Str(Player,TEXT("boat")).IsEmpty()||Flag(Player,TEXT("onLake"));
+    const bool bPlaying=Flag(Tennis,TEXT("active")),bBench=Flag(Bath,TEXT("seated"))||bRelaxing||(bBoat&&!bTower);
     const double FloorOffset=bInCar?0.:100.*Num(Player,TEXT("lift"));
     const bool bCrouch=Flag(Person,TEXT("crouched"))&&!bBench&&!bInCar&&!bSwimming&&!Flag(Player,TEXT("upstairs"));
     JPtr Car;
@@ -296,7 +334,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     const FVector Eyes=bFirst&&View?View->GetActorLocation():
         Frame.TransformPosition(bInCar?Seat:FVector(0,0,EyeHeight));
     if(bFirst){
-        if(!Flag(Bath,TEXT("inside"))&&(Weather==TEXT("rain")||Weather==TEXT("storm"))&&!bInCar)WetUntil=Time+5.;
+        if(!Flag(Bath,TEXT("inside"))&&(Winter||Weather==TEXT("rain")||Weather==TEXT("storm"))&&!bInCar&&Str(Player,TEXT("flat")).IsEmpty())WetUntil=Time+5.;
         const double WetFeet=Num(Bath,TEXT("wetFeet"));
         if(WetFeet>0.)WetUntil=FMath::Max(WetUntil,Time+WetFeet);
     }
@@ -325,6 +363,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         !Flag(Obj(Person,TEXT("fishing")),TEXT("active"))&&
         !Action.IsEmpty()&&Action==Str(Player,TEXT("emote"))&&T>0.&&T<1.;
     const bool bFall=bGesture&&!bInCar&&Action==TEXT("slip");
+    if(!bFall)for(auto& Bone:Actor.Loose)Bone.Started=false;
     const bool bDance=bGesture&&!bInCar&&Action==TEXT("dance");
     const bool bWave=bGesture&&Action==TEXT("wave"),bPoint=bGesture&&Action==TEXT("point");
     const bool bToast=bGesture&&Action==TEXT("cheers"),bClap=bGesture&&Action==TEXT("clap");
@@ -391,6 +430,11 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     }else if(bDrink){
         ItemRotation=Facing*FRotator(104.*LiftHand,0.,0.).Quaternion();
         Grip=FMath::Lerp(Low,Mouth-ItemRotation.GetUpVector()*20.,LiftHand);
+        if(Action==TEXT("edge")){
+            const double Drop=19.*Ease(.35,.52,T)*(1.-Ease(.56,.76,T));
+            const FVector Edge=Actor.Origin+Front*FMath::Min(67.,100.*Num(Gesture,TEXT("reach")))+Up*(100.*Num(Gesture,TEXT("h"))-Drop);
+            Grip=FMath::Lerp(Grip,Edge,Pulse);
+        }
         BasePos=Grip-ItemRotation.GetUpVector()*11.;
     }else if(Item==TEXT("cigarette")){
         Grip=FMath::Lerp(Low,Mouth+Right*2.+Front*2.,LiftHand)-Up*Ash*4.;
@@ -425,10 +469,19 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         const double Rise=Actor.Walk*FMath::Max(0.,-FMath::Cos(Actor.Stride)*Side);
         const FVector Hip=Hips+Right*(Side*10.);
         FVector FootPos=Actor.Origin+Right*(Side*11.)+Actor.Velocity*(Step*(bRunning?32.:22.));
-        const double FootGround=bInCar||bBench?0.:Owner->GroundAt(FootPos.X,FootPos.Y)+FloorOffset;
+        const double FootGround=bInCar||bBench?0.:bTower?Actor.Origin.Z:Owner->GroundAt(FootPos.X,FootPos.Y)+FloorOffset;
         FootPos.Z=FootGround+7.4+Rise*(bRunning?18.:11.)+Jump;
         double ToePitch=-Rise*14.;
+        if(Activity==TEXT("jump")){
+            FootPos+=Front*9.+Up*7.;ToePitch=-24.;
+        }
+        if(I&&KickAge>=0.&&KickAge<.42&&!bInCar&&!bBench){
+            const double Reach=FMath::Sin(PI*FMath::Sqrt(KickAge/.42));
+            FootPos+=Front*(49.*Reach)+Up*(29.*Reach);ToePitch-=12.*Reach;
+        }
         if(bBench)FootPos=Centre+Front*40.+Right*(Side*14.)-Up*(bRelaxing?109.:115.);
+        if(bJet)FootPos=Actor.Origin+Front*31.+Right*(Side*31.)+Up*17.;
+        if(Activity==TEXT("raft"))FootPos=Actor.Origin+Front*72.+Right*(Side*16.)+Up*62.;
         if(bSwimming){
             FootPos=Hip-Front*(46.+18.*Step)-Up*(52.-18.*Step);
             ToePitch=-52.;
@@ -459,8 +512,8 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
             ToePitch+=12.*K;
         }
         if(bFall){
-            const double Kick=Fall*FMath::Sin(T*42.+I*PI);
-            FootPos=FMath::Lerp(FootPos,Actor.Origin+Right*(Side*20.)+Front*48.+Up*(28.+17.*Kick),Fall);
+            const FVector LooseFoot=Actor.Loose[I].Advance(FootPos,Hip,Right*(Side*60.)+Front*177.+Up*(212.+Side*46.),86.,FootGround+7.,Dt);
+            FootPos=FMath::Lerp(FootPos,LooseFoot,Fall);
             ToePitch+=Fall*69.;
         }
         const FVector Knee=BendJoint(Hip,FootPos,Front+Right*(Side*.14)+Up*Fall,43.,44.);
@@ -469,8 +522,8 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         const FQuat ShoeAngle=Facing*FRotator(ToePitch,Side*7.,0).Quaternion();
         Limb.Shoe->SetWorldLocationAndRotation(FootPos,ShoeAngle);
         if(Limb.Contact){
-            Limb.Contact->SetHiddenInGame(bBench||bInCar||bSwimming||bPiggyback||Fall>.1);
-            if(!bBench&&!bInCar&&!bSwimming&&!bPiggyback&&Fall<=.1){
+            Limb.Contact->SetHiddenInGame(bTower||bBench||bInCar||bSwimming||bPiggyback||Fall>.1);
+            if(!bTower&&!bBench&&!bInCar&&!bSwimming&&!bPiggyback&&Fall<=.1){
                 const FVector Grounded(FootPos.X,FootPos.Y,FootGround+.59);
                 const double Width=FMath::Clamp(1.-Rise*.35-Jump*.01,.36,1.);
                 Limb.Contact->SetWorldTransform(FTransform(Facing,Grounded+Front*5.,FVector(Width,Width,1.)));
@@ -495,7 +548,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         if(bCrate&&!bInCar)Palm=Grip+Right*(Side*21.);
         else if(I&&Actor.Held&&!bCrate)Palm=Grip+Right*(bDrink?3.:1.8)-Up*(Item==TEXT("cigarette")?2.:0.);
         else if(!I&&bIgnite)Palm=Spark-Up*5.-Right*2.;
-        else if(!I&&Action==TEXT("open")&&bDrink)Palm=FMath::Lerp(Palm,Grip+Up*20.,Pulse);
+        else if(!I&&(Action==TEXT("open")||Action==TEXT("edge"))&&bDrink)Palm=FMath::Lerp(Palm,Grip+Up*20.,Pulse);
         else if(I&&Action==TEXT("toss"))Palm+=Front*32.*Pulse+Up*30.*Pulse;
         else if(I&&Action==TEXT("place"))Palm=FMath::Lerp(Palm,Centre+Front*44.-Up*33.,Pulse);
         if(I&&bPlaying){
@@ -504,11 +557,22 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
                 Palm=FVector(X,Y,Owner->GroundAt(X,Y)+100*Num(GripData,TEXT("h")));
             }
         }
+        if(ShotAge>=0.&&ShotAge<.49&&Item.IsEmpty()&&!bInCar)
+            Palm=FMath::Lerp(Palm,Shoulder+Right*(Side*3.)+Front*41.+Up*39.,1.-Ease(.08,.49,ShotAge));
+        if(I&&RollAge>=0.&&RollAge<.57&&Item.IsEmpty()&&Activity==TEXT("aim"))
+            Palm=FMath::Lerp(Palm,Shoulder+Right*5.+Front*(53.*FMath::Sin(PI*RollAge/.57))
+                -Up*(56.*FMath::Cos(PI*RollAge/.57)),1.-Ease(.32,.57,RollAge));
+        if(bJet&&Item.IsEmpty())Palm=Actor.Origin+Front*59.+Right*(Side*29.)+Up*(82.+Num(Player,TEXT("jetSpeed"))*.28);
+        if(Activity==TEXT("jump"))Palm=Shoulder+Right*(Side*45.)+Front*25.+Up*23.;
+        if(I&&Flag(Player,TEXT("dribbling"))&&Item.IsEmpty())
+            Palm=Actor.Origin+Front*31.+Right*34.+Up*(91.+25.*FMath::Abs(FMath::Sin(Time*5.25)));
         if(bSwimming){
             const double Phase=Time*4.8;
             Palm=Shoulder+Right*(Side*(17.+14.*FMath::Sin(Phase)))+
                 Front*(26.+21.*FMath::Cos(Phase))-Up*(8.+6.*FMath::Sin(Phase));
         }
+        if(bInCar&&!bBoot&&!bRider&&Flag(Drive,TEXT("armOut"))&&Flag(Car,TEXT("windows"))&&(((bDriver?Layout.Eye.Y:-Layout.Eye.Y)>0.)==(I!=0)))
+            Palm=Frame.TransformPosition(FVector(Layout.Eye.X+19.,Side*(Layout.HalfWidth+9.),Layout.Eye.Z-31.+FMath::Sin(Time*2.)*1.9));
         if(bFishing)Palm=FishingHand(Person,I!=0);
         double PalmRoll=0.,PalmYaw=0.;
         bool bFlat=false,bFinger=false;
@@ -529,7 +593,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
                 Goal=Shoulder+Front*(19.+13.*Side*FMath::Cos(Beat))+Right*(Side*26.)+
                     Up*(10.+26.*Side*FMath::Sin(Beat));
             }else if(bFall){
-                Goal=Shoulder+Right*(Side*38.)+Front*7.+Up*(17.+12.*FMath::Sin(T*33.));
+                Goal=Actor.Loose[I+2].Advance(Palm,Shoulder,Right*(Side*153.)-Front*115.+Up*292.,64.,FootGround+5.,Dt);
                 bFlat=true;
             }else if(bToast&&I&&!bCrate)Goal=Grip;
             if(bHandsFree&&!(bPoint&&I)&&!(bWave&&I)&&!bClap&&!bDance&&!bFall)
@@ -583,7 +647,7 @@ void UpdateCigarette(FAvatarPose& Actor,const JPtr& Smoke,const JPtr& Car,double
     }
     const bool Open=Car&&Flag(Car,TEXT("windows"));
     const double Draft=Open?12.+FMath::Abs(Num(Car,TEXT("speed")))*1.8:0.;
-    const FVector Wind=Car?(Right-Front*.45)*Draft:FVector(4.,14.,0.);
+    const FVector Wind=Car?(Right-Front*.45)*Draft:FVector(5.+7.*FMath::Sin(Time*.32),13.+8.*FMath::Sin(Time*.12),0.);
     for(int I=0;I<Actor.Smoke.Num();I++){
         auto* Cloud=Actor.Smoke[I];
         const bool bStream=I<5,bBreath=I>=5&&I<9;
@@ -603,7 +667,21 @@ void UpdateCigarette(FAvatarPose& Actor,const JPtr& Smoke,const JPtr& Car,double
 void UpdateBody(const JPtr& State,float Dt)
 {
     const double Clock=Num(State,TEXT("elapsed"));
-    for(auto& Stamp:Prints)if(Stamp.Mark&&Clock-Stamp.Born>6.)Stamp.Mark->SetHiddenInGame(true);
+    const auto Broken=Obj(State,TEXT("shatter"));
+    if(Broken){
+        if(!Fragments){
+            FBatch Shards;FRandomStream R(95);
+            for(int32 I=0;I<19;++I){
+                const FVector P(R.FRandRange(-.49f,.49f),R.FRandRange(-.36f,.42f),.006);
+                Shards.Face(Glass,P,P+FVector(.048,.011,.019),P+FVector(-.015,.035,0.),FVector::UpVector,Ink(I%2?0x77633F:0xA7AE8E));
+            }
+            Fragments=Emit(Shards);Fragments->SetCastShadow(false);
+        }
+        const double X=100.*Num(Broken,TEXT("x")),Z=-100.*Num(Broken,TEXT("z"));
+        Fragments->SetWorldLocation(FVector(Z,X,Owner->GroundAt(Z,X)+100.*Num(Broken,TEXT("h"))+1.));
+    }
+    if(Fragments)Fragments->SetVisibility(Broken.IsValid());
+    for(auto& Stamp:Prints)if(Stamp.Mark&&Clock-Stamp.Born>(Winter?28.:6.))Stamp.Mark->SetHiddenInGame(true);
     auto* PC=Owner->GetWorld()->GetFirstPlayerController();
     AActor* View=PC?PC->GetViewTarget():nullptr;
     const auto Person=Obj(State,TEXT("player"));

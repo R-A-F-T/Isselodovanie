@@ -2,7 +2,7 @@
 from pathlib import Path
 import unreal
 
-MATERIALS = ('Stone','Soil','Bark','Timber','Steel','Leaf','Water','Ice','Canvas','Glass','Foam')
+MATERIALS = ('Meadow','Asphalt','Stone','Soil','Bark','Timber','Steel','Leaf','Water','Ice','Canvas','Glass','Foam')
 ASSET_DIR = '/Game/Alder'
 COVER = ASSET_DIR+'/MenuKey'
 AUDIO = {'S_V8Engine':'V8Engine.mp3','S_TennisHit':'TennisHit.mp3'}

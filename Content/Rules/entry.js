@@ -18,7 +18,7 @@
     return others(s).some(p=>p.drive.id===id&&p.drive.seat===seat);
   }
   function vehicle(s,id,part){
-    if(s.player.boat||s.player.riding||s.player.transit||s.player.upstairs||s.player.relax||s.player.swimming||s.fishing?.active)
+    if(s.player.flat||s.player.bus||s.player.leisure||s.player.perch||s.player.boat||s.player.riding||s.player.transit||s.player.upstairs||s.player.relax||s.player.swimming||s.fishing?.active)
       return fail('Сначала завершите занятие.');
     const targetSeat=part==='switch-seat'?(s.drive.seat==='driver'?'passenger':'driver'):
       !s.drive.id&&part==='seat'?'driver':!s.drive.id&&part==='passenger'?'passenger':'';
@@ -185,8 +185,8 @@
       const p=peers.get(id);
       if(!p)return '';
       const view=snapshot(p.state);
-      view.state.drops=view.state.drops.map(({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open,rollDegrees})=>
-        ({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open,rollDegrees}));
+      view.state.drops=view.state.drops.map(({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open,shelf,rollDegrees})=>
+        ({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open,shelf,rollDegrees}));
       return JSON.stringify(view);
     }
   };

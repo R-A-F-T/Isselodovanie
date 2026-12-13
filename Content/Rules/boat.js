@@ -89,7 +89,7 @@
       if(b.driver)b.guest=p.id;else b.driver=p.id;
       Object.assign(p,{boat:b.id,dockX:b.dx,dockZ:b.dz,heading:b.heading});
       s.crouched=false;seat(s,b);
-      return ok(b.driver===p.id?'W/S — тяга · A/D — руль · J — причал и удочка':'Пассажир · на стоянке можно рыбачить');
+      return ok(b.driver===p.id?'W/S — тяга · A/D — руль · удерживайте E — причал и удочка':'Пассажир · на стоянке можно рыбачить');
     }
     if(id==='boat-exit'){leave(s,w);return ok('На берегу.');}
     if(others.some(q=>q.player.boat===b.id&&q.fishing?.active))return no('Друг рыбачит. Дождитесь, пока он уберёт удочку.');

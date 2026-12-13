@@ -11,7 +11,7 @@ void AAlderController::EndUse(){
 }
 bool AAlderController::InActivity()const{
     const auto P=Child(State,TEXT("player"));
-    return Bool(P,TEXT("riding"))||!String(P,TEXT("boat")).IsEmpty()||Bool(P,TEXT("upstairs"))||Bool(P,TEXT("swimming"))||Child(P,TEXT("transit")).IsValid()
+    return !String(P,TEXT("flat")).IsEmpty()||Number(P,TEXT("bus"))>0.||Bool(P,TEXT("onLake"))||!String(P,TEXT("leisure")).IsEmpty()||!String(P,TEXT("perch")).IsEmpty()||Bool(P,TEXT("riding"))||!String(P,TEXT("boat")).IsEmpty()||Bool(P,TEXT("upstairs"))||Bool(P,TEXT("swimming"))||Child(P,TEXT("transit")).IsValid()
         ||!String(P,TEXT("relax")).IsEmpty()||Bool(Child(State,TEXT("fishing")),TEXT("active"));
 }
 bool AAlderController::IsOptical()const{
@@ -19,7 +19,10 @@ bool AAlderController::IsOptical()const{
     return Id==TEXT("camera")||Id==TEXT("field_bow")||Id==TEXT("field_tool")||Id==TEXT("field_zoom");
 }
 FString AAlderController::HandHint()const{
-    if(!State||AtTable()||!String(Child(State,TEXT("player")),TEXT("boat")).IsEmpty()||Bool(Child(State,TEXT("club")),TEXT("active"))
+    const auto Activity=String(Nearest,TEXT("id"));
+    if(!String(Child(State,TEXT("player")),TEXT("leisure")).IsEmpty()||Activity==TEXT("le-dribble")
+        ||Activity==TEXT("le-foot")||Activity==TEXT("le-race")||Activity==TEXT("le-basket")||Activity==TEXT("perch"))return {};
+    if(!State||AtTable()||Bool(Child(State,TEXT("club")),TEXT("active"))
         ||Bool(Child(State,TEXT("fishing")),TEXT("active")))return {};
     const FString Id=String(State,TEXT("held"));
     const auto Smoke=Child(State,TEXT("smoke")),Hand=Child(State,TEXT("hand"));
@@ -53,7 +56,7 @@ void AAlderController::PhotoKey(){
     const FString Dir=FPaths::ProjectSavedDir()/TEXT("Photos");
     if(!IFileManager::Get().MakeDirectory(*Dir,true)){Tell(TEXT("Не удалось создать альбом."));return;}
     const FString Name=FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"))+
-        TEXT("_")+FGuid::NewGuid().ToString().Left(5)+TEXT(".png");
+        TEXT("_")+FGuid::NewGuid().ToString().Left(5)+FString::Printf(TEXT("_x%d_z%d.png"),int32(FMath::RoundToInt(Number(Child(State,TEXT("player")),TEXT("x")))),int32(FMath::RoundToInt(Number(Child(State,TEXT("player")),TEXT("z")))));
     FScreenshotRequest::RequestScreenshot(Dir/Name,false,false,false);
     Tell(TEXT("Фото · Saved/Photos/")+Name,3.f);NextPhoto=Now+.5;
 }
@@ -61,4 +64,12 @@ void AAlderController::SelfieKey(){
     if(Panel!=TEXT("Play")||AtTable()||InActivity()||!String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty())return;
     bSelfie=!bSelfie;
     if(bSelfie)Tell(TEXT("N или ЛКМ — сделать фото  ·  Y — выйти из селфи"),3.f);
+}
+
+void AAlderController::StartGroupPhoto(){
+    if(InActivity()||AtTable()||!String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty()){
+        Tell(TEXT("Для общего фото встаньте на землю."));return;
+    }
+    OpenPanel(TEXT("Play"));bSelfie=true;LastCount=0;GroupAt=FPlatformTime::Seconds()+5.;
+    if(InRoom())Perform(TEXT("phone"),TEXT("photo"));
 }

@@ -1,10 +1,22 @@
     void Phone(AAlderController* C,const Column& List)
     {
+        if(Atlas->AlbumOpen){Album(C,List);return;}
         const auto Screen=Child(C->State,TEXT("phone"));
         auto Status=SNew(SHorizontalBox);
         Append(Status,Label(Clock(C->State),24,Paper,true),true);
         Append(Status,Label(C->InRoom()?TEXT("LAN"):TEXT("Автономно"),12,Aqua,true));
         Add(List,Status,7);
+        auto Travel=SNew(SHorizontalBox);
+        Append(Travel,Button(TEXT("Куда поехать"),[this,C]{ShowDirectory(C,EPlace::Fun);},true),true);
+        Append(Travel,Button(TEXT("Мои места"),[this,C]{ShowDirectory(C,EPlace::Saved);}),true);
+        Add(List,Travel,3);
+        auto Camera=SNew(SHorizontalBox);
+        Append(Camera,Button(TEXT("Альбом"),[this]{
+            Atlas->OpenAlbum();Dirty=true;
+            if(Scroll)Scroll->SetScrollOffset(0);
+        }),true);
+        Append(Camera,Button(TEXT("Общее фото · 5 с"),[C]{C->StartGroupPhoto();}));
+        Add(List,Camera,3);
         Add(List,Label(Str(Screen,TEXT("title")),18,Copper,true),5);
         Add(List,Label(Str(Screen,TEXT("sub")),13,Muted),4);
         for(const auto& V:Array(Screen,TEXT("rows"))){
@@ -93,11 +105,11 @@
         Append(Head,Label(Equipped?FString(TEXT("В РУКЕ")):Left,11,Mark,true),true);
         Append(Head,Label(CountText,11,Muted,true));
         Add(Tile,Head,0);
-        auto Icon=SNew(SThingIcon).Controller(C).TypeId(Type).Uid(Id).Caption(Title).Side(58).Visibility(EVisibility::Visible);
+        auto Icon=SNew(SThingIcon).Controller(C).TypeId(Type).Uid(Id).Caption(Title).Side(78).Visibility(EVisibility::Visible);
         Tile->AddSlot().FillHeight(1).HAlign(HAlign_Center).VAlign(VAlign_Center)[Icon];
         Add(Tile,Button(Title,[C,Id]{C->ItemAction(TEXT("hold"),Id);},Equipped),0);
         const auto Color=Equipped?RGB(76,56,35):RGB(39,41,44);
-        return SNew(SBox).HeightOverride(139)[Box(Tile,Color,FMargin(8,7))];
+        return SNew(SBox).HeightOverride(150)[Box(Tile,Color,FMargin(8,7))];
     }
     void PocketGrid(AAlderController* C,const Column& List)
     {
@@ -110,9 +122,10 @@
         for(const auto& V:Items){
             const auto Instance=Obj(V);
             const auto Type=Str(Instance,TEXT("item"));
-            const bool Pocket=Type==TEXT("cigarette")||Type==TEXT("cigarettes")||Type==TEXT("lighter")||
-                Type==TEXT("lamp")||Type==TEXT("coupon")||Type==TEXT("trophy")||Type==TEXT("feather")||Type==TEXT("lucky_charm")||Type==TEXT("case_rod");
-            if((BagTab==1&&!Pocket)||(BagTab==2&&Pocket))continue;
+            const auto Metadata=Child(Child(C->Definitions,TEXT("items")),Type);
+            const bool Food=Type==TEXT("beer_crate")||Type==TEXT("water")||Type==TEXT("fish")||Type==TEXT("berries")||
+                Type==TEXT("mushroom")||Num(Metadata,TEXT("alcohol"))>0.f||!Str(Metadata,TEXT("verb")).IsEmpty();
+            if((BagTab==1&&!Food)||(BagTab==2&&Food))continue;
             if(Stackable(Type)){
                 if(Shown.Contains(Type))continue;
                 Shown.Add(Type);
