@@ -31,7 +31,7 @@ bool SaveLandmark(UProceduralMeshComponent *Source, const FString &Name)
     Model.BuildSettings.bRecomputeTangents = false;
     Model.BuildSettings.bGenerateLightmapUVs = false;
     Model.BuildSettings.DistanceFieldResolutionScale = 1.5f;
-    Mesh->NaniteSettings.bEnabled = true;
+    Mesh->GetNaniteSettings().bEnabled = true;
 
     FMeshDescription Description;
     FStaticMeshAttributes Attr(Description);

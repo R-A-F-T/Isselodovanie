@@ -274,23 +274,23 @@ void BuildTown(){
     // The market forecourt connects the crossing, bakery and arcade. Keep
     // furniture out of the doorway and off the shoppers' return routes.
     FRandomStream Local(Seed^0x416A594E);
-    FBatch Garden;
+    FBatch CourtyardMesh;
     constexpr double Trees[][2]={{146,-66},{148,-69},{163,-68},{181,-68},
         {165,-98},{182,-98},{185,-104},{147,-101},{144.8,-73},{188,-65}};
     for(const auto& Tree:Trees){
         const auto Root=Foot(Tree[0],Tree[1],-.072);
-        PaperBirch(Garden,Root,Local.FRandRange(5.3f,9.1f),Local,true);
+        PaperBirch(CourtyardMesh,Root,Local.FRandRange(5.3f,9.1f),Local,true);
         SolidTrees.Add(FVector(Tree[0],Tree[1],.154));
-        Garden.Rod(Concrete,Root,Root+Lift(.19),.716,.69,12,Ink(0xA79C83));
-        Garden.Rod(Soil,Root+Lift(.19),Root+Lift(.205),.62,.62,12,Ink(0x6B513C));
+        CourtyardMesh.Rod(Concrete,Root,Root+Lift(.19),.716,.69,12,Ink(0xA79C83));
+        CourtyardMesh.Rod(Soil,Root+Lift(.19),Root+Lift(.205),.62,.62,12,Ink(0x6B513C));
         for(int I=0;I<8;I++){
             const double Phi=I*PI/4.;
             const FVector BasePoint=Root+FVector(.44*FMath::Cos(Phi),.44*FMath::Sin(Phi),.18);
-            GroundPlant(Garden,BasePoint,Local,false);
-            Garden.Blob(Canvas,BasePoint+Lift(.191),{.085,.082,.054},Ink(I%2?0xA73D3E:0xE2B546),6,4,.13);
+            GroundPlant(CourtyardMesh,BasePoint,Local,false);
+            CourtyardMesh.Blob(Canvas,BasePoint+Lift(.191),{.085,.082,.054},Ink(I%2?0xA73D3E:0xE2B546),6,4,.13);
         }
     }
-    auto* GardenMesh=Emit(Garden);GardenMesh->SetCullDistance(27700.f);BirchGroves.Add(GardenMesh);
+    auto* GardenMesh=Emit(CourtyardMesh);GardenMesh->SetCullDistance(27700.f);BirchGroves.Add(GardenMesh);
     // Sidewalk seams, chipped corners, curb stones, access ramps and crossings
     // are laid on the same height field as the street, even on the outer grid.
     FBatch PavingMesh;
