@@ -41,9 +41,9 @@ def locate(explicit=None):
         version=candidate/'Engine/Build/Build.version'
         if version.is_file():
             data=json.loads(version.read_text(encoding='utf-8-sig'))
-            if (data.get('MajorVersion'),data.get('MinorVersion',0))>=(5,5) and data['MajorVersion']==5:
+            if (data.get('MajorVersion'),data.get('MinorVersion',0))>=(5,8) and data['MajorVersion']==5:
                 return candidate
-    raise RuntimeError('Не найдена установка Unreal Engine 5. Укажите папку движка через UE_ROOT или --engine.')
+    raise RuntimeError('Не найдена установка Unreal Engine 5.8 или новее. Укажите папку движка через UE_ROOT или --engine.')
 
 def checked(args):
     args=list(map(str,args))
@@ -51,8 +51,8 @@ def checked(args):
     subprocess.run(args,cwd=ROOT,check=True)
 
 def main():
-    p=argparse.ArgumentParser(description='A Long Life / Unreal Engine 5')
-    p.add_argument('action',choices=['play','editor','package','test'],nargs='?',default='play')
+    p=argparse.ArgumentParser(description='Где-то на Урале / Unreal Engine 5.8')
+    p.add_argument('action',choices=['play','editor','package','test','review'],nargs='?',default='play')
     p.add_argument('--engine',help='папка установки UE, содержащая Engine')
     p.add_argument('--ready',action='store_true',help='быстрый запуск уже собранного проекта без сборки и импорта')
     args=p.parse_args()
@@ -105,6 +105,20 @@ def main():
         result=json.loads(index.read_text(encoding='utf-8-sig'))
         if not result.get('succeeded') or result.get('failed') or result.get('notRun'):
             raise RuntimeError('Автотесты UE не подтвердили успешный результат: '+str(report))
+    elif args.action=='review':
+        # The development controller writes to an isolated profile, then exits.
+        directory=ROOT/'Saved/VehicleReview'
+        directory.mkdir(parents=True,exist_ok=True)
+        names=('lada-cockpit','lada-steering','lada-exterior','skyline-cockpit','skyline-exterior',
+               'road-monument','niva-cockpit','uaz-cockpit','first-person','smoke','steam','table')
+        shots=[directory/f'{i:02}-{name}.png' for i,name in enumerate(names,1)]
+        previous={p:p.stat().st_mtime_ns for p in shots if p.is_file()}
+        checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode',
+                 '-game','-windowed','-ResX=1440','-ResY=900','-AlderVehicleReview','-unattended','-nop4'])
+        missing=[p.name for p in shots if not p.is_file() or p.stat().st_size<100
+                 or previous.get(p)==p.stat().st_mtime_ns]
+        if missing:raise RuntimeError('Не получены новые кадры для проверки — '+', '.join(missing))
+        print('Кадры для проверки —',directory)
     elif args.action=='play':
         checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode','-game','-windowed','-ResX=1440','-ResY=900'])
     else:

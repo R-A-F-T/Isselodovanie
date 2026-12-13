@@ -35,7 +35,7 @@ public:
     FName Panel = TEXT("Title");
     int32 Revision = 0;
     TSharedPtr<FJsonObject> State, WorldData, Definitions, Objective, Nearest;
-    TArray<TSharedPtr<FJsonValue>> Actions, Recipes;
+    TArray<TSharedPtr<FJsonValue>> Actions;
 
     void StartLife(bool bContinue);
     void OpenPanel(FName NextPanel);
@@ -46,6 +46,11 @@ public:
     TSharedPtr<FJsonObject> Perform(FString Kind, FString Id);
     void SaveLife();
     void ItemAction(FString Command,FString Id=FString());
+    void HostGame();
+    void JoinGame(FString Address);
+    void LeaveGame();
+    bool InRoom() const;
+    bool IsGuest() const;
     void ImportMusic();
     void OpenMusicFolder();
 
@@ -78,6 +83,41 @@ private:
     TSharedPtr<FJsonValue> Call(const FString& Name, const TArray<TSharedPtr<FJsonValue>>& Arguments = {});
     bool LoadLife(const FString& Serialized);
     bool Refresh();
+    bool AcceptSnapshot(const TSharedPtr<FJsonObject>& Snapshot);
+    bool AtTable() const;
+    bool Seated() const;
+    TSharedPtr<FJsonObject> TargetUnderCursor() const;
+    void ApplyFrameLimit(int32 Target);
+    int32 FrameLimit=0, GuestFrameLimit=60;
+    bool bAtTable=false, bOnBench=false;
+    int32 LastHit=0, LastBounce=0;
+    double LastSteam=0., LastWet=0., LastGesture=-1., LastHorn=-1.;
+    void SoundEvents();
+    // LAN rooms run one simulation on the listen host. Only the owning
+    // connection can submit input for this controller.
+    AAlderController* ListenHost() const;
+    FString PeerId;
+    bool bWaitingForAck=false, bGuestDirty=false;
+    double NextSnapshot=0., NextInput=0., NextRoomUI=0., NextCommand=0.;
+    int32 GuestInputSequence=0, ReceivedSequence=-1;
+    void PublishRoom(double Now);
+    // Remote poses interpolate between acknowledgements while local mouse look stays immediate.
+    struct FRoomPose
+    {
+        TSharedPtr<FJsonObject> Object;
+        FVector From,To;
+    };
+    TArray<FRoomPose> RoomPoses;
+    TArray<uint8> RoomBytes;
+    double PoseStart=0.,PoseDuration=.05;
+    void InterpolateRoom(double Now);
+    void DetachGuest();
+    UFUNCTION(Server,Reliable) void ServerEnterRoom();
+    UFUNCTION(Server,Unreliable) void ServerSendControls(int32 Sequence, int32 Bits, float Yaw);
+    UFUNCTION(Server,Reliable) void ServerRequestAction(const FString& Kind, const FString& A, const FString& B);
+    UFUNCTION(Client,Reliable) void ClientRoomSnapshot(const TArray<uint8>& Part, int32 RawSize, bool bFirstChunk, bool bFinalChunk);
+    UFUNCTION(Client,Reliable) void ClientActionResult(bool bOk,const FString& Message);
+    UFUNCTION(Server,Reliable) void ServerRoomAck();
     void ReadSlot();
     void SetFailure(const FString& Message);
     void Tell(const FString& Message, float Seconds = 4.5f);
@@ -107,7 +147,13 @@ private:
 #endif
     void BagKey();
     void MapKey();
-    void JournalKey();
-    void SkillsKey();
+    void TennisKey();
+    void PlaceKey();
+    void AshKey();
+    void StubKey();
+    void GiveKey();
+    void RecoverKey();
+    void SlotOne(); void SlotTwo(); void SlotThree(); void SlotFour();
+    void UseSlot(const TCHAR* Id);
     void TogglePanel(FName Target);
 };

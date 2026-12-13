@@ -18,6 +18,8 @@ public:
     void SetEnabled(bool bNewValue);
     void UpdateMix(const FString& Season, const FString& Weather, double Hour, double X, double Z, bool bDanger, bool bMoving, bool bSprinting, bool bMenu, bool bDriving, double VehicleSpeed, double Rpm=850);
     void Interaction(const FString& Kind, const FString& Id);
+    void LocalAcoustics(const FString& Model,const FString& Surface,bool bOpen,bool bInside,double Throttle);
+    void SetStation(double Time,float Gain);
     void Pump();
     FString ToggleRadio(bool bDriving);
     FString ImportRadio();
@@ -47,6 +49,11 @@ private:
     float RainTarget = 0.0f, WindTarget = .3f, Rain = 0.f, Wind = 0.f, Bed = 0.f, River = 0.f;
     float Strike = 0.f, StrikeHz = 0.f, Step = 0.f, MusicAmp = 0.f, PitchHz = 164.f, Water = 0.f, Engine = 0.f, EngineHz = 45.f, Horn = 0.f;
     double Clock = 0., NextNote = .45, NextStep = 0., VoicePhase = 0., BellPhase = 0., OverPhase = 0.;
+    float Outside=1.f, Tyre=0.f, Loose=0.f, Load=0.f, Timbre=1.f;
+    float Crash=0.f, Mist=0.f, Splash=0.f, Click=0.f, Breath=0.f;
+    double MotorPhase=0.;
+    double StationClock=-1., StationRate=1.;
+    float StationLevel=0.f, StationTarget=0.f;
     uint32 NoiseState = 887219u;
     void RenderBlock(TArray<int16>& Out);
 };

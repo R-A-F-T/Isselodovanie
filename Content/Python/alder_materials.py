@@ -9,7 +9,67 @@ SURFACES = ('Stone', 'Soil', 'Bark', 'Timber', 'Steel', 'Leaf',
 # must be saved before cook because the meshes and their overrides are placed at runtime.
 LANDMARK_SURFACES = {'Stone', 'Timber', 'Steel', 'Water', 'Foam', 'Glass', 'Canvas'}
 
+def build_vapour():
+    """Small unlit vertex-colour shader shared by smoke, steam and glass."""
+    lib = u.EditorAssetLibrary
+    name = 'M_Alder_Vapour'
+    path = ROOT + '/' + name
+    graph = u.MaterialEditingLibrary
+    if lib.does_asset_exist(path):
+        material = lib.load_asset(path)
+        if lib.get_metadata_tag(material, 'AlderVapourVersion') == '1':
+            return
+        graph.delete_all_material_expressions(material)
+    else:
+        lib.make_directory(ROOT)
+        material = u.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, ROOT, u.Material, u.MaterialFactoryNew())
+    material.set_editor_property('blend_mode', u.BlendMode.BLEND_TRANSLUCENT)
+    material.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
+
+    def node(kind, x, y):
+        return graph.create_material_expression(material, kind, x, y)
+
+    def link(a, output, b, slot):
+        if not graph.connect_material_expressions(a, output, b, slot):
+            raise RuntimeError('Cannot connect vapour shader at ' + slot)
+
+    colour = node(u.MaterialExpressionVertexColor, -1050, 0)
+    tint = node(u.MaterialExpressionVectorParameter, -1050, -180)
+    tint.set_editor_property('parameter_name', 'Color')
+    tint.set_editor_property('default_value', u.LinearColor(1, 1, 1, 1))
+    mix = node(u.MaterialExpressionMultiply, -520, -100)
+    link(colour, '', mix, 'A')
+    link(tint, '', mix, 'B')
+    density = node(u.MaterialExpressionScalarParameter, -1050, 245)
+    density.set_editor_property('parameter_name', 'Opacity')
+    density.set_editor_property('default_value', .18)
+    opacity = node(u.MaterialExpressionMultiply, -680, 240)
+    link(colour, 'A', opacity, 'A')
+    link(density, '', opacity, 'B')
+    rim = node(u.MaterialExpressionFresnel, -1040, 475)
+    rim.set_editor_property('exponent', 1.0)
+    soft = node(u.MaterialExpressionOneMinus, -690, 475)
+    link(rim, '', soft, '')
+    final = node(u.MaterialExpressionMultiply, -355, 310)
+    link(opacity, '', final, 'A')
+    link(soft, '', final, 'B')
+    for expr, prop in ((mix, u.MaterialProperty.MP_EMISSIVE_COLOR),
+                       (final, u.MaterialProperty.MP_OPACITY)):
+        if not graph.connect_material_property(expr, '', prop):
+            raise RuntimeError('Cannot link vapour shader output')
+    graph.recompile_material(material)
+    lib.set_metadata_tag(material, 'AlderVapourVersion', '1')
+    if not lib.save_loaded_asset(material, False):
+        raise RuntimeError('Cannot save vapour material')
+
+
 def build():
+    try:
+        build_vapour()
+    except Exception as error:  # UE reflection can also throw a base Python Exception.
+        # Foliage and road materials remain usable on older editor toolchains.
+        u.log_warning('Vapour disabled: ' + str(error))
     lib=u.EditorAssetLibrary
     revision='2'
     def complete(path):

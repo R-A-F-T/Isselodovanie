@@ -40,25 +40,46 @@ double LakeRadius(double X,double Y) {
                       FMath::Sqrt(FMath::Square((X-67)/49.)+FMath::Square((Y+41)/9.)));
 }
 constexpr double WaterLevel=-.6,DeckZ=1.86;
+// The outer terrain is a grid of 24 m cells. Interpolate each axis separately
+// to match the actual grid faces at arbitrary wheel or prop positions. The
+// original central 288 m patch has a flat common edge with this wider grid.
+double FieldProfile(double Coord) {
+    const double T=FMath::Max(0.,FMath::Abs(Coord)-144.)/24.;
+    const double I=FMath::FloorToDouble(T);
+    auto Sample=[](double K){return 3.65*(1.-FMath::Cos(K*.228))+1.6*(1.-FMath::Cos(K*.36));};
+    return FMath::Lerp(Sample(I),Sample(I+1.),T-I);
+}
 double Terrain(double X,double Y) {
-    const double Distance=FMath::Sqrt(X*X+Y*Y);
+    const double Edge=FMath::Max(FMath::Abs(X),FMath::Abs(Y));
+    if(Edge>=144.)return 1.65+FieldProfile(X)+FieldProfile(Y);
     const double Fold=Dune(X*.016+33.,Y*.016-18.)*2.7 + Dune(X*.045-14.,Y*.045+9.)*.60 + Dune(X*.12,Y*.12)*.17;
     const double Crest=FMath::Max(0.,-.59*X+.32*Y-26.)*.092;
-    const double Rim=Ease(128.,216.,Distance)*(8.+11.*Dune(X*.011,Y*.011));
-    const double Shelf=1.56+Fold+Crest+Rim;
+    // Level the village, garages, tennis court, bathhouse and the approaches
+    // to the bypass. Keep the old irregular wooded riverbank near the mill.
+    const double Rural=Ease(10.,45.,-X)*(1.-Ease(92.,133.,Edge));
+    const double Shelf=1.65+Rural*(Fold+Crest);
     const double L=LakeRadius(X,Y);
-    return FMath::Lerp(WaterLevel-1.6, Shelf, Ease(.91,1.15,L));
+    return FMath::Lerp(WaterLevel-1.6,Shelf,Ease(.91,1.15,L));
 }
 // Match the actual terrain triangles (36-m tiles, 13 cells), not the analytic
 // height between their vertices. Roads and vehicles must sit on rendered ground.
 double SurfaceHeight(double X,double Y){
+    if(FMath::Max(FMath::Abs(X),FMath::Abs(Y))>=144.)return Terrain(X,Y);
     constexpr double Step=36./13.;
     const double X0=FMath::FloorToDouble((X+144.)/Step)*Step-144.,Y0=FMath::FloorToDouble((Y+144.)/Step)*Step-144.;
     const double U=(X-X0)/Step,V=(Y-Y0)/Step,A=Terrain(X0,Y0),C=Terrain(X0+Step,Y0+Step);
     return V<=U?A+(Terrain(X0+Step,Y0)-A)*(U-V)+(C-A)*V:A+(C-A)*U+(Terrain(X0,Y0+Step)-A)*(V-U);
 }
+// Shared by the visible planks and the foot-height query. Distances from
+// each shoreline run -X at the mill lake and -Y on the eastern channel.
+double PierHeight(bool West,double Distance){
+    const double Shore=West?SurfaceHeight(-13.5,17.):SurfaceHeight(62.,-29.);
+    return FMath::Lerp(Shore+.115,.54,Ease(West?.25:1.55,5.75,Distance));
+}
 double Ground(double X,double Y,bool Winter){
     const double Natural=SurfaceHeight(X,Y);
+    if(X>=-20.&&X<=-13.5&&FMath::Abs(Y-17.)<1.)return FMath::Max(Natural,PierHeight(true,-13.5-X));
+    if(Y>=-35.5&&Y<=-29.&&FMath::Abs(X-62.)<1.)return FMath::Max(Natural,PierHeight(false,-29.-Y));
     if(X>=35.0 && X<=43.0 && Y>=-53. && Y<=-29.)return FMath::Max(Natural,DeckZ);
     if(X>=35.&&X<=43.&&Y> -29.&&Y< -24.5)return FMath::Lerp(Natural,DeckZ,Ease(-24.5,-29.,Y));
     if(X>=35.&&X<=43.&&Y< -53.&&Y> -57.5)return FMath::Lerp(Natural,DeckZ,Ease(-57.5,-53.,Y));
@@ -66,9 +87,9 @@ double Ground(double X,double Y,bool Winter){
 }
 FVector Foot(double X,double Y,double DZ=0) {return FVector(X,Y,Terrain(X,Y)+DZ);}
 double SegDist(FVector2D P,FVector2D A,FVector2D B) {FVector2D D=B-A;double T=FMath::Clamp(FVector2D::DotProduct(P-A,D)/FMath::Max(D.SizeSquared(),.00001),0.,1.);return (P-A-T*D).Size();}
-struct FRoad { FVector2D A,B;double W; };
-struct FBuilding { double X,Y,W,D,H; };
-struct FSite {FString Id,Kind,Sub;FVector2D P;int Note=-1;};
+struct FRoad { FVector2D A,B;double W;bool Ring; };
+struct FBuilding { double X,Y,W,D,H; FString Type; };
+struct FSite {FString Id,Kind,Sub;FVector2D P;};
 struct FBeast {USceneComponent* Root=nullptr;UProceduralMeshComponent* Torso=nullptr;UProceduralMeshComponent* Legs[4]={};float Phase=0;bool Ready=false;};
 struct FVehicleRig {USceneComponent* Root=nullptr;TMap<FString,USceneComponent*> Parts;TMap<FString,FVector> Pivots;TArray<USpotLightComponent*> Lamps;FString Model;};
 struct FMatter {UMaterialInstanceDynamic* M=nullptr;bool Generated=false;};
@@ -207,25 +228,18 @@ public:
     FMatter Palette[SurfaceCount];
     TArray<FRoad> Roads;
     TArray<FBuilding> Buildings;
-    double HomeWidth=4.7,HomeDepth=4.9,HomeSetback=3.;
     TArray<FSite> Sites;
     TArray<UActorComponent*> Owned;
-    TMap<int,UProceduralMeshComponent*> Notes;
-    TMap<FString,UProceduralMeshComponent*> Resources;
-    TMap<FString,USceneComponent*> Vehicles;
-    TMap<FString,UStaticMeshComponent*> SteeringWheels;
     TMap<FString,FVehicleRig> Rigs;
     TMap<FString,UProceduralMeshComponent*> LooseItems;
     TArray<FVector> SolidTrees;
-    UProceduralMeshComponent* HeldItem=nullptr;
-    FString HeldType;
     TMap<FString,FBeast> Beasts;
-    UProceduralMeshComponent *Lake=nullptr,*IceCap=nullptr,*Wheel=nullptr,*Gate=nullptr,*Home=nullptr,*Cellar=nullptr,*SnowLeaves=nullptr;
+    UProceduralMeshComponent *Lake=nullptr,*IceCap=nullptr,*Wheel=nullptr;
     UInstancedStaticMeshComponent* Rain=nullptr;
     UPointLightComponent* Lamp=nullptr;
-    FString LastPlot,Season,Weather;
+    FString Season,Weather;
     TArray<UProceduralMeshComponent*> BirchGroves;
-    int32 Seed=0;uint32 Iter=0;float WheelAngle=0,SkyClock=-1.f,WeatherTime=0;
+    int32 Seed=0;float WheelAngle=0,SkyClock=-1.f,WeatherTime=0;
     float WeatherLight=1.f,FogDensity=.014f;
     bool Winter=false;
     explicit FAlderScenery(AAlderLandscape* A):Owner(A){}
@@ -235,9 +249,10 @@ public:
     }
     void Reset(){
         for(int I=Owned.Num()-1;I>=0;--I)if(IsValid(Owned[I]))Owned[I]->DestroyComponent();
-        Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Notes.Reset();Resources.Reset();Vehicles.Reset();SteeringWheels.Reset();Beasts.Reset();BirchGroves.Reset();
-        Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();HeldItem=nullptr;HeldType.Reset();
-        LastPlot.Empty();Season.Empty();Weather.Empty();Lake=IceCap=Wheel=Gate=Home=Cellar=SnowLeaves=nullptr;Rain=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;
+        Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Beasts.Reset();BirchGroves.Reset();
+        ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
+        Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();
+        Season.Empty();Weather.Empty();Lake=IceCap=Wheel=nullptr;Rain=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;WeatherTime=0.f;WheelAngle=0.f;
     }
     UProceduralMeshComponent* Emit(const FBatch& B,USceneComponent* Parent=nullptr,FVector P=FVector::ZeroVector){
         auto* Mesh=Make<UProceduralMeshComponent>(Parent);Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -254,45 +269,30 @@ public:
         }
     }
     void ReadMap(const JPtr& World){
-        const JPtr Shell=Obj(World,TEXT("homeShell"));HomeWidth=Num(Shell,TEXT("width"),4.7);HomeDepth=Num(Shell,TEXT("depth"),4.9);HomeSetback=Num(Shell,TEXT("setback"),3.);
-        for(const auto& V:Array(World,TEXT("roads"))){JPtr J=V->AsObject();Roads.Add({{Num(J,TEXT("x1")),Num(J,TEXT("z1"))},{Num(J,TEXT("x2")),Num(J,TEXT("z2"))},Num(J,TEXT("width"))});}
-        for(const auto& V:Array(World,TEXT("obstacles"))){JPtr J=V->AsObject();Buildings.Add({Num(J,TEXT("x")),Num(J,TEXT("z")),Num(J,TEXT("w")),Num(J,TEXT("d")),Num(J,TEXT("h"))});}
-        for(const auto& V:Array(World,TEXT("sites"))){JPtr J=V->AsObject();Sites.Add({Str(J,TEXT("id")),Str(J,TEXT("kind")),Str(J,TEXT("subtype")),{Num(J,TEXT("x")),Num(J,TEXT("z"))},int(Num(J,TEXT("noteIndex"),-1))});}
+        for(const auto& V:Array(World,TEXT("roads"))){JPtr J=V->AsObject();Roads.Add({{Num(J,TEXT("x1")),Num(J,TEXT("z1"))},{Num(J,TEXT("x2")),Num(J,TEXT("z2"))},Num(J,TEXT("width")),Flag(J,TEXT("ring"))});}
+        for(const auto& V:Array(World,TEXT("obstacles"))){JPtr J=V->AsObject();Buildings.Add({Num(J,TEXT("x")),Num(J,TEXT("z")),Num(J,TEXT("w")),Num(J,TEXT("d")),Num(J,TEXT("h")),Str(J,TEXT("kind"))});}
+        for(const auto& V:Array(World,TEXT("sites"))){JPtr J=V->AsObject();Sites.Add({Str(J,TEXT("id")),Str(J,TEXT("kind")),Str(J,TEXT("subtype")),{Num(J,TEXT("x")),Num(J,TEXT("z"))}});}
     }
     bool CanGrow(double X,double Y,double M,bool GroundCover=false)const{
         if(LakeRadius(X,Y)<1.07)return false;
-        for(const FRoad& R:Roads)if(SegDist({X,Y},R.A,R.B)<R.W*(GroundCover?.39:.50)+M)return false;
+        if((X>=40 && X<=117 && Y>=-124 && Y<=-54) || (X>=-36 && X<=37 && Y>=42 && Y<=98))return false;
+        for(const FRoad& R:Roads){
+            const double Gap=R.W*.5+M;
+            if(X<FMath::Min(R.A.X,R.B.X)-Gap || X>FMath::Max(R.A.X,R.B.X)+Gap ||
+               Y<FMath::Min(R.A.Y,R.B.Y)-Gap || Y>FMath::Max(R.A.Y,R.B.Y)+Gap)continue;
+            if(SegDist({X,Y},R.A,R.B)<Gap)return false;
+        }
         for(const FBuilding& B:Buildings)if(FMath::Abs(X-B.X)<B.W*.5+M&&FMath::Abs(Y-B.Y)<B.D*.5+M)return false;
         for(const FSite& S:Sites){
-            if(GroundCover&&S.Kind==TEXT("camp")){
-                // Leave the actual canvas, its guy lines, the sign and the drum accessible.
-                const FVector2D Offset=FVector2D(X,Y)-S.P;
-                if((FMath::Abs(Offset.X+4.1)<1.65+M&&FMath::Abs(Offset.Y-.4)<3.35+M)
-                    ||(Offset-FVector2D(3.1,-2.)).SizeSquared()<FMath::Square(1.15+M)
-                    ||(Offset-FVector2D(-2.1,1.4)).SizeSquared()<FMath::Square(.45+M))return false;
-                continue;
-            }
-            const double Gap=S.Kind==TEXT("monument")?20.:S.Kind==TEXT("lore")?1.8:S.Kind==TEXT("plot")?7.:S.Kind==TEXT("camp")?7.5:3.;
+            if(S.Kind==TEXT("vehicle"))continue; // moving cars must not change a tree's location when reloading
+            const double Gap=S.Kind==TEXT("monument")?20.:S.Kind==TEXT("camp")?12.:
+                (S.Kind==TEXT("banya")||S.Kind==TEXT("tennis"))?6.:(GroundCover?2.5:4.);
             if((S.P-FVector2D(X,Y)).SizeSquared()<FMath::Square(Gap+M))return false;
         }
         return true;
     }
     void Land(){
-        // Lower-resolution skirt beyond the exploration bounds, fine ground and tiled groves inside.
-        FBatch Rim;
-        constexpr int Slices=112,Rings=6;
-        for(int K=0;K<Rings;K++)for(int I=0;I<Slices;I++){
-            auto Ridge=[&](int R,int J){
-                double A=2*PI*(J%Slices)/Slices;
-                double Inner=142./FMath::Max(FMath::Abs(FMath::Cos(A)),FMath::Abs(FMath::Sin(A)));
-                double Rad=Inner+R*(R==1?23.:R==2?38.:R==3?62.:R==4?88.:R==5?134.:152.);
-                double X=Rad*FMath::Cos(A),Y=Rad*FMath::Sin(A);
-                double H=Terrain(X,Y)+(R>1?(R*.8+3.)*(5.2+5.*Dune(X*.006,Y*.006)+2.6*Dune(X*.024,Y*.024)):0);
-                return FVector(X,Y,H);};
-            FVector A=Ridge(K,I),B=Ridge(K,I+1),C=Ridge(K+1,I+1),D=Ridge(K+1,I);
-            int Mat=(K>2?Rock:Soil);Rim.Quad(Mat,A,B,C,D,FVector::UpVector,Hue(Mat,.75+.10*K));
-        }
-        Emit(Rim);
+        FarFields();
         constexpr int Tiles=8,Cells=13;
         constexpr double Size=36.,Step=Size/Cells;
         const FSite* Camp=Sites.FindByPredicate([](const FSite& S){return S.Kind==TEXT("camp");});
@@ -300,6 +300,7 @@ public:
         TArray<FVector2D> Verges[Tiles*Tiles];
         FRandomStream VergeR(Seed^0x4F212E);
         for(const FRoad& Road:Roads){
+            if(Road.Ring)continue;
             const FVector2D V=Road.B-Road.A,Along=V.GetSafeNormal(),Across(-Along.Y,Along.X);
             for(double D=.65;D<V.Size();){
                 const FVector2D Middle=Road.A+D*Along;
@@ -327,7 +328,7 @@ public:
                 Surface.Face(Mat,A,C,D,FVector::UpVector,Col,NA,NC,ND);
             }
             // Vary stand density, and keep the skyline above the forest open from the arrival clearing.
-            for(int I=0;I<21;I++){
+            for(int I=0;I<13;I++){
                 double X=SX+R.FRandRange(0,Size),Y=SY+R.FRandRange(0,Size);
                 if(!CanGrow(X,Y,1.05))continue;
                 double Patch=Dune(X*.032+13.,Y*.032),H=R.FRandRange(6.6,13.8);
@@ -338,7 +339,7 @@ public:
             }
             for(int I=0;I<25;I++){
                 double X=SX+R.FRandRange(0,Size),Y=SY+R.FRandRange(0,Size);
-                if(!CanGrow(X,Y,.35))continue;
+                if(!CanGrow(X,Y,I<5?1.5:.35))continue;
                 if(I<5){const double Radius=R.FRandRange(.42,1.78);Boulder(Grove,Foot(X,Y,-.07),Radius,R,I<3);SolidTrees.Add(FVector(X,Y,Radius*.7));}
                 else {
                     FVector P=Foot(X,Y);const double Blade=R.FRandRange(.20,.87);
@@ -369,36 +370,18 @@ public:
                 const FVector2D Centre(SX+CoverR.FRandRange(0.f,Size),SY+CoverR.FRandRange(0.f,Size));
                 Patch(Centre,false);
             }
-            Emit(Surface);
-            if(!Grove.Sections[Bark].I.IsEmpty()||!Grove.Sections[Rock].I.IsEmpty()||!Grove.Sections[Reeds].I.IsEmpty())Emit(Grove);
-            if(!Deciduous.Sections[Birch].I.IsEmpty())BirchGroves.Add(Emit(Deciduous));
+            Emit(Surface)->SetCullDistance(150000.f);
+            if(!Grove.Sections[Bark].I.IsEmpty()||!Grove.Sections[Rock].I.IsEmpty()||!Grove.Sections[Reeds].I.IsEmpty())
+                Emit(Grove)->SetCullDistance(52000.f);
+            if(!Deciduous.Sections[Birch].I.IsEmpty()){
+                auto* Trees=Emit(Deciduous);
+                Trees->SetCullDistance(52000.f);
+                BirchGroves.Add(Trees);
+            }
         }
     }
     void Paths(){
-        FBatch B;
-        for(const FRoad& R:Roads){
-            const FVector2D V=R.B-R.A,U=V.GetSafeNormal(),Side(-U.Y,U.X);const int N=FMath::Max(1,FMath::CeilToInt(V.Size()/(R.W>=9?.7:1.75)));
-            for(int K=0;K<N;K++){
-                FVector2D A=R.A+V*(double(K)/N),D=R.A+V*(double(K+1)/N);
-                if((A.X>34&&A.X<44&&A.Y< -27&&A.Y> -55)||LakeRadius(A.X,A.Y)<.985)continue;
-                auto P=[&](FVector2D C,double L){C+=Side*L;return FVector(C.X,C.Y,SurfaceHeight(C.X,C.Y)+.10);};
-                if(R.W>=9){
-                    for(int Lane=0;Lane<18;Lane++){const double L=-5.1+10.2*Lane/18.,H=-5.1+10.2*(Lane+1)/18.;B.Quad(Rock,P(A,L),P(A,H),P(D,H),P(D,L),FVector::UpVector,Ink(0x7B786E));}
-                    for(int Lane=0;Lane<14;Lane++){const double L=-3.6+7.2*Lane/14.,H=-3.6+7.2*(Lane+1)/14.;B.Quad(Rust,P(A,L)+Lift(.02),P(A,H)+Lift(.02),P(D,H)+Lift(.02),P(D,L)+Lift(.02),FVector::UpVector,Ink(0x252A2D));}
-                    for(double Line:{-3.35,3.35})B.Quad(Paper,P(A,Line-.055)+Lift(.04),P(A,Line+.055)+Lift(.04),P(D,Line+.055)+Lift(.04),P(D,Line-.055)+Lift(.04),FVector::UpVector,Ink(0xE2DFCB));
-                    if(K%12<7)B.Quad(Paper,P(A,-.065)+Lift(.04),P(A,.065)+Lift(.04),P(D,.065)+Lift(.04),P(D,-.065)+Lift(.04),FVector::UpVector,Ink(0xE5DFBA));
-                    if(K%22==0)for(double Sign:{-1.,1.}){const FVector Post=P(A,Sign*5.25);B.Rod(Concrete,Post,Post+Lift(.9),.07,.06,6,Ink(0xDDD9C9));B.Box(Oxide,Post+Lift(.7),FVector(.15,.16,.18),Ink(0x9E3D2F));}
-                    continue;
-                }
-                B.Quad(Trail,P(A,-R.W*.39),P(A,R.W*.39),P(D,R.W*.39),P(D,-R.W*.39),FVector::UpVector,Hue(Trail,.73+.06*(K%3)));
-                // Ruts catch dark silt through rain; grass is left along each track's edge.
-                if(R.W>=5)for(double Sign:{-1.,1.}){
-                    const double O=R.W*.24*Sign;
-                    B.Quad(Soil,P(A,O-.08)+Lift(.012),P(A,O+.08)+Lift(.012),P(D,O+.08)+Lift(.012),P(D,O-.08)+Lift(.012),FVector::UpVector,Hue(Soil,.74));
-                }
-            }
-        }
-        Emit(B);
+        TractRoads();
         FBatch Liquid,Frozen;const FVector2D C[]={{-48,14},{67,-41}},Radii[]={{32,24},{49,9}};
         for(int L=0;L<2;L++)for(int I=0;I<112;I++){
             double A=2*PI*I/112.,D=2*PI*(I+1)/112.;
@@ -413,7 +396,7 @@ public:
     void Inscription(FString Words,FVector P,FRotator Rot,float Size){
         auto* T=Make<UTextRenderComponent>();T->SetRelativeLocation(Unreal(P)*100.);
         T->SetRelativeRotation(Rot);T->SetHorizontalAlignment(EHTA_Center);T->SetVerticalAlignment(EVRTA_TextCenter);
-        T->SetWorldSize(Size);T->SetTextRenderColor(FColor(234,216,176));T->SetText(FText::FromString(Words));T->SetCastShadow(false);
+        T->SetCullDistance(14000.f);T->SetWorldSize(Size);T->SetTextRenderColor(FColor(234,216,176));T->SetText(FText::FromString(Words));T->SetCastShadow(false);
     }
     void Bridge(FBatch& B){
         const double X=39,S=-29,N=-53,Z=DeckZ;
@@ -442,13 +425,9 @@ public:
         for(const double Y:{N+4.,N+12.,N+20.}) B.Rod(Rust,FVector(X-4.1,Y,Z+3.53),FVector(X+4.1,Y,Z+3.53),.14,.14,4,Hue(Rust));
         for(const double Y:{-60.,-29.})for(const double SG:{-1.,1.}) {
             FVector P=Foot(X+SG*4.4,Y);B.Rod(Zinc,P,P+Lift(2),.10,.10,6,Hue(Zinc));B.Box(Canvas,P+Lift(1.7),FVector(.34,.24,.31),Hue(Canvas));}
-        // Gate mesh coordinates are local to the hinge; Yaw opens it towards the guard hut.
-        FBatch Arm;Arm.Box(Board,FVector(3.82,0,0),FVector(7.64,.15,.23),Hue(Board));
-        for(int I=0;I<8;I++)Arm.Box(Rust,FVector(.62+I*.9,0,0),FVector(.39,.17,.244),Hue(Rust,1.05));
-        Gate=Emit(Arm,nullptr,FVector(X-3.85,-28.3,Z+.95));
         B.Box(Oxide,FVector(X-4.33,-28.3,Z+.52),FVector(.77,.85,1.21),Hue(Oxide));
         B.Box(Oxide,FVector(X+4.85,-29.,Z+1.6),FVector(1.74,.11,.84),Hue(Oxide,.8));
-        Inscription(TEXT("PONT  07"),FVector(X+4.85,-28.92,Z+1.64),FRotator(0,180,0),15);
+        Inscription(TEXT("р. УЙ"),FVector(X+4.85,-28.92,Z+1.64),FRotator(0,180,0),15);
     }
     void MillWorks(FBatch& B){
         // A belt-driven timber mill and its rusted penstock occupy the north bank of the mill road.
@@ -552,84 +531,29 @@ public:
         for(double Level:{.54,1.04})
             B.Rod(Zinc,FVector(CatX-.42,StartZ,CatZ+Level),FVector(CatX-.42,EndZ,CatZ+Level),.038,.038,6,Hue(Zinc,.76));
         B.Box(Oxide,BaseP+FVector(-.3,4.58,2.7),FVector(5.4,.11,.86),Hue(Oxide,.70));
-        Inscription(TEXT("ALDER  /  HYDRO"),BaseP+FVector(-.3,4.66,2.74),FRotator(0,180,0),24);
-        FBatch Town;FVector P=Foot(62,-82); double Tank=6.9;
-        for(double X:{-1.24,1.24})for(double Y:{-1.24,1.24}){
-            Town.Rod(Rust,P+FVector(X*1.35,Y*1.35,0),P+FVector(X,Y,Tank),.12,.12,4,Hue(Rust,.76));
-            Town.Rod(Rust,P+FVector(-X*1.27,Y*1.27,.4),P+FVector(X,Y,Tank-.3),.062,.062,4,Hue(Rust,.8));
-        }
-        Town.Rod(Oxide,P+Lift(Tank),P+Lift(Tank+3.1),2.42,2.42,18,Hue(Oxide));
-        Town.Rod(Zinc,P+Lift(Tank+3.10),P+Lift(Tank+3.84),2.49,.12,18,Hue(Zinc));
-        for(int I=0;I<4;I++)Town.Rod(Rust,P+Lift(Tank+.12+I*.91),P+Lift(Tank+.19+I*.91),2.455,2.455,18,Hue(Rust,.75));
-        Emit(Town);
+        Inscription(TEXT("ГИДРОУЗЕЛ  07"),BaseP+FVector(-.3,4.66,2.74),FRotator(0,180,0),24);
     }
-    void SiteProp(const FSite& S, FBatch& Static,FRandomStream& R){
-        const FVector P=Foot(S.P.X,S.P.Y); const FString& Kind=S.Kind;FBatch Prop;
-        if(Kind==TEXT("resource")){
-            if(S.Sub==TEXT("wood")){
-                for(int I=0;I<5;I++){FVector A(-1.+I*.37,-.91+R.FRandRange(-.3,.3),.19+I%2*.20),B=A+FVector(.56+R.FRandRange(-.38,.38),1.69,.06);
-                    Prop.Rod(Bark,A,B,.16,.135,7,Hue(Bark));Prop.Rod(Board,B,B+(B-A).GetSafeNormal()*.022,.121,.121,7,Hue(Board));
-                    if(I%2==0)Prop.Rod(Bark,FMath::Lerp(A,B,.58),FMath::Lerp(A,B,.58)+FVector(.42,.12,.19),.056,.016,5,Hue(Bark));}
-            }else if(S.Sub==TEXT("workshop")){
-                for(int J=0;J<3;J++)for(int I=0;I<4-J/2;I++)Prop.Box(Board,FVector((I-1.6)*.31,0,.13+J*.21),FVector(.285,2.1-.12*(I%3),.15),Hue(Board,.77+.045*I));
-                for(double Y:{-.83,.77})Prop.Box(Zinc,FVector(0,Y,.53),FVector(1.11,.062,.047),Hue(Zinc,.79));
-            }else if(S.Sub==TEXT("stone")){
-                for(int I=0;I<6;I++)Boulder(Prop,FVector(R.FRandRange(-.94,.94),R.FRandRange(-.71,.71),.0),R.FRandRange(.30,.72),R,true);
-            }else if(S.Sub==TEXT("reeds")){
-                for(int I=0;I<29;I++){FVector F(R.FRandRange(-.83,.83),R.FRandRange(-.62,.62),.01);FVector E=F+FVector(R.FRandRange(-.16,.16),R.FRandRange(-.14,.2),R.FRandRange(.69,1.52));
-                    Prop.Rod(Reeds,F,E,.019,.012,4,Hue(Reeds));if(I%3==0)Prop.Rod(Bark,E-Lift(.26),E,.043,.039,6,Hue(Bark,.71));}
-            }else if(S.Sub==TEXT("thicket")||S.Sub==TEXT("food")){
-                for(int I=0;I<8;I++){
-                    FVector F(R.FRandRange(-.84,.84),R.FRandRange(-.75,.75),.03);
-                    if(I%2==0){Prop.Rod(Bark,F,F+Lift(.40),.030,.018,4,Hue(Bark));Prop.Blob(Alder,F+Lift(.37),FVector(.23,.18,.19),Hue(Alder,.8),6,3,.14,R.FRand());}
-                    else {Prop.Rod(Paper,F,F+Lift(.12),.027,.023,5,Hue(Paper));Prop.Blob(Canvas,F+Lift(.115),FVector(.104,.095,.044),Hue(Canvas,.72),7,3,.04);}
+    void SiteProp(const FSite& S, FBatch& Static){
+        const FVector P=Foot(S.P.X,S.P.Y); const FString& Kind=S.Kind;
+        if(Kind==TEXT("fish")){
+            const bool West=S.Id==TEXT("dock");
+            auto Pier=[&](double D,double Across){
+                const double Z=PierHeight(West,D);
+                return West?FVector(-13.5-D,17.+Across,Z):FVector(62.+Across,-29.-D,Z);
+            };
+            for(int I=0;I<26;++I){
+                const double A=I*.25,B=A+.242;
+                const FLinearColor Grain=Hue(Board,.73+.06*(I%4));
+                Static.Quad(Board,Pier(A,-1),Pier(A,1),Pier(B,1),Pier(B,-1),FVector::UpVector,Grain);
+                for(double Side:{-1.,1.}){
+                    const FVector Start=Pier(A,Side),End=Pier(B,Side);
+                    Static.Quad(Board,Start,End,End-Lift(.11),Start-Lift(.11),Start-Pier(A,0),Grain*.76);
+                    if(I%6==1){
+                        const FVector Post=Pier(A,Side*.925);
+                        Static.Rod(Bark,Post-Lift(3.8),Post+Lift(.38),.096,.08,7,Hue(Bark));
+                    }
                 }
-            }else{
-                Prop.Box(Oxide,Lift(.33),FVector(1.13,.77,.62),Hue(Oxide,.82));Prop.Box(Board,Lift(.66),FVector(1.22,.84,.09),Hue(Board));
-                for(double X:{-.39,.39})Prop.Box(Zinc,FVector(X,0,.69),FVector(.066,.84,.034),Hue(Zinc));
-                Prop.Box(Paper,FVector(.12,.401,.38),FVector(.27,.025,.13),Hue(Paper));
             }
-            Resources.Add(S.Id,Emit(Prop,nullptr,P));
-        }else if(Kind==TEXT("lore")){
-            Prop.Box(Wood,Lift(.17),FVector(.61,.43,.32),Hue(Wood,.82),.25);
-            Prop.Box(Canvas,FVector(0,0,.354),FVector(.32,.23,.041),Hue(Canvas,.72),-.18);
-            Prop.Box(Paper,FVector(.07,.012,.381),FVector(.19,.16,.016),Hue(Paper),.17);
-            Notes.Add(S.Note,Emit(Prop,nullptr,P));
-        }else if(Kind==TEXT("plot")){
-            for(double X:{-2.,2.})for(double Y:{-1.85,1.85}){
-                FVector Q=Foot(P.X+X,P.Y+Y);Static.Rod(Board,Q,Q+Lift(.64),.046,.034,5,Hue(Board));
-                Static.Rod(Canvas,Q+Lift(.51),Q+Lift(.61),.051,.045,5,Hue(Canvas));}
-            Static.Box(Board,P+FVector(2,1.85,.56),FVector(.69,.09,.38),Hue(Board));
-        }else if(Kind==TEXT("fish")){
-            const bool West=S.Id==TEXT("dock");for(int I=0;I<14;I++){
-                FVector D=West?FVector(-I*.36,.0,.0):FVector(0,-I*.36,0);
-                FVector Q(P.X+D.X,P.Y+D.Y,WaterLevel+.32);
-                if(I<4)Q.Z=FMath::Lerp(P.Z+.09,WaterLevel+.32,I/4.);
-                Static.Box(Board,Q,West?FVector(.342,2.11,.16):FVector(2.11,.342,.16),Hue(Board,.75+.05*(I%4)));
-                if(I%4==1)for(double SG:{-1.,1.}){FVector End=Q+(West?FVector(0,SG*.87,0):FVector(SG*.87,0,0));Static.Rod(Bark,End-Lift(1.9),End+Lift(.40),.104,.094,6,Hue(Bark));}
-            }
-        }else if(Kind==TEXT("bench")){
-            Static.Box(Board,P+Lift(.98),FVector(2.1,.89,.16),Hue(Board));
-            for(double X:{-.77,.77})for(double Y:{-.30,.30})Static.Box(Oxide,P+FVector(X,Y,.46),FVector(.09,.10,.95),Hue(Oxide));
-            Static.Box(Rust,P+FVector(.58,-.06,1.10),FVector(.26,.26,.23),Hue(Rust));Static.Box(Zinc,P+FVector(-.42,.09,1.09),FVector(.38,.17,.07),Hue(Zinc));
-        }else if(Kind==TEXT("water")){
-            for(int I=0;I<9;I++){double A=I*2*PI/9.;Boulder(Static,P+FVector(FMath::Cos(A)*.92,FMath::Sin(A)*.72,-.06),R.FRandRange(.25,.55),R,true);}
-            Static.Box(Water,P+Lift(.025),FVector(1.5,1.08,.04),Hue(Water));
-            Static.Rod(Oxide,P+FVector(1.05,0,.17),P+FVector(.45,0,.45),.09,.09,8,Hue(Oxide));
-        }else if(Kind==TEXT("camp")){
-            FVector T=Foot(P.X-4.1,P.Y+.4);const FVector A=T+FVector(-1.5,-1.7,.06),B=T+FVector(1.5,-1.7,.06),C=T+FVector(-1.5,1.7,.06),D=T+FVector(1.5,1.7,.06);
-            FVector Ridge1=T+FVector(-.21,-1.7,1.94),Ridge2=T+FVector(-.21,1.7,1.94);
-            Static.Quad(Canvas,A,C,Ridge2,Ridge1,FVector(-1,0,1),Hue(Canvas,.96));Static.Quad(Canvas,B,Ridge1,Ridge2,D,FVector(1,0,1),Hue(Canvas,.85));
-            Static.Face(Canvas,A,B,Ridge1,FVector(0,-1,0),Hue(Canvas,.77));
-            Static.Face(Canvas,C,C+FVector(1.02,0,0),Ridge2,FVector(0,1,0),Hue(Canvas,.85));
-            Static.Face(Canvas,D,Ridge2,D-FVector(.95,0,0),FVector(0,1,0),Hue(Canvas,.79));
-            for(auto Tip:{Ridge1,Ridge2}){double Sign=Tip.Y>T.Y?1.:-1.; Static.Rod(Bark,Tip-Lift(1.9),Tip+Lift(.08),.039,.035,6,Hue(Bark));Static.Rod(Paper,Tip,Tip+FVector(0,Sign*1.5,-1.84),.011,.011,4,Hue(Paper));}
-            FVector Pole=Foot(P.X+3.1,P.Y-2.);Static.Rod(Bark,Pole,Pole+Lift(3.41),.12,.08,6,Hue(Bark));Static.Box(Oxide,Pole+Lift(2.75),FVector(2.12,.14,.56),Hue(Oxide,.75));
-            Inscription(TEXT("BIEF  07"),Pole+FVector(0,.08,2.79),FRotator(0,180,0),16);
-            Static.Rod(Oxide,P+FVector(-2.1,1.4,0),P+FVector(-2.1,1.4,.85),.32,.32,10,Hue(Oxide));
-        }else if(Kind==TEXT("town")){
-            Static.Box(Rust,P+FVector(1.5,0,.63),FVector(1.6,1.1,1.15),Hue(Rust,.70));
-            Static.Box(Zinc,P+FVector(1.5,0,1.29),FVector(1.75,1.2,.12),Hue(Zinc,.91));
         }else if(Kind==TEXT("store")){
             Static.Box(Concrete,P+FVector(0,1.25,1.65),FVector(8.7,3.8,3.3),Hue(Concrete,.84));
             Static.Box(Glass,P+FVector(-1.9,-.70,1.25),FVector(2.5,.10,2.25),Hue(Glass,1.18));
@@ -637,26 +561,21 @@ public:
             Static.Box(Oxide,P+FVector(0,-.82,2.75),FVector(8.9,.22,.52),Ink(0xEEE8DE));
             Static.Box(Alder,P+FVector(0,-.94,2.75),FVector(8.4,.08,.14),Ink(0x249150));
             for(double X:{-4.1,4.1})Static.Box(Rust,P+FVector(X,-.96,2.75),FVector(.16,.10,.53),Ink(0xE74336));
-            Inscription(TEXT("ФАСОЛЬ"),P+FVector(0,-1.08,2.79),FRotator(0,180,0),34);
-            Inscription(TEXT("24 ЧАСА"),P+FVector(0,-1.09,2.18),FRotator(0,180,0),17);
+            Inscription(TEXT("ФАСОЛЬ"),P+FVector(0,-1.08,2.79),FRotator(0,0,0),34);
+            Inscription(TEXT("24 ЧАСА"),P+FVector(0,-1.09,2.18),FRotator(0,0,0),17);
         }else if(Kind==TEXT("garage")){
-            Static.Box(Rust,P+FVector(0,.5,1.65),FVector(8.4,6.5,3.3),Hue(Rust,.58));
-            Static.Box(Zinc,P+FVector(0,-2.83,1.45),FVector(5.8,.18,2.75),Hue(Zinc,.70));
-            for(double X=-2.3;X<2.6;X+=.75)Static.Box(Oxide,P+FVector(X,-2.95,1.45),FVector(.06,.05,2.55),Hue(Oxide,.86));
-            Inscription(TEXT("АВТОСЕРВИС"),P+FVector(0,-3.06,3.15),FRotator(0,180,0),24);
-        }else if(Kind==TEXT("banya")){
-            Static.Box(Bark,P+Lift(1.25),FVector(5.8,4.7,2.5),Hue(Bark,.89));
-            for(double Z=.28;Z<2.5;Z+=.31)Static.Box(Board,P+FVector(0,-2.37,Z),FVector(5.8,.08,.25),Hue(Board,.78));
-            Static.Box(Board,P+FVector(0,-2.43,1.0),FVector(1.25,.12,2.0),Hue(Board,.61));
-            Static.Rod(Oxide,P+FVector(1.7,.7,2.2),P+FVector(1.7,.7,4.1),.18,.18,8,Hue(Oxide));
-            Static.Rod(Wood,P+FVector(-2.2,-2.8,.15),P+FVector(-2.2,-2.8,1.0),.55,.50,12,Hue(Wood));
-            Inscription(TEXT("БАНЯ"),P+FVector(0,-2.58,2.32),FRotator(0,180,0),20);
-        }else if(Kind==TEXT("tennis")){
-            Static.Box(Alder,P+Lift(.86),FVector(2.74,1.52,.12),Ink(0x285A55));
-            for(double X:{-1.08,1.08})for(double Y:{-.58,.58})Static.Box(Zinc,P+FVector(X,Y,.42),FVector(.08,.08,.84),Hue(Zinc));
-            Static.Box(Canvas,P+Lift(1.02),FVector(.06,1.66,.35),Ink(0xE5E0D0));
-            for(double Y=-.76;Y<.8;Y+=.18)Static.Box(Zinc,P+FVector(0,Y,1.02),FVector(.07,.012,.34),Hue(Zinc));
-            Static.Rod(Oxide,P+FVector(1.65,-.25,.76),P+FVector(1.65,-.25,1.18),.13,.11,10,Ink(0xA83A32));
+            // The bay has no invisible end wall. Width and depth match tract.js.
+            for(double Side:{-1.,1.}){
+                const FVector Wall=P+FVector(Side*4.1,0,1.68);
+                Static.Box(Concrete,Wall,FVector(.2,7.,3.36),Ink(0xB99277));
+                for(double Y=-3.;Y<=3.;Y+=1.5)
+                    Static.Box(Oxide,Wall+FVector(0,Y,0),FVector(.25,.11,3.37),Ink(0x575F62));
+                Static.Box(Oxide,P+FVector(0,Side*3.47,3.05),FVector(8.35,.20,.63),Ink(0x275474));
+                Inscription(TEXT("АВТОСЕРВИС"),P+FVector(0,Side*3.59,3.05),FRotator(0,Side>0?180:0,0),24);
+            }
+            Static.Box(Zinc,P+Lift(3.43),FVector(8.9,7.36,.18),Ink(0x64676D));
+        }else if(Kind==TEXT("banya")||Kind==TEXT("tennis")){
+            PastimeProp(S,Static);
         }else if(Kind==TEXT("monument")){
             Monument(Static,P);
         }else if(Kind==TEXT("sign")){
@@ -664,99 +583,10 @@ public:
             for(double X:{-1.6,1.6})Static.Rod(Zinc,Sign+FVector(X,0,0),Sign+FVector(X,0,4.4),.065,.065,8,Hue(Zinc));
             Static.Box(Oxide,Sign+Lift(3.6),FVector(4.5,.12,1.4),Ink(0x174F78));
             Inscription(TEXT("А-310  ЧЕЛЯБИНСК"),Sign+FVector(0,.075,3.87),FRotator(0,180,0),22);
-            Inscription(TEXT("ТРОИЦК   /   40"),Sign+FVector(0,.075,3.35),FRotator(0,180,0),22);
+            Inscription(TEXT("ТРОИЦК   /   ЦЕНТР"),Sign+FVector(0,.075,3.35),FRotator(0,180,0),22);
             SolidTrees.Add(FVector(Sign.X-1.6,Sign.Y,.1));SolidTrees.Add(FVector(Sign.X+1.6,Sign.Y,.1));
         }else if(Kind==TEXT("vehicle")){
-            if(ImportVehicle(S,P))return;
-            if(S.Sub==TEXT("lada")){
-                auto* BodyAsset=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Alder/Vehicles/Lada2107/SM_LadaBody.SM_LadaBody"));
-                auto* WheelAsset=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Alder/Vehicles/Lada2107/SM_LadaSteering.SM_LadaSteering"));
-                if(!BodyAsset||!WheelAsset){UE_LOG(LogTemp,Error,TEXT("Lada 2107 imported body or steering wheel is missing"));return;}
-                auto* Body=Make<UStaticMeshComponent>();
-                Body->SetStaticMesh(BodyAsset);
-                Body->SetRelativeLocation(Unreal(P)*100.);
-                Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                Body->SetCastShadow(false);
-                auto* Steering=Make<UStaticMeshComponent>(Body);
-                Steering->SetStaticMesh(WheelAsset);
-                // Original GLB pivot, converted from metres/Y-up to centimetres/Z-up.
-                Steering->SetRelativeLocation(FVector(62.224227,-32.533056,81.067276));
-                Steering->SetRelativeRotation(FRotator(-20.10499,0,0));
-                Steering->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                Steering->SetCastShadow(false);
-                Vehicles.Add(S.Id,Body);SteeringWheels.Add(S.Id,Steering);
-                return;
-            }
-            const bool Van=S.Sub==TEXT("uaz"),Niva=S.Sub==TEXT("niva");
-            const double L=Van?4.45:(Niva?3.75:4.15),W=Van?1.95:1.75,H=Van?2.05:(Niva?1.62:1.42);
-            const int Paint=S.Sub==TEXT("lada")?Oxide:(Niva?Alder:Canvas);const FLinearColor C=S.Sub==TEXT("lada")?Ink(0x8B3431):(Niva?Ink(0x496E4E):Ink(0xD4C8A3));
-            const FLinearColor Rubber=Ink(0x171A1C),Trim=Ink(0x262B2C),Cabin=Ink(0x25272A),Seat=Ink(Van?0x51483B:0x2D2A29);
-            const double Front=-L*.5,Rear=L*.5,WheelZ=.45,WheelR=Van?.36:.31;
-
-            // Separate floor, sills, bonnet and boot leave a real hollow passenger compartment.
-            Prop.Box(Rust,FVector(0,0,.34),FVector(W*.88,L*.90,.18),Cabin);
-            Prop.Box(Paint,FVector(-W*.43,0,.65),FVector(.16,L*.86,.55),C*.86);
-            Prop.Box(Paint,FVector( W*.43,0,.65),FVector(.16,L*.86,.55),C*.93);
-            if(Van){
-                Prop.Box(Paint,FVector(0,.15,1.02),FVector(W*.91,L*.70,1.25),C*.94);
-                Prop.Box(Paint,FVector(0,Front+.42,.79),FVector(W*.91,.72,.82),C);
-            }else{
-                Prop.Box(Paint,FVector(0,Front+L*.15,.78),FVector(W*.88,L*.30,.42),C);
-                Prop.Box(Paint,FVector(0,Rear-L*.11,.73),FVector(W*.87,L*.22,.35),C*.88);
-                // Door skins with visible shut lines and handles.
-                for(double X:{-W*.475,W*.475}){
-                    Prop.Box(Paint,FVector(X,.05,.89),FVector(.075,L*.43,.70),C*(X<0?.90:1.));
-                    Prop.Box(Zinc,FVector(X*1.012,-.03,1.04),FVector(.035,.18,.035),Trim);
-                    Prop.Box(Rust,FVector(X*1.018,-L*.17,.91),FVector(.025,.025,.66),Trim);
-                    Prop.Box(Rust,FVector(X*1.018, L*.18,.91),FVector(.025,.025,.66),Trim);
-                }
-            }
-
-            // Four actual wheels rather than a single axle-shaped cylinder.
-            for(double Y:{-L*.31,L*.31})for(double X:{-W*.49,W*.49}){
-                Prop.Rod(Rust,FVector(X-W*.055,Y,WheelZ),FVector(X+W*.055,Y,WheelZ),WheelR,WheelR,14,Rubber);
-                Prop.Rod(Zinc,FVector(X-W*.061,Y,WheelZ),FVector(X+W*.061,Y,WheelZ),WheelR*.48,WheelR*.48,10,Hue(Zinc,.74));
-            }
-
-            // Cabin frame: pillars and roof surround transparent glass instead of a solid block.
-            const double RoofZ=H,WindY=Van?Front+.72:-L*.12,BackY=Van?Rear-.35:L*.28;
-            Prop.Box(Paint,FVector(0,(WindY+BackY)*.5,RoofZ),FVector(W*.89,BackY-WindY+.20,.13),C*.80);
-            for(double X:{-W*.42,W*.42})for(double Y:{WindY,BackY})
-                Prop.Rod(Paint,FVector(X,Y,.94),FVector(X,Y,RoofZ),.055,.055,6,C*.78);
-            Prop.Box(Glass,FVector(0,WindY-.018,(RoofZ+.98)*.5),FVector(W*.77,.045,RoofZ-.99),Hue(Glass,1.16));
-            Prop.Box(Glass,FVector(0,BackY+.018,(RoofZ+1.00)*.5),FVector(W*.77,.045,RoofZ-1.01),Hue(Glass,.91));
-            for(double X:{-W*.435,W*.435}){
-                const double Mid=(WindY+BackY)*.5,Span=BackY-WindY-.10;
-                Prop.Box(Glass,FVector(X,Mid,(RoofZ+1.02)*.5),FVector(.045,Span,RoofZ-1.04),Hue(Glass,1.04));
-                Prop.Rod(Paint,FVector(X,Mid,.98),FVector(X,Mid,RoofZ),.045,.045,5,C*.75);
-            }
-
-            // Visible interior: four seats, dashboard, transmission tunnel and steering wheel.
-            const double FrontSeatY=Van?-.12:-.18,RearSeatY=Van?.72:.55;
-            Prop.Box(Rust,FVector(0,.16,.53),FVector(.30,L*.42,.23),Cabin*.92);
-            for(double X:{-W*.23,W*.23})for(double Y:{FrontSeatY,RearSeatY}){
-                Prop.Box(Canvas,FVector(X,Y,.70),FVector(W*.30,.46,.18),Seat);
-                Prop.Box(Canvas,FVector(X,Y+.17,1.00),FVector(W*.30,.15,.61),Seat*.86);
-                Prop.Box(Canvas,FVector(X,Y+.18,1.34),FVector(W*.18,.12,.17),Seat*.82);
-            }
-            Prop.Box(Rust,FVector(0,WindY+.20,1.02),FVector(W*.78,.25,.25),Cabin);
-            Prop.Box(Glass,FVector(-W*.23,WindY+.055,1.11),FVector(.36,.035,.13),Ink(0x47535A));
-            Prop.Rod(Zinc,FVector(-W*.23,WindY+.20,1.06),FVector(-W*.23,WindY+.38,1.25),.025,.025,7,Trim);
-            const FVector Hub(-W*.23,WindY+.39,1.27);
-            for(int I=0;I<12;I++){
-                const double A=2.*PI*I/12.,B=2.*PI*(I+1)/12.;
-                Prop.Rod(Rust,Hub+FVector(FMath::Cos(A)*.16,0,FMath::Sin(A)*.16),Hub+FVector(FMath::Cos(B)*.16,0,FMath::Sin(B)*.16),.018,.018,5,Rubber);
-            }
-            for(double A:{0.,2.094,4.188})Prop.Rod(Rust,Hub,Hub+FVector(FMath::Cos(A)*.14,0,FMath::Sin(A)*.14),.014,.014,5,Rubber);
-
-            // Grille, headlights, bumpers, mirrors and number plates make each silhouette readable.
-            Prop.Box(Zinc,FVector(0,Front-.055,.63),FVector(W*.80,.09,.15),Hue(Zinc,.83));
-            Prop.Box(Rust,FVector(0,Front-.105,.78),FVector(W*.50,.035,.20),Trim);
-            for(double X:{-W*.31,W*.31})Prop.Rod(Glass,FVector(X,Front-.13,.77),FVector(X,Front-.16,.77),.115,.115,12,Ink(0xF5E7BA));
-            for(double X:{-W*.32,W*.32})Prop.Box(Oxide,FVector(X,Rear+.06,.74),FVector(.22,.045,.18),Ink(0xB62D27));
-            Prop.Box(Paper,FVector(0,Front-.16,.55),FVector(.42,.025,.13),Ink(0xE2E0D4));
-            for(double X:{-W*.56,W*.56})Prop.Box(Rust,FVector(X,WindY+.04,1.18),FVector(.17,.18,.08),Trim);
-            Vehicles.Add(S.Id,Emit(Prop,nullptr,P));
+            ImportVehicle(S,P);
         }
     }
     // Both the editor baker and the playable valley call the same geometry builders.
@@ -786,12 +616,12 @@ public:
     void Landmarks(bool bBake)
     {
         FBatch Trestle,Headworks;
-        // These calls also spawn the separate moving gate, wheel, and sign components.
+        // These calls also spawn the separate waterwheel and sign components.
         Bridge(Trestle);
         MillWorks(Headworks);
         const FBuilding* Mill=Buildings.FindByPredicate([](const FBuilding& H){return H.X==-37. && H.Y==-31.;});
         // The editor's transient preview does not load a survival save or a valley map.
-        const FBuilding DefaultMill={-37.,-31.,10.,9.,5.};
+        const FBuilding DefaultMill={-37.,-31.,10.,9.,5.,TEXT("house")};
         const FBuilding& H=Mill ? *Mill : DefaultMill;
         Cabin(Headworks,Foot(H.X,H.Y),H.W,H.D,H.H,true,false);
         AttachLandmark(TEXT("Trestle"),Trestle,bBake);
@@ -799,18 +629,28 @@ public:
     }
 
     void District(){
-        FBatch Static;FRandomStream R(Seed+1245);
-        for(const auto& H:Buildings)
-            if(H.X!=-37. || H.Y!=-31.)Cabin(Static,Foot(H.X,H.Y),H.W,H.D,H.H,false,H.X>30&&H.Y< -40);
+        FBatch Static,Windows[3];FRandomStream R(Seed+1245);
+        for(const auto& H:Buildings){
+            if(H.X==-37. && H.Y==-31.)continue;
+            if(H.Type==TEXT("house")||H.Type==TEXT("shed"))
+                Cabin(Static,Foot(H.X,H.Y),H.W,H.D,H.H,false,H.X>30&&H.Y< -40);
+            else TractBuilding(H,Windows[H.X< -1000?1:H.Y< -720?2:0]);
+        }
         Landmarks(false);
-        for(const auto& S:Sites)SiteProp(S,Static,R);
+        for(const auto& S:Sites)SiteProp(S,Static);
+        TownWeather(Windows);RoadsideLights();
         // Long folded shield outcrops and white quartz bands on the western escarpment.
         for(int I=0;I<40;I++){double X=-94.-R.FRandRange(0,21),Y=-100+I*5.+R.FRandRange(-3,3);
-            if(CanGrow(X,Y,2.))Boulder(Static,Foot(X,Y,-.45),R.FRandRange(2.7,5.9),R,true);}
+            if(CanGrow(X,Y,5.)){
+                const double Radius=R.FRandRange(2.7,5.9);
+                Boulder(Static,Foot(X,Y,-.45),Radius,R,true);SolidTrees.Add(FVector(X,Y,Radius*.81));
+            }
+        }
         // Telephone line climbing out of the basin, with a working cable sag between poles.
         FVector Prev=FVector::ZeroVector;
         for(int I=0;I<11;I++){double X=I<5?22.+I*4.05:38.2+(I-4)*5.50,Y=32.-I*11.7;
-            FVector P=Foot(X,Y);if(LakeRadius(X,Y)<1.02)continue;
+            FVector P=Foot(X,Y);if(!CanGrow(X,Y,.32))continue;
+            SolidTrees.Add(FVector(X,Y,.15));
             Static.Rod(Bark,P,P+FVector(.13,0,5.7),.155,.09,8,Hue(Bark));
             FVector Top=P+FVector(.13,0,5.37);Static.Box(Board,Top,FVector(1.58,.13,.14),Hue(Board,.82));
             for(double Off:{-.61,.61}){
@@ -821,7 +661,7 @@ public:
             }
             Prev=Top;
         }
-        Emit(Static);
+        Emit(Static)->SetCullDistance(83000.f);
         Lamp=Make<UPointLightComponent>();Lamp->SetRelativeLocation(Unreal(Foot(35.1,-28.3,2.25))*100.);
         Lamp->SetAttenuationRadius(560);Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(12.f);Lamp->SetLightColor(Ink(0xF5A965));Lamp->SetCastShadows(false);
         Rain=Make<UInstancedStaticMeshComponent>();Rain->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
@@ -831,26 +671,11 @@ public:
         for(int I=0;I<100;I++)Rain->AddInstance(FTransform(FQuat::Identity,FVector::ZeroVector,FVector(.011,.011,.11)));
         Rain->SetHiddenInGame(true);
     }
-    void House(const FString& Plot,bool HasCellar){
-        if(!Home||LastPlot!=Plot){
-            if(Home)Home->SetHiddenInGame(true);
-            if(Cellar)Cellar->SetHiddenInGame(true);
-            Home=Cellar=nullptr;LastPlot=Plot;if(Plot.IsEmpty())return;
-            const FSite* S=Sites.FindByPredicate([&](const FSite& A){return A.Id==Plot;});if(!S)return;
-            FVector P=Foot(S->P.X,S->P.Y-HomeSetback);FBatch H,C;
-            Cabin(H,P,HomeWidth,HomeDepth,3.55,false,false);
-            H.Box(Board,P+FVector(0,2.92,.17),FVector(4.96,1.18,.27),Hue(Board));
-            for(double X:{-2.16,2.16})H.Rod(Board,P+FVector(X,3.32,.26),P+FVector(X,3.32,2.70),.08,.08,5,Hue(Board));
-            H.Quad(Zinc,P+FVector(-2.48,2.44,2.99),P+FVector(2.48,2.44,2.99),P+FVector(2.48,3.55,2.74),P+FVector(-2.48,3.55,2.74),FVector::UpVector,Hue(Zinc));
-            FVector Hatch=Foot(S->P.X+2.9,S->P.Y-1.0);C.Box(Concrete,Hatch+Lift(.18),FVector(1.21,1.68,.37),Hue(Concrete));
-            C.Box(Board,Hatch+Lift(.39),FVector(1.16,1.57,.14),Hue(Board));
-            for(double Y:{-.51,.51})C.Box(Oxide,Hatch+FVector(0,Y,.475),FVector(1.10,.10,.04),Hue(Oxide));
-            for(double X:{-.22,.22})C.Rod(Zinc,Hatch+FVector(X,0,.46),Hatch+FVector(X,0,.57),.028,.028,5,Hue(Zinc));
-            C.Rod(Zinc,Hatch+FVector(-.22,0,.57),Hatch+FVector(.22,0,.57),.028,.028,5,Hue(Zinc));
-            Home=Emit(H);Cellar=Emit(C);
-        }
-        if(Cellar)Cellar->SetHiddenInGame(!HasCellar);
-    }
+#include "AlderTract.inl"
+#include "AlderYard.inl"
+#include "AlderPastimes.inl"
+#include "AlderBody.inl"
+#include "AlderFriends.inl"
     FBeast MakeBeast(const FString& Kind);
     void Wildlife(const JPtr& State,float Dt);
     void Climate(const FString& Now,const FString& Front,double Hour,float DeltaSeconds);
@@ -858,7 +683,7 @@ public:
     void Update(const JPtr& State,float Dt);
     bool ImportVehicle(const FSite& Site,const FVector& P);
     void UpdateVehicles(const JPtr& State,float Dt);
-    UProceduralMeshComponent* ItemMesh(const FString& Item,USceneComponent* Parent=nullptr);
+    UProceduralMeshComponent* ItemMesh(const FString& Item,int32 Count,bool bOpen,USceneComponent* Parent=nullptr);
     void UpdateItems(const JPtr& State);
     void Monument(FBatch& B,const FVector& P);
 };
@@ -893,10 +718,14 @@ void AAlderLandscape::Build(const TSharedPtr<FJsonObject>& World,int32 Seed)
     if(!Scenery)Scenery=MakeShared<FAlderScenery>(this);else Scenery->Reset();
     Scenery->Seed=Seed;Scenery->Materials();Scenery->ReadMap(World);
     Scenery->Land();Scenery->Paths();Scenery->District();
-    Scenery->Climate(TEXT("spring"),TEXT("clear"),8.,0.f);
+    Scenery->Climate(TEXT("summer"),TEXT("clear"),18.75,0.f);
 }
 void AAlderLandscape::Sync(const TSharedPtr<FJsonObject>& State,float Dt){if(Scenery)Scenery->Update(State,FMath::Max(0.f,Dt));}
-float AAlderLandscape::GroundAt(float X,float Y)const{return float(100.*Ground(Y*.01,-X*.01,Scenery&&Scenery->Winter));}
+float AAlderLandscape::GroundAt(float X,float Y)const{
+    const double East=Y*.01,South=-X*.01;
+    const double Top=Ground(East,South,Scenery&&Scenery->Winter);
+    return float(100.*(Top+(Scenery?Scenery->RoadHeight(East,South):0.)));
+}
 
 #include "AlderWildlife.inl"
 #include "AlderVehicles.inl"

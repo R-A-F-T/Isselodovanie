@@ -1,50 +1,174 @@
-// Unreal calls only these named rules. Coordinates and all save data use metres.
+// Only the listen host advances the shared world. A guest can request actions and
+// send input for its own controller, never a new position, save, score or peer id.
 (() => {
-    let state, valley;
-    const api = {
-        lifeMeta() {
-            return {items:Life.items, recipes:Life.recipes, skills:Life.skills,
-                achievements:Life.achievements, notes:LifeBook.notes, animals:Life.animalNames,
-                seasons:Life.seasonNames, weather:Life.weatherNames};
-        },
-        lifeStart(raw) {
-            state = (raw && Life.restore(raw)) || Life.create();
-            valley = Life.world(state);
-            return valley;
-        },
-        lifeCanContinue(raw) {
-            const previous = Life.restore(raw);
-            return !!previous && previous.status === 'playing';
-        },
-        lifeSave() { return JSON.stringify(state); },
-        lifeSetSolids(solids) { valley.solids=solids; },
-        lifeVehicleAction(id,part) { return FleetRules.action(state,valley,id,part); },
-        lifeItemAction(command,id) { return FleetRules.item(state,valley,command,id); },
-        lifeTick(forward, strafe, yaw, sprint, crouch, seconds, handbrake=false) {
-            if (seconds === undefined) { seconds = crouch; crouch = false; }
-            Life.step(state, valley, {forward, strafe, yaw, sprint, crouch,handbrake}, seconds);
-        },
-        lifeSnapshot() {
-            return {state, objective:Life.objective(state,valley), near:Life.near(state,valley),
-                    actions:Life.actions(state,valley)};
-        },
-        lifeAction(kind, id) {
-            switch(kind) {
-                case 'interact': return Life.interact(state,valley,id || undefined);
-                case 'craft': return Life.craft(state,valley,id);
-                case 'use': return Life.use(state,valley,id);
-                case 'learn': return Life.learn(state,id);
-                case 'skill': return Life.skill(state,valley,id);
-                default: return {ok:false, message:'Неизвестное действие.'};
-            }
-        },
-        lifeRecipes() {
-            return Life.recipes.map(r => ({id:r.id,info:Life.craftable(state,valley,r.id)}));
+  'use strict';
+  let host,world;
+  const peers=new Map(),offers=new Map();
+  const fail=message=>({ok:false,message}),ok=message=>({ok:true,message});
+  const guestStates=()=>[...peers.values()].map(peer=>peer.state);
+  const others=s=>[host,...guestStates()].filter(q=>q!==s);
+  const distance=(s,q)=>Math.hypot(s.player.x-q.player.x,s.player.z-q.player.z);
+  const notify=(s,msg)=>{s.events.push(msg);if(s.events.length>12)s.events.shift();};
+  function boot(s){
+    host=s;peers.clear();offers.clear();
+    world=Life.world(s);
+    return world;
+  }
+  function occupied(s,id,seat){
+    return others(s).some(p=>p.drive.id===id&&p.drive.seat===seat);
+  }
+  function vehicle(s,id,part){
+    const targetSeat=part==='switch-seat'?(s.drive.seat==='driver'?'passenger':'driver'):
+      !s.drive.id&&part==='seat'?'driver':!s.drive.id&&part==='passenger'?'passenger':'';
+    if(targetSeat&&occupied(s,id,targetSeat))return fail('Это место занято.');
+    if(part==='recover'&&occupied(s,id,'driver'))return fail('За рулём другой игрок.');
+    const answer=FleetRules.action(s,world,id,part);
+    if(answer.ok&&targetSeat)s.crouched=false;
+    return answer;
+  }
+  function table(s){
+    return others(s).find(q=>q.tennis.active);
+  }
+  function actions(s,site){
+    if(site?.kind==='tennis'&&!s.tennis.active&&table(s)){
+      const free=others(s).filter(q=>q.tennis.active).length===1;
+      return [{id:'tennis-duel',label:free?'Играть вдвоём':'Стол занят',enabled:free,reason:free?'':'Дождитесь окончания партии.'}];
+    }
+    return Life.actions(s,world,site);
+  }
+  function interact(s,id){
+    const site=Life.near(s,world),list=actions(s,site);
+    if(!id)id=list[0]?.id;
+    const match=list.find(a=>a.id===id);
+    if(!match?.enabled)return fail(match?.reason||'Подойдите ближе.');
+    if(site.kind==='vehicle'&&id!=='horn')return vehicle(s,site.id,({ 'exit-car':'seat','enter-car':'seat' })[id]||id);
+    if(id==='tennis-duel')return Pastimes.pair(s,table(s),world);
+    if(id==='bath-sit'&&others(s).some(q=>q.bath.seated)){
+      // Separate spots along the same bench.
+      const occupiedSeats=others(s).filter(q=>q.bath.seated);
+      const b=world.sites.find(t=>t.kind==='banya');
+      const place=[-.45,.22,-1.05].find(z=>occupiedSeats.every(q=>Math.abs(q.player.z-b.z-z)>.5));
+      if(place===undefined)return fail('На полке нет места.');
+      const answer=Life.interact(s,world,id);
+      if(answer.ok)s.player.z=b.z+place;
+      return answer;
+    }
+    const answer=Life.interact(s,world,id);
+    if(answer.ok&&id==='steam')for(const q of others(s))q.bath.steam=s.bath.steam;
+    if(answer.ok&&id==='horn'){
+      const car=s.vehicles.find(v=>v.id===s.drive.id);
+      if(car)car.hornAt=s.elapsed;
+    }
+    return answer;
+  }
+  function handover(s){
+    const offer=offers.get(s);
+    offers.delete(s);
+    if(offer&&offer.until>=s.elapsed&&offer.sender.hand.uid===offer.uid){
+      const res=Things.give(offer.sender,world,s);
+      if(res.ok)notify(offer.sender,res.message);
+      return res.ok?ok('Получено · '+Life.items[s.held].name):res;
+    }
+    if(!s.hand.uid)return fail('Возьмите вещь в руку.');
+    const to=others(s).filter(q=>distance(s,q)<=2.5).sort((a,b)=>distance(s,a)-distance(s,b))[0];
+    if(!to)return fail('Рядом нет других игроков.');
+    offers.set(to,{sender:s,uid:s.hand.uid,until:s.elapsed+8});
+    notify(to,'Вам предлагают «'+Life.items[s.held].name+'» · B — взять');
+    return ok('Предмет у вас в руке, пока друг не нажмёт B.');
+  }
+  function command(s,kind,a,b){
+    if(!s||typeof a!=='string'||typeof b!=='string'||a.length>48||b.length>180)return fail('Неизвестная команда.');
+    if(kind==='vehicle')return vehicle(s,a,b);
+    if(kind==='item')return a==='give'?handover(s):Things.item(s,world,a,b);
+    if(kind==='action'&&a==='interact')return interact(s,b);
+    if(kind==='action'&&a==='setting'&&s===host)return Life.setting(s,b);
+    return fail('Действие недоступно.');
+  }
+  function pose(s){
+    const {player,drive,crouched,held,hand,smoke,gesture,bath,tennis}=s;
+    return {player,drive,crouched,held,hand,smoke,gesture,bath,carryCone:s.carryCone,tennis:{active:tennis.active,grip:tennis.grip}};
+  }
+  function snapshot(s){
+    const near=Life.near(s,world);
+    const state={...s,returns:undefined,friends:others(s).map(pose)};
+    state.bath={...s.bath,wet:Math.max(s.bath.wet,...others(s).map(q=>q.bath.wet))};
+    if(!s.tennis.active&&table(s))state.spectate=table(s).tennis;
+    return {state,objective:{},near,actions:actions(s,near)};
+  }
+  // Only personal starting gear is recreated at login. Items picked up, unpacked
+  // or received from another player can be collected at the garage or store.
+  function belongings(peer){
+    return peer.state.bag.filter(o=>!peer.starter.has(o.uid));
+  }
+  const api={
+    lifeMeta:()=>({items:Life.items,seasons:Life.seasonNames,weather:Life.weatherNames}),
+    lifeStart(raw){return boot((raw&&Life.restore(raw))||Life.create());},
+    lifePreview(seed){return boot(Life.create(seed));},
+    lifeCanContinue:raw=>!!Life.restore(raw),
+    lifeSave:()=>JSON.stringify({...host,returns:host.returns.concat(...[...peers.values()].map(belongings))}),
+    lifeSetSolids(solids){world.solids=solids;FleetRules.recover(host,world);},
+    lifeTick(forward,strafe,yaw,sprint,crouch,seconds,handbrake=false){
+      if(seconds===undefined){seconds=crouch;crouch=false;}
+      const active=[...peers.values()];
+      for(const peer of active)if(host.elapsed-peer.last>.35)peer.input={yaw:peer.input.yaw};
+      Life.step(host,world,{forward,strafe,yaw,sprint,crouch,handbrake},seconds,active);
+    },
+    lifeSnapshot:()=>snapshot(host),
+    lifeVehicleAction:(id,part)=>command(host,'vehicle',id,part),
+    lifeItemAction:(cmd,id='')=>command(host,'item',cmd,id),
+    lifeAction:(kind,id='')=>command(host,'action',kind,id),
+    lifeJoin(id){
+      if(typeof id!=='string'||!/^p[0-9]+$/.test(id)||peers.has(id)||peers.size>=3)return false;
+      const s=Life.create(host.seed,id+'_'+(++host.itemSerial));
+      s.player.id=id;s.itemNamespace=id+'_'+host.itemSerial;
+      Life.share(host,s);
+      s.bath.steam=host.bath.steam;
+      for(const anchor of [host.player,{x:0,z:73}]){
+        let found=false;
+        for(let i=0;i<24;i++){
+          const r=1.6+Math.floor(i/8),x=anchor.x+r*Math.cos(i*.79),z=anchor.z+r*Math.sin(i*.79);
+          if(FleetRules.walkable(s,world,x,z)&&others(s).every(q=>Math.hypot(q.player.x-x,q.player.z-z)>.7)){
+            Object.assign(s.player,{x,z});found=true;break;
+          }
         }
-    };
-    globalThis.alderDispatch = function(name, raw) {
-        if (!Object.hasOwn(api, name)) throw new Error('Unknown game rule: ' + name);
-        const value = api[name](...JSON.parse(raw));
-        return JSON.stringify({value: value === undefined ? null : value});
-    };
+        if(found)break;
+      }
+      peers.set(id,{state:s,starter:new Set(s.bag.map(o=>o.uid)),input:{yaw:s.player.heading},last:s.elapsed});
+      notify(host,'Друг в игре · игроков '+(peers.size+1)+'/4');
+      return true;
+    },
+    lifeLeave(id){
+      const s=peers.get(id)?.state;
+      if(!s)return;
+      if(s.drive.seat==='driver'){
+        const v=host.vehicles.find(car=>car.id===s.drive.id);
+        if(v){v.speed=v.slip=v.steer=v.gear=0;v.rpm=850;}
+      }
+      if(s.tennis.active)Pastimes.leave(s);
+      for(const [to,offer] of offers)if(to===s||offer.sender===s)offers.delete(to);
+      Yard.release(s);
+      host.returns.push(...belongings(peers.get(id)));
+      peers.delete(id);
+      notify(host,'Игрок вышел · в игре '+(peers.size+1)+'/4');
+    },
+    lifeInput(id,forward,strafe,yaw,sprint,crouch,handbrake){
+      const p=peers.get(id);
+      if(!p||![forward,strafe,yaw].every(Number.isFinite))return;
+      p.input={forward:Math.sign(forward),strafe:Math.sign(strafe),yaw:yaw%(Math.PI*2),sprint:!!sprint,crouch:!!crouch,handbrake:!!handbrake};
+      p.last=host.elapsed;
+    },
+    lifePeerAction:(id,kind,a,b)=>command(peers.get(id)?.state,kind,a,b),
+    lifePeerSnapshot(id){
+      const p=peers.get(id);
+      if(!p)return '';
+      const view=snapshot(p.state);
+      view.state.drops=view.state.drops.map(({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open})=>
+        ({id,item,x,z,h,heading,roof,cabin,floor,along,across,left,open}));
+      return JSON.stringify(view);
+    }
+  };
+  globalThis.alderDispatch=function(name,raw){
+    if(!Object.hasOwn(api,name))throw new Error('Unknown game rule: '+name);
+    return JSON.stringify({value:api[name](...JSON.parse(raw))??null});
+  };
 })();

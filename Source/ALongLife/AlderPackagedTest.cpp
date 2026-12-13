@@ -119,7 +119,7 @@ public:
         case EStep::Inventory:
             if (Controller->Panel != TEXT("Bag") || !FindTaggedWidget(Window.ToSharedRef(), TEXT("AlderInventory"))) return false;
             SendGameKey(EKeys::I, false);
-            if (Controller->Recipes.IsEmpty()) return Fail(TEXT("Inventory recipes missing from packaged rules"));
+            if (!Controller->State || Controller->State->GetArrayField(TEXT("bag")).IsEmpty()) return Fail(TEXT("Starter inventory missing from packaged rules"));
             TakePicture(TEXT("inventory.png"), true);
             Next(EStep::BridgeView);
             break;

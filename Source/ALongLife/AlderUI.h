@@ -6,7 +6,6 @@
 
 namespace AlderUI { class SAlderShell; }
 class UGameViewportClient;
-class UTexture2D;
 
 // Native desktop interface. The HUD only reads the simulation; mutations go to the controller.
 UCLASS()
@@ -19,8 +18,6 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-    UPROPERTY(Transient)
-    TObjectPtr<UTexture2D> MenuArt;
     TWeakObjectPtr<UGameViewportClient> Viewport;
     TSharedPtr<AlderUI::SAlderShell> Shell;
 };

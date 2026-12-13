@@ -13,7 +13,7 @@ bool FAlderRulesBootTest::RunTest(const FString& Parameters)
     TSharedPtr<FJsonObject> Map = Rules.Call(TEXT("lifeStart"));
     if (!Map.IsValid()) { AddError(TEXT("Missing world")); return false; }
     const auto World = Map->GetObjectField(TEXT("value"));
-    TestTrue(TEXT("Generated resources and settlements"), World->GetArrayField(TEXT("sites")).Num() >= 30);
+    TestTrue(TEXT("Garage, bath, table and road landmarks"), World->GetArrayField(TEXT("sites")).Num() >= 18);
     for(const auto& Site:World->GetArrayField(TEXT("sites")))
         TestNotEqual(TEXT("No story collectibles in free play"),Site->AsObject()->GetStringField(TEXT("kind")),FString(TEXT("lore")));
     auto State = Rules.Call(TEXT("lifeSnapshot"))->GetObjectField(TEXT("value"))->GetObjectField(TEXT("state"));

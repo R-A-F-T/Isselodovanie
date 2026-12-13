@@ -39,7 +39,7 @@ int main(int argc,char **argv) {
         const char *invalid=alder_call(vm,"imaginaryRule","[]");
         ok=!invalid && strstr(alder_error(vm),"Unknown game rule");
     }
-    if(ok)puts("PASS: native VM, houses, seasons, wildlife, saves, crafting, free play, Lada steering, legacy migration and garage-only repair.");
+    if(ok)puts("PASS: native VM bridge and all requested rules suites.");
     else fprintf(stderr,"Failed native rules test: %s\n",alder_error(vm));
     alder_close(vm);
     return !ok;
