@@ -38,11 +38,13 @@
     // Switch stalks sit either side of the wheel, clear of the grip arc.
     const double Inward=D.Hub.Y>0.?-1.:1.;
     for(double Side:{-1.,1.}){
+        const TCHAR* ControlId=Side==Inward?TEXT("blade_stalk"):TEXT("lamp_stalk");
+        if(Rig.Parts.Contains(ControlId))continue;
         FBatch Stalk;
         Stalk.Rod(Rust,{0,0,0},{Side*.205,.017,.024},.011,.014,7,Trim);
         Stalk.Rod(Rust,{Side*.183,.017,.024},{Side*.239,.021,.031},.021,.021,8,Tyre);
         for(int J=0;J<3;J++)Stalk.Rod(Paper,{Side*(.202+.008*J),.017,.026},{Side*(.204+.008*J),.017,.026},.022,.022,8,Ivory);
-        PartAt(Side==Inward?TEXT("blade_stalk"):TEXT("lamp_stalk"),Stalk,D.Hub+FVector(3,0,1));
+        PartAt(ControlId,Stalk,D.Hub+FVector(3,0,1));
     }
     FBatch Barrel;
     Barrel.Rod(Zinc,{0,-.02,0},{0,.009,0},.025,.025,11,Steel);
@@ -68,19 +70,45 @@
     const FVector Mount(D.WindBase-D.WindRake-8.,0.,D.Roof-12.);
     // Three mirror faces share a capture pool for the occupied vehicle.
     // Reverse the projected U coordinate, leaving the mount and casing fixed.
-    auto FaceMirror=[&](int Index,FVector Pivot,double HalfW,double HalfH,double Angle){
+    auto FaceMirror=[&](int Index,USceneComponent* Parent,FVector Pivot,double HalfW,double HalfH,double Angle){
         FBatch Face;
         Face.Quad(Glass,{-HalfW,0,-HalfH},{HalfW,0,-HalfH},{HalfW,0,HalfH},{-HalfW,0,HalfH},{0,1,0},Ink(0x779194));
         auto& Sheet=Face.Sections[Glass];
         for(int I=0;I<Sheet.P.Num();I++)
             Sheet.UV[I]=FVector2D(.5-Sheet.P[I].Y/(200.*HalfW),.5-Sheet.P[I].Z/(200.*HalfH));
-        auto* PanelMesh=Emit(Face,Rig.Root);
+        auto* PanelMesh=Emit(Face,Parent);
         PanelMesh->SetRelativeLocationAndRotation(Pivot,FRotator(0.,Angle,0.));
-        PanelMesh->SetCastShadow(false);
+        PanelMesh->SetCastShadow(false);PanelMesh->SetCullDistance(2200.f);
         Extra.Mirrors[Index]=PanelMesh;
     };
-    FaceMirror(0,Mount+FVector(-2.01,0,0),.1055,.0275,0.);
+    FaceMirror(0,Rig.Root,Mount+FVector(-2.01,0,0),.1055,.0275,0.);
+    // Fit a live face directly to the imported mirror rather than adding
+    // another housing. All except the E34 are part of the opening front doors.
+    struct FMirrorFit { const TCHAR* Model;double Forward,Side,Up,HalfW,HalfH,Angle; };
+    static constexpr FMirrorFit Profiles[]={
+        {TEXT("skyline"),35.9,92.1,104.4,.048,.045,37.},
+        {TEXT("bmw"),72.0,100.8,89.1,.071,.042,8.4},
+        {TEXT("mark2"),64.1,91.6,101.2,.063,.036,17.},
+        {TEXT("niva"),73.4,87.6,117.1,.054,.038,0.},
+        {TEXT("uaz"),154.1,104.0,148.5,.057,.091,20.},
+        {TEXT("priora"),48.6,86.6,98.5,.056,.042,13.},
+        {TEXT("vaz2109"),57.9,89.3,101.9,.066,.042,0.},
+        {TEXT("vaz2114"),57.9,89.3,101.9,.066,.042,0.}};
+    const FMirrorFit* Fit=nullptr;
+    if(bImported)for(const auto& Profile:Profiles)if(Site.Sub==Profile.Model){Fit=&Profile;break;}
     for(double Side:{-1.,1.}){
+        if(Fit){
+            auto* Parent=Rig.Root;
+            FVector Centre(Fit->Forward,Fit->Side*Side,Fit->Up);
+            if(Site.Sub!=TEXT("bmw")){
+                if(auto* Door=Rig.Parts.FindRef(Side<0.?TEXT("door_fl"):TEXT("door_fr"))){
+                    Centre-=Door->GetRelativeLocation();
+                    Parent=Door;
+                }
+            }
+            FaceMirror(Side<0.?1:2,Parent,Centre,Fit->HalfW,Fit->HalfH,Side*Fit->Angle);
+            continue;
+        }
         FBatch Casing;
         const double Width=D.Van?.11:.099,Height=D.Van?.117:.064;
         const FVector Centre(D.WindBase-19.,Side*(D.HalfWidth+13.),D.WindHeight+10.);
@@ -89,7 +117,7 @@
         Casing.Box(Rust,{0,.015,0},{Width*2+.018,.025,Height*2+.013},Trim);
         auto* Cover=Emit(Casing,Rig.Root);
         Cover->SetRelativeLocationAndRotation(Centre,FRotator(0.,Side*18.,0.));Cover->SetCastShadow(false);
-        FaceMirror(Side<0.?1:2,Centre+FRotator(0.,Side*18.,0.).Quaternion().RotateVector({-3.1,0,0}),Width,Height,Side*18.);
+        FaceMirror(Side<0.?1:2,Rig.Root,Centre+FRotator(0.,Side*18.,0.).Quaternion().RotateVector({-3.1,0,0}),Width,Height,Side*18.);
     }
     const double SeatLevel=D.Van?1.025:D.Niva?.695:bSky?.53:.52;
     const double PadLift=D.Van||D.Niva||bSky?.407:.37;
@@ -122,17 +150,14 @@
     }
     Hooks.Box(Paper,{0,.008,-.132},{.053,.004,.012},Ivory);
     PartAt(TEXT("fir"),Hooks,Mount);
-    FBatch Fracture,Accent;
-    for(double Side:{-1.,1.}){
-
-        const double SideL=Side*(W+.008);
-        // Accents stop at panel seams so an open door doesn't drag a painted
-        // stripe through an empty opening. Fit colour to the roof panel instead.
-        Accent.Box(Rust,{SideL,.04,.297},{.021,L*.72,.033},Trim);
+    FBatch Fracture;
+    if(!bImported){
+        FBatch Accent;
+        for(double Side:{-1.,1.})
+            Accent.Box(Rust,{Side*(W+.008),.04,.297},{.021,L*.72,.033},Trim);
+        PartAt(TEXT("sills"),Accent,FVector::ZeroVector);
     }
-
-    PartAt(TEXT("sills"),Accent,FVector::ZeroVector);
-    // Three crack branches run from a single impact on the passenger side.
+    // Crack branches run from a single impact on the passenger side.
     for(int Branch=0;Branch<5;Branch++){
         FVector A(.17*Inward,.018,.104);
         const double Direction=PI*(Branch*.34-.14);
@@ -148,7 +173,23 @@
         FBatch Colour;
         const auto Tone=Ink(J==1?0xF5EFE1:J==2?0xBA321D:0x171C21);
         const double Start=-Front+D.WindRake*.01+.095,End=bSky?.795:bVan?L-.24:1.;
-        for(double Side:{-1.,1.})
+        if(auto* Lid=Rig.Parts.FindRef(TEXT("sunroof"))){
+            // Stripes on the E34 move with the lid and never cross the hole.
+            FBatch LidColour;
+            for(double Side:{-1.,1.}){
+                auto Band=[&](FBatch& Batch,double A,double B,double ZA,double ZB){
+                    const double X=Side*.099;
+                    Batch.Quad(Zinc,{X-.076,A,ZA},{X+.076,A,ZA},{X+.076,B,ZB},{X-.076,B,ZB},
+                               FVector::UpVector,Tone);
+                };
+                Band(LidColour,.021,.235,.001,.008);
+                Band(LidColour,.235,.57,.008,.011);
+                Band(Colour,.418,.85,H+.003,H-.016);
+            }
+            auto* Ribbon=Emit(LidColour,Lid);Ribbon->SetCastShadow(false);
+            const FString Id=FString::Printf(TEXT("stripe_%d_lid"),J);
+            Rig.Parts.Add(Id,Ribbon);Rig.Pivots.Add(Id,FVector::ZeroVector);
+        }else for(double Side:{-1.,1.})
             Colour.Box(Zinc,{Side*.099,(Start+End)*.5,H+.009},{.152,End-Start,.011},Tone);
         PartAt(FString::Printf(TEXT("stripe_%d"),J),Colour,FVector::ZeroVector);
     }
@@ -198,8 +239,4 @@
         Alloy.Rod(Zinc,{Outer,0,0},{Outer+Side*.019,0,0},.057,.059,10,Trim);
         PartAt(FString(TEXT("alloy_"))+Axle,Alloy,Centre);
     }
-    FBatch Rope;
-    Rope.Rod(Canvas,{0,0,0},{0,-1.,0},.014,.014,6,Amber);
-    for(int I=0;I<10;I++)Rope.Rod(Canvas,{0,-.1*I,0},{0,-.1*I-.035,0},.015,.015,6,Trim);
-    PartAt(TEXT("rope"),Rope,FVector::ZeroVector);
 }

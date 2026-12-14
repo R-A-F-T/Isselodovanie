@@ -36,7 +36,7 @@
     ['lada','ВАЗ-2107',3,69,0],['niva','Лада Нива',47,-91,Math.PI/2],
     ['uaz','УАЗ-452 «Буханка»',61,-84,Math.PI/2],['skyline','Nissan Skyline R34',-4,76,0],
     ['bike','Велосипед «Урал»',5,63,0],['moped','Мопед «Рассвет»',7,63,0],['camper','Прицеп-дача',38,-91,Math.PI/2],...FleetRules.showroom,
-    ['tractor','Трактор «Урал»',49,-97,Math.PI/2]
+    ['tractor','Трактор «Урал»',49,-97,Math.PI/2],['sled','Снегоход «Вихрь»',9.25,63,0]
   ];
   function world(s) {
     const sites=fixed.map(([id,kind,x,z,name])=>({id,kind,x,z,name}));
@@ -48,7 +48,9 @@
     Yard.build(s,w);globalThis.Leisure?.build(s,w);
     w.boxes.push(...Pastimes.boxes(w));
     globalThis.WinterLife?.build(s,w);
+    Rescue.build(s,w);
     FleetRules.buildWinter(s,w);
+    w.ice.push([-404,1046,16]);
     FleetRules.recover(s,w);
     Boat.build(s,w);Nature.build(s,w);Outing.world(s,w);
     updateLocations(s,w);
@@ -68,7 +70,7 @@
     const drops=[['vodka','five_lakes',1.1,73],['crate','beer_crate',-1.3,73],['smokes','cigarettes',.6,74]]
       .map(([name,item,x,z])=>({id:'spawn-'+name,item,x,z,h:0,vh:0,vx:0,vz:0}));
     const s={version:RULES.version,seed:seed>>>0,status:'playing',elapsed:0,day:1,hour:17.7,season:'winter',weather:'snow',temperature:-14,
-      settings:starterSettings(),player:{id,x:0,z:73,heading:.55,moving:false,sprinting:false},stats:{intoxication:0},
+      settings:starterSettings(),player:{id,x:0,z:73,heading:.55,outfit:0,moving:false,sprinting:false},stats:{intoxication:0},
       inventory,vehicles,drops,returns:[],held:'',drive:{id:null,seat:'driver'},traffic:[],events:[],effects:{lamp:false},
       animals:[],home:{siteId:null},mill:{fixed:true},gate:'open',crouched:false};
     prepare(s);sync(s);globalThis.Glass?.prepare(s);return s;
@@ -91,7 +93,7 @@
           !Number.isInteger(r.inventory.water)||!r.stats||!['playing','lost'].includes(r.status))return null;
       const s=create(r.seed);
       s.elapsed=r.elapsed;
-      Object.assign(s.player,{x:r.player.x,z:r.player.z,heading:r.player.heading});
+      Object.assign(s.player,{x:r.player.x,z:r.player.z,heading:r.player.heading,outfit:Number.isInteger(r.player.outfit)?clamp(r.player.outfit,0,3):0});
       s.stats.intoxication=clamp(Number(r.stats.intoxication)||0,0,100);
       s.effects.lamp=!!r.effects?.lamp;
       const opts=r.settings||{};
@@ -132,7 +134,7 @@
         const ids=new Set();
         for(const v of r.returns)if(v&&typeof v.uid==='string'&&!ids.has(v.uid)&&Object.hasOwn(items,v.item)&&v.item!=='cash'){
           ids.add(v.uid);
-          s.returns.push({item:v.item,uid:v.uid,left:v.left,open:v.open===true});
+          s.returns.push({item:v.item,uid:v.uid,left:v.left,open:v.open===true,pocket:v.pocket===true,condition:v.condition});
         }
       }
       s.held=Object.hasOwn(items,r.held)&&s.inventory[r.held]?r.held:'';
@@ -145,7 +147,8 @@
             (car.model==='uaz'&&old.x===48&&old.z===-80)||(car.model==='niva'&&old.x===58&&old.z===-88))){
           Object.assign(old,{x:car.x,z:car.z,heading:car.heading});
         }
-        Object.assign(car,old,{id:car.id,name:car.name,model:car.model,speed:0,slip:0,health:clamp(old.health,0,100)});
+        Object.assign(car,old,{anchor:null,subwoofer:old.subwoofer===true,sunroof:old.sunroof===true,battery:Number.isFinite(old.battery)?clamp(old.battery,0,1):1,id:car.id,name:car.name,model:car.model,speed:0,slip:0,health:clamp(old.health,0,100)});
+        if(!car.battery){car.ignition=false;car.rpm=0;car.blower=false;}
         for(const k of ['cargo','glovebox'])car[k]=Array.isArray(old[k])?old[k].filter(key=>Object.hasOwn(items,key)).slice(0,k==='cargo'?24:4):[];
       }
       if(s.vehicles.some(v=>v.id===r.drive?.id))s.drive={id:r.drive.id,seat:['passenger','boot'].includes(r.drive.seat)?r.drive.seat:'driver'};
@@ -203,6 +206,12 @@
   }
   function stepPlayer(s,w,input,dt,players){
     const p=s.player;
+    const ride=s.drive.id&&s.vehicles.find(v=>v.id===s.drive.id);
+    const turn=ride&&Number.isFinite(input.yaw)?input.yaw-ride.heading:0;
+    p.lookYaw=Math.atan2(Math.sin(turn),Math.cos(turn));
+    p.drawGlass=!!(ride&&Math.hypot(ride.speed,ride.slip)<.5&&s.drive.seat!=='boot'&&input.hit);
+    p.lookPitch=clamp(input.pitch||0,-80,80)*Math.PI/180;
+    if(ride&&input.handbrake&&s.drive.seat==='driver')ride.anchor=null;
     const restricted=Pastimes.tick(s,w,input,dt);
     const inTown=globalThis.Town?.tick(s,w,input,dt,players);
     const away=globalThis.Leisure?.tick(s,w,input,dt,players);
@@ -244,6 +253,7 @@
         stepPlayer(peer.state,w,peer.input,part,players);
         Things.tickPlayer(peer.state,w,part);
       }
+      Rescue.tick(s,w,part,players);
       for(const p of players){
         if(p.drive.id){
           const c=s.vehicles.find(v=>v.id===p.drive.id);
@@ -286,7 +296,7 @@
     }
     return best;
   }
-  const goods=['beer_crate','okhota','garage_lemon','baltika9','cigarettes','lighter','russian_standard','five_lakes','nemiroff','water','lamp','rod','camera','speaker','tarkhun','brush','folding_grill','spare'];
+  const goods=['beer_crate','okhota','garage_lemon','baltika9','cigarettes','lighter','russian_standard','five_lakes','nemiroff','water','lamp','rod','camera','speaker','tarkhun','brush','folding_grill','spare','shovel','planks','jump_leads'];
   function actions(s,w,t=nearest(s,w)){
     const out=[];
     const a=(id,label)=>out.push({id,label,enabled:true,reason:''});
@@ -319,10 +329,11 @@
         a('recover','Вернуть трактор на дорогу');return out;
       }
       if(t.subtype==='camper'){a('trunk','Открыть / закрыть ящик');a('recover','Вернуть прицеп на дорогу');return out;}
-      if(['moped','bike','quad'].includes(t.subtype)){
+      if(['moped','bike','quad','sled'].includes(t.subtype)){
         if(s.drive.id){a('exit-car','Слезть');a('horn','Сигнал');a('lights','Фонарь');
           out.push(...FleetRules.cabinActions(s,w).filter(action=>action.id==='ignition'&&t.subtype!=='bike'));
-        }else a('enter-car','Сесть');
+        }else a('enter-car',t.subtype==='sled'?'Сесть на снегоход':'Сесть');
+        if(t.subtype==='sled')out.push(...WinterLife.vehicle(s,w,t));
         a('recover','Вернуть на дорогу');
         return out;
       }
@@ -332,6 +343,7 @@
         a('station',s.vehicles.find(v=>v.id===t.id)?.station?'Выключить «Радио двора»':'Включить «Радио двора»');
         a('windows','Поднять / опустить стёкла');a('lights','Переключить фары');
       }else{a('enter-car','Сесть за руль');a('passenger','Сесть пассажиром');a('trunk','Открыть / закрыть багажник');if(s.vehicles.find(v=>v.id===t.id)?.trunk)a('boot','Залезть в багажник');}
+      out.push(...Rescue.options(s,w,s.vehicles.find(v=>v.id===t.id)));
       out.push(...(globalThis.WinterLife?.vehicle(s,w,t)||[]));
       a('recover','Вернуть машину на дорогу и починить');
     }else if(t.kind==='garage')a('repair','Починить машины у гаража');
@@ -360,6 +372,7 @@
     }
     if(t.kind==='banya'||t.kind==='tennis')return Pastimes.interact(s,w,id);
     if(t.kind==='vehicle'){
+      if(id.startsWith('rescue-'))return Rescue.action(s,w,s.vehicles.find(v=>v.id===t.id),id);
       if(id==='horn')return result(true,'Бип!');
       const part=['enter-car','exit-car'].includes(id)?'seat':id;
       return FleetRules.action(s,w,t.id,part);

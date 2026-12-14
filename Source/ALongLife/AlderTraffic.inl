@@ -3,6 +3,7 @@
 // silhouettes use the same axle locations, widths and lengths as traffic AI.
 struct FPassingVehicle
 {
+    FCrashView Crash;
     USceneComponent* Root=nullptr;
     USceneComponent *Shell=nullptr,*Axle[3]={};
     UProceduralMeshComponent *Headlights=nullptr,*Brake=nullptr,*Amber[2]={},*Frost=nullptr,*Beacon=nullptr;
@@ -376,13 +377,21 @@ void UpdateTrafficFleet(const JPtr& State,const FVector& Position,bool Lit)
             FRotator(FMath::RadiansToDegrees(FMath::Atan(Rise*.5)),FMath::RadiansToDegrees(Heading),-FMath::RadiansToDegrees(FMath::Atan(Bank*.5))));
         const double Dent=Num(Car,TEXT("dent"));
         const bool Braking=Flag(Car,TEXT("braking"));
-        Rig.Shell->SetRelativeLocationAndRotation({0.,0.,-Dent*2.},FRotator((Braking?-.85:0.)-Dent*.96,0.,0.));
-        Rig.Shell->SetRelativeScale3D(FVector(1.-Dent*.036,1.,1.-Dent*.014));
+        const double ImpactEnd=Num(Car,TEXT("impactEnd")),ImpactSide=Num(Car,TEXT("impactSide"));
+        const double Len=Num(Car,TEXT("d"))*50.,Width=Num(Car,TEXT("w"))*50.;
+        const double Shorten=Dent*FMath::Abs(ImpactEnd)*.049,Narrow=Dent*FMath::Abs(ImpactSide)*.042;
+        Rig.Shell->SetRelativeLocationAndRotation({-ImpactEnd*Len*Shorten,-ImpactSide*Width*Narrow,-Dent*2.},
+            FRotator((Braking?-.85:0.)-ImpactEnd*Dent*1.35,0.,ImpactSide*Dent*1.46));
+        Rig.Shell->SetRelativeScale3D(FVector(1.-Shorten,1.-Narrow,1.-Dent*.014));
+        if(Dent>.001||Rig.Crash.Fold)
+            ImpactView(Rig.Crash,Rig.Root,Car,Time,Len*(1.-2.*Shorten),Width*(1.-2.*Narrow),Dent,Distance2<70.*70.);
         if(Distance2<FMath::Square(110.)){
             const double Angle=Num(Car,TEXT("direction"))*Num(Car,TEXT("path"))/Rig.Radius;
             for(auto* Axle:Rig.Axle)if(Axle)Axle->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(FMath::Fmod(Angle,2.*PI)),0,0));
         }
-        Rig.Headlights->SetVisibility(Lit);Rig.Brake->SetVisibility(Braking);
+        const bool LampFailure=ImpactEnd>0.&&Dent>.31;
+        Rig.Headlights->SetVisibility(Lit&&!LampFailure);
+        Rig.Brake->SetVisibility(Braking&&(ImpactEnd>=0.||Dent<.46));
         Rig.Frost->SetVisibility(Winter);
         const double Signal=Num(Car,TEXT("signal"));
         const bool Hazard=Num(Car,TEXT("shock"))>.05||Num(Car,TEXT("waiting"))>.01;
@@ -392,7 +401,10 @@ void UpdateTrafficFleet(const JPtr& State,const FVector& Position,bool Lit)
         if(Rig.Beacon)Rig.Beacon->SetVisibility(FMath::Frac(Time*2.7+Index*.13)<.61);
         const bool On=Lit&&Distance2<FMath::Square(85.)&&Beams<3;
         if(On)Beams++;
-        for(auto* Beam:Rig.Beam)Beam->SetVisibility(On);
+        for(int I=0;I<2;I++){
+            const bool Damaged=LampFailure&&(Dent>.63||(I==0?ImpactSide<=0.:ImpactSide>=0.));
+            Rig.Beam[I]->SetVisibility(On&&!Damaged);
+        }
     }
     // Lower density takes effect without a map reload. Keep the spare
     // components for later reuse, but never leave ghost vehicles on the road.

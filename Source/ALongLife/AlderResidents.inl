@@ -12,6 +12,7 @@ struct FResident {
     UProceduralMeshComponent* DogTail=nullptr;
     USceneComponent* Pivot=nullptr;
     UProceduralMeshComponent* Face=nullptr;
+    UProceduralMeshComponent* WoolCap=nullptr;
     UProceduralMeshComponent* Thigh[2]={};
     UProceduralMeshComponent* Shin[2]={};
     UProceduralMeshComponent* Arm[2]={};
@@ -103,10 +104,10 @@ void DressResident(FResident& C,int Index){
     const bool Sweeper=C.Job==TEXT("sweeper");
     const bool Kerchief=Seated&&Index%2==0;
     constexpr uint32 Coats[]={0x6E5365,0x76504A,0x3B506A,0xA77839,0x627674,0x54604C,0x554458};
-    constexpr uint32 Hairs[]={0x6A4232,0x584036,0x2F292A,0x946549};
+    const uint32 Style=Kerchief?0:Seated?3:Index%4;
     const auto Coat=Ink(Sweeper?0xD46121:Work?0x395E76:Fishing?0x626044:Coats[Index%7]);
-    const auto Boots=Ink(0x28272A),Trim=Ink(0xE2D9CA),Skin=Ink(Index%2?0xCA9273:0xDFAB82);
-    const auto Hair=Ink(Seated?0xB5AAA0:Hairs[Index%4]),Pants=Ink(Work?0x314254:Fishing?0x434832:0x31343F);
+    const auto Boots=Ink(0x28272A),Trim=Ink(0xE2D9CA),Skin=AvatarSkin(Style);
+    const auto Pants=Ink(Work?0x314254:Fishing?0x434832:0x31343F);
     const auto Accent=Ink(Work?0xD39B4D:Fishing?0x948356:Kerchief?0xB44D42:0x9C9C95);
     auto Part=[&](const FBatch& B,USceneComponent* Parent,FVector Centre){
         auto* M=Emit(B,Parent,Centre);M->SetCastShadow(false);return M;
@@ -114,14 +115,20 @@ void DressResident(FResident& C,int Index){
     FBatch Body;
     // Origin at hip level. Sleeve seams, cuffs, pockets and collars carry
     // different colours so people remain readable against the low evening sun.
-    Body.Rod(Canvas,{0,0,-.074},{0,0,.225},.187,.158,10,Coat);
-    Body.Blob(Canvas,{0,0,.315},{.217,.15,.235},Coat,10,6,.019);
-    Body.Rod(Canvas,{0,0,.453},{0,0,.547},.124,.106,9,Accent);
-    Body.Rod(Canvas,{0,0,.503},{0,0,.596},.078,.070,8,Skin);
-    Body.Box(Canvas,{0,-.16,.172},{.018,.017,.452},Accent);
+    const FClothRing Jacket[]={{-7.4,18.3,14.4,14.6},{-4.1,18.9,14.7,14.9},
+        {2.1,18.2,15.1,15.2},{16.,17.8,14.9,14.3},{30.8,19.7,15.5,15.1},
+        {43.,20.2,14.3,14.1},{48.7,17.1,12.4,13.2},{51.6,11.9,10.8,11.9}};
+    for(int K=0;K<7;K++)TailorBand(Body,Jacket[K],Jacket[K+1],
+        Coat*(K==0?.62f:K>=5?1.13f:1.f),K==0,K==6);
+    TailorBand(Body,{48.1,12.3,12.9,12.6},{57.1,11.8,10.2,11.7},Accent,false,true);
+    Body.Rod(Canvas,{0,0,50.3},{0,-.61,64.7},6.4,6.1,11,Skin);
+    Body.Rod(Canvas,{0,-15.6,-5.},{0,-15.9,36.},.75,.71,6,Accent);
+    Body.Rod(Canvas,{0,-15.9,36.},{0,-11.2,53.8},.71,.69,6,Accent);
+    Body.Box(Canvas,{0,-12.1,51.},{1.4,1.08,3.8},Boots);
+    TailorFinish(Body);
     for(double S:{-1.,1.}){
-        Body.Box(Canvas,{S*.091,-.127,.33},{.105,.035,.086},Accent);
-        Body.Box(Canvas,{S*.091,-.15,.366},{.111,.015,.021},Coat);
+        Body.Box(Canvas,{S*.091,-.137,.33},{.105,.035,.086},Accent);
+        Body.Box(Canvas,{S*.091,-.157,.366},{.111,.015,.021},Coat);
     }
     if(Kerchief){
         Body.Rod(Canvas,{0,0,-.24},{0,0,.035},.219,.164,12,Coat);
@@ -150,33 +157,28 @@ void DressResident(FResident& C,int Index){
         C.Parcel=Part(Bag,C.Pivot,FVector::ZeroVector);
     }
     FBatch Head;
-    Head.Blob(Canvas,{0,0,.114},{.111,.115,.141},Skin,12,8,.012);
-    Head.Blob(Canvas,{0,.025,.165},{.119,.116,.113},Hair,11,6,.028);
-    Head.Blob(Canvas,{0,-.105,.111},{.023,.031,.034},Skin,7,4,.015);
-    Head.Box(Canvas,{0,-.106,.068},{.064,.009,.009},Ink(0x965D4C));
-    for(double S:{-1.,1.}){
-        Head.Blob(Canvas,{.11*S,.004,.107},{.021,.014,.032},Skin,7,4,.01);
-        Head.Box(Canvas,{S*.046,-.104,.13},{.025,.009,.012},Boots);
-        Head.Box(Canvas,{S*.046,-.10,.153},{.043,.013,.012},Hair);
-        if(Seated){
-            Head.Box(Canvas,{S*.047,-.113,.13},{.069,.01,.049},Ink(0x514847));
-            Head.Box(Canvas,{S*.047,-.119,.13},{.058,.003,.038},Ink(0x736D69));
-        }
-    }
+    TailorFace(Head,Style,false,Coat);
+    const bool Cap=Work||Fishing||Sweeper||Index%3==0;
     if(Kerchief){
-        Head.Blob(Canvas,{0,.036,.166},{.131,.134,.127},Accent,11,6,.033);
+        Head.Blob(Canvas,{0,.032,.048},{.111,.128,.116},Accent,11,6,.033);
         for(double S:{-1.,1.}){
-            Head.Rod(Canvas,{S*.103,.012,.17},{S*.04,-.09,.009},.043,.025,7,Accent);
-            Head.Rod(Canvas,{S*.014,-.092,.014},{S*.051,-.144,-.062},.024,.012,6,Accent);
+            Head.Rod(Canvas,{S*.091,.012,.056},{S*.04,-.09,-.105},.032,.02,7,Accent);
+            Head.Rod(Canvas,{S*.014,-.092,-.10},{S*.051,-.144,-.176},.024,.012,6,Accent);
         }
-        for(int I=0;I<6;I++)Head.Blob(Canvas,{.122*FMath::Cos(I*1.04),.028+.127*FMath::Sin(I*1.04),.184},{.012,.013,.012},Trim,5,3,.01);
-    }else if(Work||Fishing||Sweeper||Index%3==0){
-        Head.Blob(Canvas,{0,.003,.212},{.132,.134,.083},Coat,11,5,.016);
-        Head.Blob(Canvas,{0,-.105,.194},{.132,.092,.014},Accent,9,4,.01);
-        Head.Box(Canvas,{0,-.125,.227},{.058,.017,.027},Trim);
-        Head.Blob(Canvas,{0,-.103,.083},{.05,.014,.013},Hair,8,4,.01);
+        for(int I=0;I<6;I++)Head.Blob(Canvas,{.104*FMath::Cos(I*1.04),.028+.122*FMath::Sin(I*1.04),.07},
+            {.011,.012,.011},Trim,5,3,.01);
+    }else if(Cap){
+        Head.Blob(Canvas,{0,.003,.084},{.103,.124,.077},Coat,11,5,.016);
+        Head.Blob(Canvas,{0,-.095,.055},{.103,.079,.014},Accent,9,4,.01);
+        Head.Box(Canvas,{0,-.118,.099},{.048,.013,.024},Trim);
     }
-    C.Face=Part(Head,C.Pivot,{0,0,.515});
+    C.Face=Part(Head,C.Pivot,{0,-.011,.686});
+    if(!Kerchief&&!Cap){
+        FBatch Hat;
+        TailorWinterCap(Hat,Style,Coat);
+        TailorFinish(Hat);
+        C.WoolCap=Part(Hat,C.Face,FVector::ZeroVector);
+    }
     for(int K=0;K<2;K++){
         const double S=K?1.:-1.;
         FBatch UpperLeg,LowerLeg,UpperArm,LowerArm;
@@ -192,8 +194,19 @@ void DressResident(FResident& C,int Index){
         LowerArm.Blob(Canvas,{0,0,0},{.061,.059,.069},Coat,8,4,.01);
         LowerArm.Rod(Canvas,{0,0,0},{0,0,-.213},.061,.041,8,Coat);
         LowerArm.Rod(Canvas,{0,0,-.209},{0,0,-.237},.044,.041,8,Accent);
-        LowerArm.Blob(Canvas,{0,0,-.283},{.046,.048,.077},Skin,8,5,.01);
-        LowerArm.Blob(Canvas,{-S*.031,-.032,-.27},{.018,.019,.042},Skin,6,4,.01);
+        // The small grip follows the forearm. Keep the centre free for a
+        // shopping bag handle, the shovel shaft or a fishing rod.
+        const int32 Wrist=LowerArm.Sections[Canvas].P.Num();
+        const auto Glove=Work||Sweeper?Boots:Skin;
+        LowerArm.Blob(Canvas,{S*1.48,.46,-26.2},{2.42,4.24,4.65},Glove,8,4,.02);
+        for(int Digit=0;Digit<4;Digit++){
+            const double Y=Digit*1.81-2.67,L=31.8-FMath::Abs(Digit-1.)*.86;
+            const FVector Knuckle(S*1.36,Y,-L);
+            LowerArm.Rod(Canvas,{S*2.39,Y,-27.1},Knuckle,1.17,.94,5,Glove);
+            LowerArm.Rod(Canvas,Knuckle,{-S*2.19,Y,-L+.76},.92,.71,5,Glove*.89f);
+        }
+        LowerArm.Rod(Canvas,{S*1.98,-2.14,-25.5},{-S*2.36,-2.41,-28.3},1.6,1.19,6,Glove);
+        TailorFinish(LowerArm,Wrist);
         if(Sweeper&&K==1){
             LowerArm.Rod(Wood,{0,0,.117},{0,0,-1.035},.019,.022,7,Ink(0xAA784D));
             LowerArm.Box(Zinc,{0,0,-1.025},{.451,.052,.273},Ink(0x738896));
@@ -278,6 +291,7 @@ void TownLife(const JPtr& State,const FVector& Player,double Time){
         const double Swing=Moving&&!Stopped?FMath::Sin(WalkPhase):0.;
         const double Idle=FMath::Sin(I*3.36+Time*1.41);
         if(C.Parcel)C.Parcel->SetVisibility(Return);
+        if(C.WoolCap)C.WoolCap->SetVisibility(Winter);
         if(C.DogTail){
             const double Bound=Moving&&!Stopped?FMath::Sin(WalkPhase*1.72):0.;
             for(int K=0;K<4;K++)C.DogLeg[K]->SetRelativeRotation(FRotator((K==1||K==2?1.:-1.)*Bound*27.,0,0));

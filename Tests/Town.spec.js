@@ -153,3 +153,84 @@
     if(second===17||second===35)check(stopEast&&stopNorth,'clearance after amber');
   }
 })();
+
+(() => {
+  'use strict';
+  function check(condition,message){if(!condition)throw Error('Гаражная: '+message);}
+  const s=Life.create(74),w=Life.world(s),p=s.player;
+  const guest=Life.create(74,'other'); Life.share(s,guest);
+  const at=(x,z)=>{
+    check(FleetRules.walkable(s,w,x,z),'преграда в точке '+[x,z]);
+    Object.assign(p,{x,z});
+  };
+  const use=id=>{
+    const action=Life.interact(s,w,'town-'+id,[guest]);
+    check(action.ok,id+' '+action.message);
+  };
+  at(-106.3,69);
+  check(!FleetRules.walkable(s,w,-109,68),'ворота должны закрывать проём');
+  use('gate');
+  check(guest.town.garageOpen&&FleetRules.walkable(s,w,-109,68),'общие открытые ворота');
+  const van={d:4.7,w:2.05};
+  for(let z=72;z>=64;z-=.25)for(const x of [-109,-97]){
+    check(FleetRules.canMoveTraffic(s,w,van,{x,z,heading:0}),'свободный заезд в бокс '+[x,z]);
+  }
+  Object.assign(guest.player,{x:-109,z:68});
+  check(!Town.interact(s,w,'town-gate',[guest]).ok&&s.town.garageOpen,'человек в воротах');
+  Object.assign(guest.player,{x:-114,z:65});
+  const first=s.vehicles[0],prior={x:first.x,z:first.z};
+  Object.assign(first,{x:-109,z:67.9});
+  check(!Town.interact(s,w,'town-gate',[guest]).ok&&s.town.garageOpen,'машина в воротах');
+  Object.assign(first,prior);
+  at(-109,61.1);use('cook');use('heater');
+  check(!guest.town.garageHeat&&!Town.interact(s,w,'town-cook').ok,'готовить можно на горячей печке');
+  at(-104.5,62);use('tape');
+  const save=Life.restore(JSON.stringify(s)),copy=Life.world(save);
+  check(save.town.garageRadio&&!save.town.garageHeat&&FleetRules.walkable(save,copy,-109,68),'состояние бокса после загрузки');
+  at(-102.35,64.5);check(!Town.near(s,w),'нельзя сесть сквозь стену гаража');
+  at(-105,64.5);use('sit');
+  Object.assign(guest.player,{x:-105,z:64.5});
+  check(Town.interact(guest,w,'town-sit',[s]).ok&&guest.player.z!==p.z,'отдельные места на диване');
+  check(Town.interact(guest,w,'town-rise',[s]).ok,'гость может встать');
+  use('rise');
+  check(!p.townSeat&&!p.leisureSeat&&FleetRules.walkable(s,w,p.x,p.z),'возврат в проход');
+  at(-106.3,69);use('gate');check(!FleetRules.walkable(s,w,-109,68),'повторное закрытие');
+  for(let x=19.5;x<28.9;x+=.25)at(x,345.65);
+  at(28.6,345);use('take-cutlet');
+  at(23,347.92);use('take-shashlik');check(s.held==='shashlik','угли в столовой');
+  at(23.81,338.3);use('sit');use('rise');
+  at(-421,1014.73);use('take-planks');
+  for(let z=853;z>846;z-=.23)at(1632,z);
+  at(1634.2,847);use('take-mors');
+  for(const x of [1625.7,1638.3]){at(x,845);use('sit');use('rise');}
+  for(let z=79;z>=65;z-=.1){at(386,z);Town.tick(s,w,{},.01);}
+  check(p.lift>4.4,'верхняя площадка');
+  at(386,79.8);Town.tick(s,w,{},.01);check(!p.lift&&!p.lookout,'спуск');
+})();
+
+(() => {
+  'use strict';
+  function check(condition,message){if(!condition)throw Error('№ 408: '+message);}
+  const s=Life.create(74),w=Life.world(s),p=s.player;
+  const coach=s.town.traffic.find(c=>c.model==='coach');
+  check(coach&&w.expressRoute.run>3800,'отдельный междугородний маршрут');
+  s.traffic=[];
+  Object.assign(p,{x:329.5,z:-27.35});
+  const guest=Life.create(74,'second');Life.share(s,guest);Object.assign(guest.player,{x:p.x,z:p.z});
+  check(Life.interact(s,w,'town-board',[guest]).ok&&p.express,'посадка у автовокзала');
+  check(Life.interact(guest,w,'town-board',[s]).ok&&p.bus!==guest.player.bus,'разные места в междугороднем автобусе');
+  for(let i=0;i<3300;i++){
+    s.elapsed+=.1;
+    Town.tick(s,w,{},.1,[s,guest]);Town.tick(guest,w,{},.1,[s,guest]);
+    if(i===240){
+      check(coach.travel>0&&coach.wait===0,'рейс начался');
+      check(Life.interact(guest,w,'town-request',[s]).ok,'заявка остановки');
+      const loaded=Life.restore(JSON.stringify(s));Life.world(loaded);
+      check(Math.abs(loaded.town.traffic.find(c=>c.model==='coach').path-coach.path)<.001,'прогресс рейса восстановлен');
+    }
+    if(coach.bay===1&&coach.wait>0)check(!guest.player.bus&&p.bus&&guest.player.z===859.5,'высадка у мотеля');
+    if(i>300&&coach.bay===0)break;
+  }
+  check(coach.travel>4000&&coach.bay===0,'обратный путь к автовокзалу');
+  check(Life.interact(s,w,'town-off',[guest]).ok&&!p.bus&&!p.express,'выход на перрон');
+})();

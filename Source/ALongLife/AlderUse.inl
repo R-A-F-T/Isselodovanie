@@ -49,7 +49,33 @@ void AAlderController::InspectKey(){
 void AAlderController::StopInspect(){if(bOptic){bOptic=false;++Revision;}}
 void AAlderController::PhoneKey(){TogglePanel(TEXT("Phone"));}
 void AAlderController::SlotFive(){UseSlot(TEXT("5"));}
-void AAlderController::CycleStationLevel(){StationLevel=StationLevel>0?StationLevel-25:100;++Revision;}
+void AAlderController::CentreLook()
+{
+    if(Panel!=TEXT("Play")||String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty())return;
+    VehicleLookYaw=0.;SlipLook=0.f;Pitch=bThirdPersonVehicle?-12.:-8.;
+}
+void AAlderController::CycleStationLevel(){CyclePreference(TEXT("Radio"));}
+void AAlderController::CyclePreference(FName Option)
+{
+    auto Step=[](int32 Level){return Level>=25?Level-25:100;};
+    if(Option==TEXT("Motor"))MotorLevel=Step(MotorLevel);
+    else if(Option==TEXT("Ambience"))AmbienceLevel=Step(AmbienceLevel);
+    else if(Option==TEXT("Radio"))StationLevel=Step(StationLevel);
+    else if(Option==TEXT("Seat"))SeatOffset=SeatOffset>=8?-8:SeatOffset+4;
+    else if(Option==TEXT("Hints"))bCabinHints=!bCabinHints;
+    else if(Option==TEXT("Fov"))CabinFov=CabinFov>=114?74:CabinFov+5;
+    if(GConfig){
+        const TCHAR* Section=TEXT("Ural.Driver");
+        GConfig->SetInt(Section,TEXT("Motor"),MotorLevel,GGameUserSettingsIni);
+        GConfig->SetInt(Section,TEXT("Ambience"),AmbienceLevel,GGameUserSettingsIni);
+        GConfig->SetInt(Section,TEXT("Radio"),StationLevel,GGameUserSettingsIni);
+        GConfig->SetInt(Section,TEXT("Fov"),CabinFov,GGameUserSettingsIni);
+        GConfig->SetInt(Section,TEXT("Seat"),SeatOffset,GGameUserSettingsIni);
+        GConfig->SetBool(Section,TEXT("Hints"),bCabinHints,GGameUserSettingsIni);
+        GConfig->Flush(false,GGameUserSettingsIni);
+    }
+    ++Revision;
+}
 void AAlderController::PhotoKey(){
     if(Panel!=TEXT("Play")||!bPlayingSession||FScreenshotRequest::IsScreenshotRequested())return;
     const double Now=FPlatformTime::Seconds();

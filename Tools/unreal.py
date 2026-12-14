@@ -113,13 +113,12 @@ def main():
     if not editor.is_file() or not builder.is_file():raise RuntimeError('В указанной установке отсутствуют редактор или скрипт сборки.')
     if args.ready:
         if args.action!='play':raise RuntimeError('--ready применим только к play.')
-        if not (ROOT/'Binaries'/HOST/'UnrealEditor.modules').is_file() or not (ROOT/'Content/Alder/Vehicles/skyline/SM_skyline_body.uasset').is_file():
+        if not (ROOT/'Binaries'/HOST/'UnrealEditor.modules').is_file() or not (ROOT/'Content/Alder/Vehicles/skyline/SM_skyline_steering.uasset').is_file():
             raise RuntimeError('Сначала запустите Play.command для сборки и импорта ресурсов.')
         checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode','-game','-windowed','-ResX=1440','-ResY=900'])
         return
     checked([builder,'ALongLifeEditor',HOST,'Development','-Project='+str(UPROJECT),'-WaitMutex','-NoHotReloadFromIDE'])
-    if not (ROOT/'Resources/Vehicles/prepared_skyline.glb').is_file():
-        checked([sys.executable,ROOT/'Tools/vehicle_parts.py'])
+    checked([sys.executable,ROOT/'Tools/vehicle_parts.py','--ensure'])
     if not (ROOT/'Resources/Vehicles/lada_body.glb').is_file():
         checked([sys.executable,ROOT/'Tools/prepare_lada.py'])
     maps=ROOT/'Intermediate/UralMaps4'

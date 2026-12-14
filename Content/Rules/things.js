@@ -12,12 +12,24 @@
   const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
   const maxDrops = 80;
   const capacity = {cargo:24,glovebox:4};
+  // The hand is a reference into the bag. Moving between the jacket and
+  // backpack changes one attribute, never the number of items owned.
+  const jacket = new Set(['cigarette','cigarettes','lighter','lamp','coupon','lucky_charm','mittens','feather','case_rod','berries']);
+  const tools = new Set(['lighter','lamp','brush','folding_grill','shovel','planks','jump_leads']);
+  const rescueKit=['shovel','planks','jump_leads'];
+  // Cosmetic wear only. A long drive should never require grinding for repairs.
+  function wear(obj) {
+    if(obj&&tools.has(obj.item))obj.condition=Math.max(1,(obj.condition??100)-1);
+  }
   const edible=(name,description,verb='Съесть')=>({name,description,verb,usable:true});
   const keepsake=(name,description)=>({name,description,usable:false});
   const items={
     shawarma:edible('Шаурма','Лаваш с гриля, курица, капуста, томаты и чесночный соус. Три укуса.','Откусить'),
     tarkhun:edible('Тархун','Лимонад с эстрагоном · 0,5 л. Стеклянная бутылка с кроненпробкой.','Открыть'),
     brush:edible('Щётка со скребком','Подойдите к машине и смахните снег со стёкол и кузова.','Счистить снег'),
+    shovel:keepsake('Лопата','У застрявшей машины откройте меню действий и откопайте колёса.'),
+    planks:keepsake('Доски','Положите под ведущие колёса через меню у машины.'),
+    jump_leads:keepsake('Провода','В меню у машины можно прикурить её от другого автомобиля.'),
     snowball:edible('Снежок','Можно слепить ещё в телефоне. На стекле останется снежный след.','Бросить снежок'),
     folding_grill:{name:'Складной мангал',description:'Ножки и прорези под шампуры. На поляне развернётся вместе с палаткой и стульями.',verb:'Поставить лагерь',usable:true},
     spare:keepsake('Запаска','Стальной диск на четыре болта. Можно положить в багажник.'),
@@ -86,15 +98,14 @@
     used?.add(uid);
     const full = portions(item);
     const left = clamp(Math.floor(finite(raw.left,full)),item==='cigarettes'||full===1 ? 1 : 0,full);
-    return {uid,item,left,open:raw.open===true || left<full};
+    const obj={uid,item,left,open:raw.open===true || left<full,
+      pocket:typeof raw.pocket==='boolean'?raw.pocket:jacket.has(item)};
+    if(tools.has(item))obj.condition=clamp(Math.trunc(finite(raw.condition,100)),1,100);
+    return obj;
   }
   function select(s,obj) {
     s.hand=obj||{};
     s.held=obj?.item||'';
-    if(obj && !s.quick.includes(obj.item)) {
-      const empty=s.quick.indexOf('');
-      if(empty!==-1) s.quick[empty]=obj.item;
-    }
   }
   function add(s,id,count=1) {
     if(!known(id)||!Number.isInteger(count)||count<1||(s.inventory[id]||0)+count>99) return false;
@@ -117,6 +128,11 @@
   }
   function gesture(s,kind,duration) { s.gesture={kind,start:s.elapsed,duration}; }
   function prepare(s) {
+    if(s.itemSerial===undefined){
+      for(const id of rescueKit)s.inventory[id]=1;
+      for(const car of s.vehicles)if((car.model==='uaz'||car.model==='niva')&&!car.cargo.length)
+        car.cargo=rescueKit.slice();
+    }
     s.itemSerial=Number.isSafeInteger(s.itemSerial) && s.itemSerial>=0 && s.itemSerial<1e14 ? s.itemSerial : 0;
     const used=new Set();
     // In a v1 save only the count map exists. Match newer records by type and
@@ -165,7 +181,9 @@
         }
         return item;
       });
-    const quick=Array.isArray(s.quick) ? s.quick : ['beer_crate','cigarettes','water','lamp','rod'];
+    // Every default slot works at spawn. Keep an intentionally cleared
+    // binding empty even after inspecting items or loading a saved game.
+    const quick=Array.isArray(s.quick) ? s.quick : ['tarkhun','brush','water','lamp','rod'];
     s.quick=Array.from({length:5},(_,i)=>known(quick[i])&&quick.indexOf(quick[i])===i?quick[i]:'');
     const selected=s.bag.find(o=>o.uid===s.hand?.uid && o.item===s.held)||s.bag.find(o=>o.item===s.held);
     select(s,selected);
@@ -230,6 +248,7 @@
         if(!add(s,'cigarette')) return fail('Нет места в карманах.');
       } else {
         if(!friend&&!s.inventory.lighter) return fail('Нужна зажигалка.');
+        if(!friend)wear(id==='lighter'?s.hand:s.bag.find(o=>o.item==='lighter'));
         Object.assign(s.smoke,{lit:true,left:1,puff:1,ash:0,exhale:0});
       }
       obj.open=true;
@@ -269,7 +288,11 @@
       gesture(s,'drink',1);
       return ok(obj.left?'Осталось глотков: '+obj.left+' из '+n+'.':'Бутылка пустая.');
     }
-    if(id==='brush')return globalThis.Glass?.brush(s,w)||fail('Подойдите к машине.');
+    if(id==='brush'){
+      const result=globalThis.Glass?.brush(s,w)||fail('Подойдите к машине.');
+      if(result.ok)wear(obj);
+      return result;
+    }
     if(id==='snowball'){
       const shot=WinterLife.toss(s,w);
       if(shot.ok){remove(s,obj);gesture(s,'snow-throw',.44);}
@@ -290,6 +313,7 @@
     }
     if(id==='lamp') {
       s.effects.lamp=!s.effects.lamp;
+      if(s.effects.lamp)wear(obj);
       return ok(s.effects.lamp?'Фонарь включён.':'Фонарь выключен.');
     }
     if(items[id]?.verb) {
@@ -314,11 +338,13 @@
     if(part==='cargo' ? !car.trunk||s.drive.id||dist(s.player,car)>4.5 : !car.glove||s.drive.id!==car.id)
       return fail(part==='cargo'?'Подойдите к открытому багажнику.':'Откройте бардачок из салона.');
     const list=car[part], data=car[part+'Data'];
-    if(index===undefined && s.held) {
-      if(part==='glovebox'&&['spare','folding_grill','beer_crate','brush'].includes(s.held))return fail('Слишком крупная вещь для бардачка.');
-      if(list.length>=capacity[part]) return fail('Нет места.');
-      const obj=s.bag.find(o=>o.uid===s.hand.uid);
+    // Drop a specific instance directly, even with another item in hand.
+    // A stale request must never silently deposit whatever is now selected.
+    if(index?.put!==undefined || (index===undefined && s.held)) {
+      const obj=s.bag.find(o=>o.uid===(index?.put??s.hand.uid));
       if(!obj) return fail('Предмета нет.');
+      if(part==='glovebox'&&['spare','folding_grill','beer_crate','brush','rod','shovel','planks'].includes(obj.item))return fail('Слишком крупная вещь для бардачка.');
+      if(list.length>=capacity[part]) return fail('Нет места.');
       list.push(obj.item); data.push(obj); remove(s,obj);
       return ok('Убрано: '+title(obj.item));
     }
@@ -358,8 +384,8 @@
   // window centre and half-width, in local vehicle coordinates.
   const cabins={mark2:[.17,.325,.52,.22,1.09,.88],lada:[.17,-.325,.52,.24,1.09,.81],skyline:[.05,.35,.53,.22,1.05,.87],
     niva:[.18,-.40,.695,.35,1.2,.86],uaz:[1.04,-.42,1.025,.58,1.55,.97]};
-  const twoWheels=car=>car.model==='moped'||car.model==='bike'||car.model==='quad';
-  const radius=item=>item==='beer_crate' ? .23 : .055;
+  const twoWheels=car=>car.model==='moped'||car.model==='bike'||car.model==='quad'||car.model==='sled';
+  const radius=item=>item==='beer_crate'||item==='planks'||item==='shovel' ? .23 : item==='jump_leads'?.15:.055;
   function carPosition(d,c,along,height) {
     const u=Math.sin(c.heading),v=Math.cos(c.heading);
     d.x=c.x+u*along+v*d.across; d.z=c.z-v*along+u*d.across;
@@ -477,7 +503,7 @@
     if(c) {
       const [seatX,driverY,seat,,windowY,width]=cabins[c.model]||cabins.lada;
       if(twoWheels(c)&&placing)return fail('Здесь нет пассажирского места.');
-      if(obj.item==='rod'||(!placing&&obj.item==='beer_crate')) return fail('Габаритную вещь лучше убрать в багажник.');
+      if(['rod','planks','shovel'].includes(obj.item)||(!placing&&obj.item==='beer_crate'))return fail('Габаритную вещь лучше убрать в багажник.');
       if(shelf){
         const drink=!!Life.items[obj.item].alcohol||obj.item==='water'||obj.item==='tarkhun';
         if(shelf==='cup'&&!drink)return fail('Подстаканник подходит для бутылки.');
@@ -600,13 +626,35 @@
     if(command==='craft') return craft(s,id);
     if(command==='pickup') return pickup(s,w,id);
     if(command==='stash') { select(s,null); return ok('Руки свободны.'); }
+    if(command==='pocket'||command==='pack') {
+      const path=String(id).split('/');
+      let obj;
+      if(path.length>1){
+        const fromCabin=path[0]==='cabin';
+        if(fromCabin&&path.length!==2)return fail('Не удалось найти вещь в салоне.');
+        const result=fromCabin?pickup(s,w,path[1]):item(s,w,'take',id);
+        if(!result.ok)return result;
+        obj=s.hand;
+      }else obj=s.bag.find(o=>o.uid===id);
+      if(!obj)return fail('Предмета уже нет в рюкзаке.');
+      obj.pocket=command==='pocket';
+      if(s.hand.uid===obj.uid)select(s,null);
+      return ok((obj.pocket?'В кармане · ':'В рюкзаке · ')+title(obj.item));
+    }
     if(['puff','ash','stub'].includes(command)) return smokeAction(s,command);
     if(command==='take'||command==='put') {
-      const [carId,key,index]=String(id).split('/');
-      if(!Object.hasOwn(capacity,key)) return fail('Хранилище не найдено.');
+      const [carId,key,index,...tail]=String(id).split('/');
+      if(!Object.hasOwn(capacity,key)||tail.length||index==='') return fail('Хранилище не найдено.');
       if(command==='take'&&!index) return fail('Выберите вещь.');
-      if(command==='put'&&!s.held) return fail('Возьмите вещь в руку.');
-      return FleetRules.action(s,w,carId,key,command==='take'?index:undefined);
+      if(command==='put'&&!index&&!s.held) return fail('Возьмите вещь в руку.');
+      return FleetRules.action(s,w,carId,key,command==='take'?index:index?{put:index}:undefined);
+    }
+    if(command==='unbind'){
+      if(!/^[1-5]$/.test(String(id)))return fail('Выберите слот 1–5.');
+      const slot=Number(id)-1;
+      for(const obj of s.bag)if(obj.item===s.quick[slot])delete obj.shortcut;
+      s.quick[slot]='';
+      return ok('Слот '+id+' свободен.');
     }
     if(command==='slot'||command==='bind') {
       const [key,uid,...tail]=String(id).split('/');
@@ -641,7 +689,7 @@
     if(obj.item==='folding_grill'&&command==='use'){
       if(s.player.tube||s.player.spa||s.player.flat)return fail('Нужна свободная поляна.');
       const result=Leisure.interact(s,w,'le-camp',others);
-      if(result.ok)select(s,null);
+      if(result.ok){wear(obj);select(s,null);}
       return result;
     }
     return use(s,obj,command==='single',false,w);
@@ -655,5 +703,5 @@
     const obj=s.bag.find(o=>o.uid===s.hand.uid);
     return obj&&['cigarette','cigarettes'].includes(obj.item)&&!s.smoke.lit?use(s,obj,false,true):fail('Возьмите сигарету.');
   }
-  globalThis.Things={lightFrom,items,get recipes(){return allRecipes();},prepare,item,add,consume,reclaim,drops,tickPlayer,storage,give};
+  globalThis.Things={lightFrom,items,get recipes(){return allRecipes();},prepare,item,add,consume,reclaim,drops,tickPlayer,storage,give,wear};
 })();

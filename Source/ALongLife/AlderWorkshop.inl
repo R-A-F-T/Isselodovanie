@@ -9,11 +9,23 @@ struct FWindscreen {
     FPart Pane;
     TArray<FVector> Field;
     TArray<float> Noise;
-    double Cached[9]={};
+    double Cached[10]={};
+    // Inside surface. A moving fingertip wipes condensation, never the snow
+    // outside. Each seat has a separate pen position for simultaneous strokes.
+    FVector Finger[2]={FVector::ZeroVector,FVector::ZeroVector};
+    bool Pressing[2]={};
+    double LastSample[2]={-100.,-100.};
+    TArray<FVector2D> Stroke;
+    double LastStroke=-100.,NextFade=-1.;
+    bool TraceDirty=false;
     double DayTint=-1.,TopGlass=0.;
     double NextPaint=-1.;
 };
+#include "AlderRoadKit.inl"
 struct FCoachExtras {
+    FCrashView Crash;
+    FRecoveryCable Cable;
+    FTreadView Treads;
     FWindscreen Glasswork;
     UProceduralMeshComponent* Mirrors[3]={};
     UTextRenderComponent* Plates[4]={};

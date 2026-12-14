@@ -27,6 +27,7 @@
     if(part==='trunk'&&occupied(s,id,'boot'))return fail('В багажнике сидит друг.');
     if(targetSeat&&occupied(s,id,targetSeat))return fail('Это место занято.');
     if(part==='recover'&&occupied(s,id,'driver'))return fail('За рулём другой игрок.');
+    if(part.startsWith('rescue-'))return Rescue.action(s,world,s.vehicles.find(v=>v.id===id),part);
     const answer=FleetRules.action(s,world,id,part);
     if(answer.ok&&targetSeat)s.crouched=false;
     return answer;
@@ -118,6 +119,9 @@
     if(kind==='vehicle')return vehicle(s,a,b);
     if(kind==='item')return a==='give'?handover(s):Things.item(s,world,a,b,a==='use'?others(s):[]);
     if(kind==='action'&&a==='interact')return interact(s,b);
+    if(kind==='action'&&a==='outfit'&&/^[0-3]$/.test(b)){
+      s.player.outfit=Number(b);return ok('Куртка выбрана.');
+    }
     if(kind==='action'&&a==='phone')return Outing.action(s,world,b,others(s));
     if(kind==='action'&&a==='field')return Outing.field(s,world,Number(b));
     if(kind==='action'&&a==='setting'&&s===host)return Life.setting(s,b);
@@ -130,7 +134,9 @@
   function snapshot(s){
     const near=Life.near(s,world);
     const state={...s,returns:undefined,friends:others(s).map(pose)};
+    state.snowCuts=FleetRules.packedSnow(s,world);
     if(globalThis.WinterLife)WinterLife.view(s,state);
+    if(!state.winterHint&&s.drive.id)state.cabinHint=Rescue.hint(s,world);
     Object.assign(state,Nature.view(s),Outing.view(s,world,others(s)));
     state.bath={...s.bath,wet:Math.max(s.bath.wet,...others(s).map(q=>q.bath.wet))};
     if(!s.tennis.active&&table(s))state.spectate=table(s).tennis;
@@ -146,7 +152,12 @@
     lifeStart(raw){return boot((raw&&Life.restore(raw))||Life.create());},
     lifePreview(seed){return boot(Life.create(seed));},
     lifeCanContinue:raw=>!!Life.restore(raw),
-    lifeSave:()=>JSON.stringify({...host,winterLife:undefined,returns:host.returns.concat(...[...peers.values()].map(belongings))}),
+    lifeSave(){
+      const tug=host.winterLife?.tug;
+      const vehicles=tug?.start?host.vehicles.map(c=>c.id===tug.a||c.id===tug.b?
+        {...c,tow:'',towReady:false,tension:0}:c):host.vehicles;
+      return JSON.stringify({...host,vehicles,winterLife:undefined,returns:host.returns.concat(...[...peers.values()].map(belongings))});
+    },
     lifeSetSolids(solids){world.solids=solids;FleetRules.recover(host,world);},
     lifeTick(forward,strafe,yaw,sprint,crouch,seconds,handbrake=false,mouseX=0,mouseY=0,hit=false,pitch=0){
       if(seconds===undefined){seconds=crouch;crouch=false;}
@@ -182,10 +193,7 @@
     lifeLeave(id){
       const s=peers.get(id)?.state;
       if(!s)return;
-      if(s.drive.seat==='driver'){
-        const v=host.vehicles.find(car=>car.id===s.drive.id);
-        if(v){v.speed=v.slip=v.steer=v.gear=0;v.rpm=850;}
-      }
+      FleetRules.disconnectDriver(s);
       if(s.tennis.active)Pastimes.leave(s);
       if(s.club?.active)Club.leave(s);
       for(const [to,offer] of offers)if(to===s||offer.sender===s)offers.delete(to);

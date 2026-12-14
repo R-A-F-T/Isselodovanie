@@ -1,6 +1,7 @@
 // Distances in this file are metres in the east/south game frame. All pools
 // belong to the scenery and are recycled, including after a weather change.
 #include "AlderColdAir.inl"
+#include "AlderPowder.inl"
 struct FWeatherStamp {
     UProceduralMeshComponent* Mark=nullptr;
     double Born=-100.;
@@ -40,6 +41,8 @@ UProceduralMeshComponent* WeatherMesh(const FBatch& Batch,float Opacity,UMateria
 }
 void ResetWeatherMarks(){
     ResetColdAir();
+    SnowBatches.Reset();SnowRelief=nullptr;DrawnCuts.Empty();NextPowderUpdate=-1.;
+    SnowFloor.Reset();PowderField.nodes.clear();
     PowderTint=TraceTint=RippleTint=nullptr;
     Banks.Reset();Drifts.Reset();BlackIceSpots.Reset();
     for(auto& Route:Routes)Route=FRouteMarks{};
@@ -72,56 +75,69 @@ void BuildWeatherMarks(){
         Mesh->SetCastShadow(false);Mesh->SetVisibility(false);Banks.Add(Mesh);
         Dunes=FBatch{};
     };
-    for(int Kind=0;Kind<2;++Kind){
-        const bool Slick=Kind==1;
-        const int Mat=Slick?Ice:Canvas;
-        for(const FVector& Spot:(Slick?BlackIceSpots:Drifts)){
-            // Keep each contiguous stretch short enough to cull as one draw.
-            if((Centre-Spot).SizeSquared()>144.*144.||Dunes.Sections[Mat].P.Num()>9000)Flush();
-            if(Dunes.Sections[Mat].P.IsEmpty())Centre=Spot;
-            const bool Dirty=(FMath::Abs(Spot.X)<230.&&FMath::Abs(Spot.Y)<250.)||FMath::Abs(Spot.Y-345.)<28.;
-            const double Height=Slick?.028:FMath::Clamp(.61*Spot.Z,.34,1.50);
-            auto Surface=[&](FVector Delta,double H){
-                const double X=Spot.X+Delta.X,Z=Spot.Y+Delta.Y;
-                return FVector(X,Z,Ground(X,Z,true)+RoadHeight(X,Z)+H);
-            };
-            const FVector Crown=Surface(Slick?FVector::ZeroVector:
-                FVector(Spot.Z*R.FRandRange(-.16f,.16f),Spot.Z*R.FRandRange(-.12f,.12f),0.),Height);
-            const int Count=Slick?16:9;
-            const double Phase=R.FRandRange(0.f,6.28f);
-            FVector Edge[16],Shoulder[16],Packed[16];
-            for(int I=0;I<Count;++I){
-                const double A=Phase+I*2.*PI/Count;
-                const FVector Radial=FVector(FMath::Cos(A),FMath::Sin(A),0.)*Spot.Z;
-                Edge[I]=Surface(Radial*R.FRandRange(.95f,1.05f),Slick?.017:-.04);
-                Shoulder[I]=Surface(Radial*(Slick?.79:R.FRandRange(.47f,.67f)),
-                    Slick?.024:Height*R.FRandRange(.65f,.91f));
-                if(!Slick)Packed[I]=Surface(Radial*R.FRandRange(.72f,.89f),Height*R.FRandRange(.14f,.38f));
-            }
-            for(int I=0;I<Count;++I){
-                const int J=(I+1)%Count;
-                const auto Top=Ink(Slick?0x25394B:0xF5FAFC)*R.FRandRange(.93f,1.f);
-                const auto Rim=Ink(Slick?0x506879:0xC4D4E1)*R.FRandRange(.81f,1.f);
-                Dunes.Face(Mat,Crown,Shoulder[I],Shoulder[J],FVector::UpVector,Top);
-                if(Slick)Dunes.Quad(Mat,Shoulder[I],Edge[I],Edge[J],Shoulder[J],FVector::UpVector,Rim);
-                else{
-                    // A sharp cut from the blade, salt-stained grey ridges
-                    // below it, churned slush at the bottom of the plough bank.
-                    const auto Slush=Ink(Dirty?0x867969:0x9EABBA)*R.FRandRange(.74f,1.07f);
-                    const auto FaceTone=Dirty&&I%3==1?Ink(0xBFB5A8):Rim;
-                    Dunes.Quad(Mat,Shoulder[I],Packed[I],Packed[J],Shoulder[J],FVector::UpVector,FaceTone);
-                    Dunes.Quad(Mat,Packed[I],Edge[I],Edge[J],Packed[J],FVector::UpVector,Slush);
+    BuildMounds();
+    for(const FVector& Spot:BlackIceSpots){
+        if((Centre-Spot).SizeSquared()>144.*144.||Dunes.Sections[Ice].P.Num()>9000)Flush();
+        if(Dunes.Sections[Ice].P.IsEmpty())Centre=Spot;
+        auto Surface=[&](FVector Delta,double H){
+            const double X=Spot.X+Delta.X,Z=Spot.Y+Delta.Y;
+            return FVector(X,Z,Ground(X,Z,true)+RoadHeight(X,Z)+H);
+        };
+        if(Spot.Z>9.){
+            // The broad sheet behind the factory has a slushy margin. Break
+            // up its reflection in strips across the wind and leave paired
+            // scuffs where tyres have polished the middle of the apron.
+            constexpr int Slices=43;
+            FVector Prior[Slices],Next[Slices];
+            for(FVector& V:Prior)V=Surface(FVector::ZeroVector,.027);
+            for(int Ring=1;Ring<=6;++Ring){
+                for(int I=0;I<Slices;++I){
+                    const double A=I*(6.28318530718/Slices);
+                    const double Irregular=.051*FMath::Sin(5.*A)+.035*FMath::Sin(9.*A+.6)+.018*FMath::Cos(17.*A);
+                    const double Radius=Spot.Z*(Ring/6.)*(1.+Irregular+R.FRandRange(-.019f,.019f));
+                    Next[I]=Surface({FMath::Cos(A)*Radius,FMath::Sin(A)*Radius,0.},Ring==6?.018:.027);
                 }
-                if(Slick&&I%5==1){
-                    // Thin fractured glints on the actual ice facets.
-                    const FVector A=Shoulder[I],B=Shoulder[J];
-                    Dunes.Face(Ice,A+Lift(.003),B+Lift(.003),
-                        FMath::Lerp(A,Crown,.063)+Lift(.003),FVector::UpVector,Ink(0xBEDEEA));
+                for(int I=0;I<Slices;++I){
+                    const int J=(I+1)%Slices;
+                    const auto Hue=Ink(Ring==6?0x7B8C92:Ring==5?0x536771:0x394F5E)*R.FRandRange(.88f,1.f);
+                    Dunes.Quad(Ice,Prior[I],Next[I],Next[J],Prior[J],FVector::UpVector,Hue);
+                }
+                for(int I=0;I<Slices;++I)Prior[I]=Next[I];
+            }
+            for(int Run=0;Run<6;++Run){
+                const double Start=R.FRandRange(0.f,6.28f);
+                for(double Offset:{-.735,.735}){
+                    auto Scuff=[&](int Step,double Side){
+                        const double T=Start+.058*Step;
+                        const double Radius=5.1+Run*.99+Offset+.074*Side+.009*Step;
+                        return Surface({Radius*FMath::Cos(T)+1.2*FMath::Cos(Start),
+                            Radius*FMath::Sin(T)+1.6*FMath::Sin(Start),0.},.032+.0004*Run);
+                    };
+                    for(int I=0;I<36;++I)if(R.FRandRange(0.f,1.f)>.15f)
+                        Dunes.Quad(Ice,Scuff(I,-1.),Scuff(I,1.),Scuff(I+1,1.),Scuff(I+1,-1.),
+                            FVector::UpVector,Ink(0x77919F)*R.FRandRange(.72f,.98f));
                 }
             }
+            continue;
         }
-        Flush();
+        const FVector Crown=Surface(FVector::ZeroVector,.028);
+        const double Phase=R.FRandRange(0.f,6.28f);
+        FVector Edge[16],Shoulder[16];
+        for(int I=0;I<16;++I){
+            const double A=Phase+I*2.*PI/16.;
+            const FVector Radial=FVector(FMath::Cos(A),FMath::Sin(A),0.)*Spot.Z;
+            Edge[I]=Surface(Radial*R.FRandRange(.95f,1.05f),.017);
+            Shoulder[I]=Surface(Radial*.79,.024);
+        }
+        for(int I=0;I<16;++I){
+            const int J=(I+1)%16;
+            Dunes.Face(Ice,Crown,Shoulder[I],Shoulder[J],FVector::UpVector,Ink(0x25394B)*R.FRandRange(.93f,1.f));
+            Dunes.Quad(Ice,Shoulder[I],Edge[I],Edge[J],Shoulder[J],FVector::UpVector,Ink(0x506879)*R.FRandRange(.81f,1.f));
+            if(I%5==1)Dunes.Face(Ice,Shoulder[I]+Lift(.003),Shoulder[J]+Lift(.003),
+                FMath::Lerp(Shoulder[I],Crown,.063)+Lift(.003),FVector::UpVector,Ink(0xBEDEEA));
+        }
     }
+    Flush();
     Drifts.Reset();BlackIceSpots.Reset();
 }
 void StampTrail(FWeatherStamp& S,const FVector& Point,const FVector& Dir,double Length,double Width,bool Footprint){
@@ -191,10 +207,12 @@ void UpdateWeatherMarks(const JPtr& State,float Dt,const FVector& Eye,bool Shelt
     const bool Wet=Weather==TEXT("rain")||Weather==TEXT("storm");
     if(bBanksShown!=Winter){
         bBanksShown=Winter;
+        for(auto& Group:SnowBatches)if(Group.Mesh)Group.Mesh->SetVisibility(Winter&&!Group.Hidden);
         for(auto& Route:Routes)Route=FRouteMarks{};
         for(auto* M:Banks)if(IsValid(M))M->SetVisibility(Winter);
         for(auto& S:TyreMarks)if(IsValid(S.Mark))S.Mark->SetVisibility(false);
     }
+    UpdatePowder(State);
     bSnowSteps=Winter&&!Sheltered;
     if(!Winter&&!Wet&&!bWeatherTraces)return;
     bWeatherTraces=Wet||Winter;
@@ -319,7 +337,7 @@ void VehicleTrail(const JPtr& State,const FString& Id,FRouteMarks& Route,bool Re
                 const FVector Kick=Right*Across-Front*FMath::Clamp(Speed*.16,-2.8,2.8)+Lift(1.+1.81*Force);
                 ScatterSnow(Contact,Kick,Force*(Single?.58:1.));
             }
-            if(Axle)continue;
+            if(Axle||Winter)continue;
             FVector& Prev=Route.LastWheel[I];
             const double Length=(Contact-Prev).Size();
             if(Id!=Route.Driver||Length>4.||IceLevel>.64){Prev=Contact;continue;}

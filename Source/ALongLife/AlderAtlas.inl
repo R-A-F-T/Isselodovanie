@@ -35,6 +35,8 @@ FAtlasPlace ReadPlace(const J& Site)
     auto Set=[&](EPlace Group,EArt Art,const TCHAR* Hint){P.Group=Group;P.Art=Art;P.Hint=Hint;};
     if(!Str(Site,TEXT("model")).IsEmpty())
         Set(EPlace::Ride,EArt::Auto,TEXT("E на двери — открыть, ещё раз E — сесть. Удерживайте E для других действий."));
+    else if(Id==TEXT("out-pad")||Id==TEXT("out-ford"))Set(EPlace::Fun,EArt::Drift,TEXT("Зимний маршрут"));
+    else if(Id==TEXT("out-logging")||Id==TEXT("out-camp"))Set(EPlace::Fun,EArt::Trail,TEXT("В Еловом логу"));
     else if(Id==TEXT("winter-rink"))
         Set(EPlace::Fun,EArt::Rink,TEXT("Зимой на катке. E — удар по шайбе, удержание E — пас."));
     else if(Id==TEXT("winter-drift"))
@@ -107,6 +109,8 @@ FAtlasPlace ReadPlace(const J& Site)
 
 FString AtlasLabel(const FAtlasPlace& Place)
 {
+    if(Place.Id==TEXT("out-pad"))return TEXT("За цехами");
+    if(Place.Id==TEXT("out-ford"))return TEXT("Зимник");
     if(Place.Art==EArt::Rink)return TEXT("Хоккей");
     if(Place.Art==EArt::Tube)return TEXT("Ватрушка");
     if(Place.Art==EArt::Drift)return TEXT("Ледовый круг");

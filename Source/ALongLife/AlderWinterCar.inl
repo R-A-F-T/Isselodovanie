@@ -20,6 +20,7 @@
             const double Grain=Freeze.FRandRange(0.f,1.f);
             const auto Node=AlderWiper::Sample(U,V,Across,Height,D.HalfWidth,Grain);
             SnowLayer.Field.Add(FVector(Node.FirstPass,Node.Frost,Node.Pack));
+            SnowLayer.Stroke.Add(FVector2D(-100.,0.));
             SnowLayer.Noise.Add(float(Node.Noise));
             const FColor FrostTint=Ink(Grain>.72?0xF5F9FF:Grain>.38?0xC9D9E7:0x9FBACE).ToFColor(false);
             for(int Side=0;Side<2;++Side){

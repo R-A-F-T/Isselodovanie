@@ -1,4 +1,5 @@
 // Centimetres. The showroom uses left-hand drive except the Mark II.
+if(Model==TEXT("sled"))return {{-5,0,151},{42,0,108},147.,56.,86.,94.,16.,142.};
 if(Model==TEXT("quad"))return {{-5,0,151},{42,0,108},104.5,62.,72.,97.,0.,151.};
 if(Model==TEXT("vaz2109"))return {{17,-32.5,116},{62,-32.5,81},201.,82.5,80.,97.,56.,140.};
 if(Model==TEXT("vaz2114"))return {{17,-32.5,116},{62,-32.5,81},206.,83.,82.,97.,58.,141.};

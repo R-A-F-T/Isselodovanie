@@ -38,7 +38,7 @@ public:
     FVector SeatPosition(const FString& Model,bool Boot,bool Passenger) const;
     float GroundAt(float X,float Y) const;
     TArray<TSharedPtr<FJsonValue>> SolidObstacles() const;
-    TSharedPtr<FJsonObject> UseTarget(const FVector& Eye,const FVector& Direction,const TSharedPtr<FJsonObject>& State) const;
+    TSharedPtr<FJsonObject> UseTarget(const FVector& Eye,const FVector& Direction,const TSharedPtr<FJsonObject>& State,TArray<FVector>* Markers=nullptr) const;
 private:
     friend class FAlderScenery;
     bool bIndieLook=true, bLookApplied=false, bSkyProbe=false;

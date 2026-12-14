@@ -2,6 +2,7 @@
 #include "AlderLook.h"
 #include "Engine/TextureCube.h"
 #include "AlderGeometry.h"
+#include "AlderSnowSurface.h"
 #include "MediaPlayer.h"
 #include "MediaTexture.h"
 #include "MediaSoundComponent.h"
@@ -107,6 +108,8 @@ double Upland(double X,double Y){
     // Follow the lakeside contour on the access road and taper out at shore.
     if(X>522.&&X<632.&&Y>712.&&Y<800.)
         Level=FMath::Lerp(Level,1.65,GradedSite(X-577.,Y-756.,23.,12.,32.)*Ease(1.,1.08,L));
+    Level=FMath::Lerp(Level,8.,GradedSite(X+404.,Y-1046.,40.,35.,65.));
+    Level=FMath::Lerp(Level,5.5,GradedSite(X+325.,Y+180.,35.,34.,47.));
     return GradeKamenka(X,Y,Level);
 }
 double Terrain(double X,double Y) {
@@ -151,6 +154,8 @@ double PierHeight(bool West,double Distance){
 }
 double Ground(double X,double Y,bool Winter){
     const double Natural=SurfaceHeight(X,Y);
+    if(Winter&&FMath::Abs(X+610.)<6.&&FMath::Abs(Y-804.-5.*FMath::Sin((X+520.)*.042))<15.)
+        return FMath::Max(Natural,KamenkaDeck-2.13);
     if(X>=-20.&&X<=-13.5&&FMath::Abs(Y-17.)<1.)return FMath::Max(Natural,PierHeight(true,-13.5-X));
     if(Y>=-35.5&&Y<=-29.&&FMath::Abs(X-62.)<1.)return FMath::Max(Natural,PierHeight(false,-29.-Y));
     if(X>=35.0 && X<=43.0 && Y>=-53. && Y<=-29.)return FMath::Max(Natural,DeckZ);
@@ -362,6 +367,8 @@ public:
     TMap<FString,FVehicleRig> Rigs;
     TMap<FString,UProceduralMeshComponent*> LooseItems;
     TArray<FVector> SolidTrees;
+    TSet<int32> WinchTrees;
+    void TreeTrunk(const FVector& At){WinchTrees.Add(SolidTrees.Add(At));}
     TMap<FString,FBeast> Beasts;
     UProceduralMeshComponent *Lake=nullptr,*IceCap=nullptr,*MillWheel=nullptr;
     UPointLightComponent* Lamp=nullptr;
@@ -378,8 +385,8 @@ public:
     void Reset(){
         for(int I=Owned.Num()-1;I>=0;--I)if(IsValid(Owned[I]))Owned[I]->DestroyComponent();
         Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Beasts.Reset();BirchGroves.Reset();
-        SnowGames=FSnowGames{};ResetSky();ResetFleet();ResetTown();ResetLeisure();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
-        Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();
+        SnowFigures=FFigures{};SnowGames=FSnowGames{};ResetSky();ResetFleet();ResetTown();ResetLeisure();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
+        Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();WinchTrees.Reset();
         Season.Empty();Weather.Empty();Lake=IceCap=MillWheel=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;WeatherTime=0.f;WheelAngle=0.f;
     }
     UProceduralMeshComponent* Emit(const FBatch& B,USceneComponent* Parent=nullptr,FVector P=FVector::ZeroVector){
@@ -405,6 +412,10 @@ public:
         for(const auto& V:Array(World,TEXT("sites"))){JPtr J=V->AsObject();Sites.Add({Str(J,TEXT("id")),Str(J,TEXT("kind")),Str(J,TEXT("subtype")),{Num(J,TEXT("x")),Num(J,TEXT("z"))}});}
     }
     bool CanGrow(double X,double Y,double M,bool GroundCover=false)const{
+        if((FMath::Abs(X+404.)<30.+M&&FMath::Abs(Y-1046.)<24.+M)||
+           (FMath::Abs(X+325.)<25.+M&&FMath::Abs(Y+180.)<24.+M)||
+           (FMath::Abs(X-312.)<18.+M&&FMath::Abs(Y+179.)<23.+M)||
+           (FMath::Abs(X+610.)<7.+M&&FMath::Abs(Y-804.)<26.+M))return false;
         if(TownPaving(X,Y,M))return false;
         if(LeisurePaving(X,Y,M))return false;
         if(LakeRadius(X,Y)<1.07||RuralReserve(X,Y,M))return false;
@@ -472,7 +483,7 @@ public:
                 if(!CanGrow(X,Y,1.05))continue;
                 double Patch=Dune(X*.032+13.,Y*.032),H=R.FRandRange(6.6,13.8);
                 if((X>31&&Y< -48&&R.FRand()<.73)||(Patch<-.45&&R.FRand()<.52))continue;
-                SolidTrees.Add(FVector(X,Y,FMath::Max(.16,H*.018)));
+                TreeTrunk(FVector(X,Y,FMath::Max(.16,H*.018)));
                 if(Patch>.02&&R.FRand()<.67)PaperBirch(Deciduous,Foot(X,Y),H*.85,R);
                 else Spruce(Grove,Foot(X,Y),H,R);
             }
@@ -779,7 +790,7 @@ public:
         }
         Landmarks(false);
         for(const auto& S:Sites)SiteProp(S,Static);
-        BuildLeisure(Static);
+        BuildLeisure(Static);BuildWinterStops();BuildFord();
         TownWeather(Windows);RoadsideLights();BuildTown();
         // Long folded shield outcrops and white quartz bands on the western escarpment.
         for(int I=0;I<40;I++){double X=-94.-R.FRandRange(0,21),Y=-100+I*5.+R.FRandRange(-3,3);
@@ -822,6 +833,8 @@ public:
 #include "AlderPrecipitation.inl"
 #include "AlderFriends.inl"
 #include "AlderWinterLife.inl"
+#include "AlderWinterStops.inl"
+#include "AlderSnowFort.inl"
     FBeast MakeBeast(const FString& Kind);
     void Wildlife(const JPtr& State,float Dt);
     void Climate(const FString& Now,const FString& Front,double Hour,float DeltaSeconds);

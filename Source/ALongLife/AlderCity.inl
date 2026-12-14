@@ -69,7 +69,7 @@ UProceduralMeshComponent* CityLightMesh(const FBatch& B,float Range){
 }
 // Six-row original shop lettering, built from joined horizontal strips. This
 // makes Cyrillic legible on systems where the default world font lacks it.
-static void StreetType(FBatch& B,const FString& Title,FVector Centre,double Width,double Height,double Facing,uint32 Tint,int Material=Paper){
+static void StreetType(FBatch& B,const FString& Title,FVector Centre,double Width,double Height,double Facing,uint32 Tint,int Material=Paper,bool SideWall=false){
     const FString Alphabet=TEXT("АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ0123456789Ё№");
     static constexpr int Letters[][6]={
         {14,17,17,31,17,17},{31,16,30,17,17,30},{30,17,30,17,17,30},{31,16,16,16,16,16},
@@ -86,6 +86,7 @@ static void StreetType(FBatch& B,const FString& Title,FVector Centre,double Widt
     const int Count=Title.Len();
     if(Count<1)return;
     const double DX=Facing*FMath::Min(Width/(Count*6.-1.),Height*.148),DY=Height/6.;
+    const FVector Along=SideWall?FVector(0,1,0):FVector(1,0,0),Out=SideWall?FVector(-Facing,0,0):FVector(0,Facing,0);
     for(int I=0;I<Count;I++){
         int32 Index=0;
         if(!Alphabet.FindChar(Title[I],Index))continue;
@@ -95,9 +96,9 @@ static void StreetType(FBatch& B,const FString& Title,FVector Centre,double Widt
                 if(!(Bits&(16>>K))){K++;continue;}
                 const int Start=K++;
                 while(K<5&&(Bits&(16>>K)))K++;
-                const auto A=Centre+FVector((I*6+Start-(6*Count-1)*.5)*DX,0,(2-J)*DY);
-                const FVector U(DX*(K-Start),0,0),V=Lift(DY*1.003);
-                B.Quad(Material,A,A+U,A+U+V,A+V,{0,Facing,0},Ink(Tint));
+                const auto A=Centre+Along*((I*6+Start-(6*Count-1)*.5)*DX)+Lift((2-J)*DY);
+                const FVector U=Along*(DX*(K-Start)),V=Lift(DY*1.003);
+                B.Quad(Material,A,A+U,A+U+V,A+V,Out,Ink(Tint));
             }
         }
     }
@@ -476,6 +477,19 @@ void PosadFacade(const FUrbanBlock& H,int Number,FBatch (&Lights)[6]){
                 if(Spec%5<3)Sheet(Lights[Spec%6],Glass,Q+Out*.055,PaneWidth,PaneHeight,Face,Spec%4?0xFFD9A2:0xECDDC2);
                 Sheet(B,Zinc,Q+Out*.06+FVector(.169,0,0),.058,PaneHeight,Face,Trim);
                 Sheet(B,Zinc,Q+Out*.061+Lift(PaneHeight*.235),PaneWidth,.058,Face,Trim);
+                if((Flats||Brick)&&J<5&&((I+1)%4!=2||!J)){
+                    const auto Sill=Q+Out*.132-Lift(PaneHeight*.5+.035);
+                    Details.Box(Zinc,Sill,{PaneWidth+.203,.22,.059},Ink(0xA9A498));
+                    Frost.Box(Ice,Sill+Lift(.067),{PaneWidth+.165,.207,.083},Ink(0xD7E5ED));
+                    if(Spec%11==1&&J>0){
+                        const auto AC=Q+Out*.263+FVector(-.294,0,-1.143);
+                        Details.Box(Oxide,AC,{.851,.381,.489},Ink(Spec%3?0xB0B5A9:0xC7BFA8));
+                        Details.Rod(Zinc,AC+Out*.182,AC+Out*.208,.208,.208,10,Ink(0x4C5357));
+                        for(int K=-2;K<=2;K++)Details.Box(Zinc,AC+Out*.22+Lift(.07*K),{.431,.017,.021},Ink(0xAFAE9D));
+                        Details.Rod(Zinc,AC,AC+FVector(.59,0,-.16)-Out*.229,.027,.027,5,Ink(0xC1BCAC));
+                        Frost.Box(Ice,AC+Lift(.273),{.81,.386,.092},Ink(0xDCEDF5));
+                    }
+                }
                 if(Brick){
                     Box(Concrete,X,Y+Face*.094,Z+1.142,1.978,.217,.138,Trim);
                     Box(Concrete,X,Y+Face*.084,Z-1.071,1.87,.211,.116,Trim);
@@ -545,14 +559,27 @@ void PosadFacade(const FUrbanBlock& H,int Number,FBatch (&Lights)[6]){
     if(H.Lobby){
         for(double K:{-1.,1.})Box(Oxide,K*.774,Y+.038,1.168,.092,.149,2.342,Accent);
         Box(Oxide,0,Y+.038,2.446,1.666,.149,.281,Accent);
+        // Open and parked against the right reveal. The left side leads
+        // directly into the flat, so neither the leaf nor handle blocks it.
+        SteelLeaf(Details,P+FVector(.813,4.971,.21),-double(PI)*.5,1.369,2.034,Accent);
         StreetType(Details,TEXT("ПОДЪЕЗД 1"),P+FVector(0,5.128,2.441),1.297,.14,1.,Trim);
     }else{
+        SteelFrame(Details,P+FVector(0,Y+S*.201,.136),S,2.717,2.526);
         Box(Oxide,0,Y+S*.097,1.377,2.713,.214,2.576,Accent);
+        Box(Zinc,0,Y+S*.225,1.379,.052,.041,2.451,0x202932);
+        for(double K:{-1.,1.}){
+            Box(Zinc,.674*K,Y+S*.226,.368,1.253,.034,.268,0x878F89);
+            for(double Level:{.524,2.05})
+                Details.Rod(Zinc,P+FVector(K*1.321,Y+S*.291,Level),
+                    P+FVector(K*1.321,Y+S*.291,Level+.151),.027,.027,6,Ink(0x9EA6A3));
+        }
         for(double K:{-1.,1.}){
             Box(Glass,K*.571,Y+S*.213,1.651,1.03,.054,Flats?.643:1.708,0x294147);
             Box(Zinc,K*.126,Y+S*.255,1.312,.067,.088,.522,Trim);
         }
     }
+    Frost.Box(Ice,P+FVector(0,Y+S*.801,3.073),{4.727,1.651,.132},Ink(0xE2E9EC));
+    Details.Box(Paper,P+FVector(0,Y+S*.659,2.783),{.741,.226,.083},Ink(0xFFE1A8));
     if(Flats){
         Box(Oxide,2.549,Y+S*.113,2.35,2.01,.115,.613,0x214C72);
         StreetType(Details,H.Title,P+FVector(2.549,Y+S*.185,2.35),1.814,.212,S,Trim);
@@ -756,16 +783,17 @@ void UpdateCity(const JPtr& State){
     auto Show=[](USceneComponent* Part,bool Visible){
         if(Part&&Part->IsVisible()!=Visible)Part->SetVisibility(Visible,true);
     };
-    Show(Monitor,Flag(District,TEXT("pc")));Show(RadioDial,Flag(District,TEXT("radio")));
+    const bool Supply=!DistrictOutage(Time);
+    Show(Monitor,Supply&&Flag(District,TEXT("pc")));Show(RadioDial,Flag(District,TEXT("radio")));
     for(auto* M:Icicles)Show(M,Winter);
     for(auto* M:VehicleSnow)Show(M,Winter);
     const bool Celebrating=Flag(Obj(State,TEXT("settings")),TEXT("newYear"));
     Show(Festival,Celebrating);Show(Baubles,Celebrating);
     Show(FestiveLight,Celebrating&&FMath::Square(X-270.)+FMath::Square(Y+77.)<40.*40.);
     const double ShopRange=FMath::Square(X-168.)+FMath::Square(Y+71.7);
-    Show(KioskLight,ShopRange<23.*23.);
+    Show(KioskLight,Supply&&ShopRange<23.*23.);
     const double YardRange=FMath::Square(X+19.)+FMath::Square(Y-68.52);
-    Show(YardCounterLight,YardRange<23.*23.);
+    Show(YardCounterLight,Supply&&YardRange<23.*23.);
     if(YardSpit&&YardRange<39.*39.)YardSpit->SetRelativeRotation(FRotator(0,FMath::Fmod(Time*19.,360.),0));
     if(Roast&&ShopRange<39.*39.)Roast->SetRelativeRotation(FRotator(0,FMath::Fmod(Time*21.,360.),0));
     const auto& Phases=Array(District,TEXT("signals"));
@@ -923,6 +951,9 @@ void DistrictPlatforms(){
             StreetType(Terminal,X<340.?TEXT("ПЕРОН  1"):TEXT("ПЕРОН  2"),Q+FVector(0,2.121+.08*K,2.653),2.921,.32,K,0xF5EFE1);
         }
     }
+    const auto RoutePanel=Foot(329.5,-25.882,3.652);
+    Terminal.Box(Oxide,RoutePanel,{5.411,.144,.664},Ink(0x2F6979));
+    for(double K:{-1.,1.})StreetType(Terminal,TEXT("408   ЮЖНЫЙ"),RoutePanel+FVector(0,.085*K,0),5.039,.436,K,0xFFE9B7);
     Emit(Terminal)->SetCullDistance(31400.f);
 }
 

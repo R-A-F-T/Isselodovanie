@@ -105,10 +105,10 @@ void AAlderController::ApplyFrameLimit(int32 Target)
 bool AAlderController::AtTable() const { return Bool(Child(State,TEXT("tennis")),TEXT("active")); }
 bool AAlderController::Seated() const { return Bool(Child(State,TEXT("bath")),TEXT("seated")); }
 
-TSharedPtr<FJsonObject> AAlderController::TargetUnderCursor() const
+TSharedPtr<FJsonObject> AAlderController::TargetUnderCursor(TArray<FVector>* Markers) const
 {
     if(!Landscape||!ExpeditionCamera||AtTable()||Seated()||InActivity()||bSelfie||bThirdPersonVehicle)return nullptr;
-    return Landscape->UseTarget(ExpeditionCamera->GetActorLocation(),ExpeditionCamera->GetActorForwardVector(),State);
+    return Landscape->UseTarget(ExpeditionCamera->GetActorLocation(),ExpeditionCamera->GetActorForwardVector(),State,Markers);
 }
 
 
@@ -134,6 +134,16 @@ void AAlderController::BeginPlay()
 #endif
     if (GConfig) GConfig->GetBool(TEXT("AlderFalls.Audio"), TEXT("Enabled"), bSoundOn, GGameUserSettingsIni);
     if(GConfig){
+        auto ReadOption=[](const TCHAR* Key,int32& Value,int32 Low,int32 High){
+            GConfig->GetInt(TEXT("Ural.Driver"),Key,Value,GGameUserSettingsIni);
+            Value=FMath::Clamp(Value,Low,High);
+        };
+        ReadOption(TEXT("Motor"),MotorLevel,0,100);
+        ReadOption(TEXT("Ambience"),AmbienceLevel,0,100);
+        ReadOption(TEXT("Radio"),StationLevel,0,100);
+        ReadOption(TEXT("Fov"),CabinFov,74,114);
+        ReadOption(TEXT("Seat"),SeatOffset,-8,8);
+        GConfig->GetBool(TEXT("Ural.Driver"),TEXT("Hints"),bCabinHints,GGameUserSettingsIni);
         GConfig->GetInt(TEXT("Ural.Video"),TEXT("Profile"),Quality,GGameUserSettingsIni);
         GConfig->GetBool(TEXT("Ural.Video"),TEXT("Indie"),bIndieLook,GGameUserSettingsIni);
         GConfig->GetInt(TEXT("Ural.Video"),TEXT("Pixels"),PixelMode,GGameUserSettingsIni);
@@ -475,6 +485,8 @@ void AAlderController::SetupInputComponent()
     InputComponent->BindKey(EKeys::C, IE_Pressed, this, &AAlderController::CrouchPressed);
     InputComponent->BindKey(EKeys::C, IE_Released, this, &AAlderController::CrouchReleased);
     InputComponent->BindKey(EKeys::H, IE_Pressed, this, &AAlderController::HornKey);
+    InputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &AAlderController::CentreLook);
+    InputComponent->BindKey(EKeys::LeftAlt, IE_Pressed, this, &AAlderController::CentreLook);
     InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &AAlderController::VehicleCameraKey);
     InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AAlderController::RadioKey);
     InputComponent->BindKey(EKeys::L, IE_Pressed, this, &AAlderController::LightsKey);
@@ -577,6 +589,7 @@ void AAlderController::TennisKey(){
     if(AtTable()||Bool(Child(State,TEXT("club")),TEXT("active"))){InteractKey();return;}
     if(Bool(Child(State,TEXT("fishing")),TEXT("active")))return;
     if(const auto Target=TargetUnderCursor();Target&&Bool(Target,TEXT("control"))){UseWorldTarget(Target);return;}
+    if(!String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty())return;
     if(bSelfie||String(State,TEXT("held"))==TEXT("camera")){PhotoKey();return;}
     if(IsOptical()){Perform(TEXT("field"),FString::SanitizeFloat(Pitch));return;}
     if(!HandHint().IsEmpty())UseHeldKey();
@@ -735,6 +748,14 @@ void AAlderController::PositionCamera(float DeltaSeconds)
         }else{
             FVector Seat=Landscape->SeatPosition(String(Car,TEXT("model")),bInBoot,String(Child(State,TEXT("drive")),TEXT("seat"))==TEXT("passenger"));
             Seat+=FVector(-12.*SeatRest,.75*CabinLean,-3.*SeatRest);
+            if(!bInBoot&&FMath::Abs(Seat.Y)>10.){
+                const double Side=Seat.Y>0.?1.:-1.;
+                const double Back=FMath::Clamp((-FMath::Cos(VehicleLookYaw)+.08)*1.14,0.,1.);
+                const double Open=FMath::Clamp(Number(Car,TEXT("windowOpen")),0.,1.);
+                const double Lean=FMath::Clamp((Side*FMath::Sin(VehicleLookYaw)-.59)*2.65,0.,1.)*Open;
+                // Pass the headrest on the inside. Lean out only through an open window.
+                Seat+=FVector(SeatOffset+Back*6.,Side*(Lean*57.-Back*27.),Back*2.-Lean*2.);
+            }
             Eye=Origin+FRotator(Number(Car,TEXT("pitch")),FMath::RadiansToDegrees(CarHeading),Number(Car,TEXT("roll"))).RotateVector(Seat);
         }
     }
@@ -757,7 +778,7 @@ void AAlderController::PositionCamera(float DeltaSeconds)
     }
     ExpeditionCamera->SetActorLocationAndRotation(Eye,Rotation);
     SetControlRotation(Rotation);
-    ExpeditionCamera->GetCameraComponent()->SetFieldOfView(bTelevision?15.f:bPool?90.f:bSelfie?72.f:bOptic?(String(State,TEXT("held"))==TEXT("field_zoom")?24.f:39.f):bDriving?(bChase?85.f:94.f):bTable?90.f:83.f);
+    ExpeditionCamera->GetCameraComponent()->SetFieldOfView(bTelevision?15.f:bPool?90.f:bSelfie?72.f:bOptic?(String(State,TEXT("held"))==TEXT("field_zoom")?24.f:39.f):bDriving?(bChase?85.f:float(CabinFov)):bTable?90.f:83.f);
     if (HandLamp)
     {
         const bool bLamp = Bool(Child(State,TEXT("effects")),TEXT("lamp"));
@@ -806,7 +827,7 @@ void AAlderController::PlayerTick(float DeltaSeconds)
         const auto Down = [this](const FKey& Key) { return Panel==TEXT("Play")&&IsInputKeyDown(Key) ? 1 : 0; };
         const double Look=MouseX*(bOptic?.00085:.0024)+(Down(EKeys::Right)-Down(EKeys::Left))*1.7*Elapsed;
         const bool bDriving=!String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty();
-        if(bDriving)VehicleLookYaw=FMath::Clamp(VehicleLookYaw+Look,-1.92,1.92);
+        if(bDriving)VehicleLookYaw=FMath::UnwindRadians(VehicleLookYaw+Look);
         else Heading+=Look;
         Heading = FMath::UnwindRadians(Heading);
         Pitch = FMath::Clamp(Pitch + MouseY * (bOptic?.045:.13) + (Down(EKeys::PageUp)-Down(EKeys::PageDown))*60.*Elapsed,-75.,78.);
@@ -842,9 +863,21 @@ void AAlderController::PlayerTick(float DeltaSeconds)
         ModelTime = Number(State,TEXT("elapsed"));
         PositionCamera(DeltaSeconds);
         Landscape->Sync(State,DeltaSeconds);
-        const auto Target=TargetUnderCursor();
+        CabinMarks.Reset();
+        TArray<FVector> Markers;
+        const bool ShowControls=bDriving&&bCabinHints&&bInput&&
+            (Pitch < -13.||Pitch>12.||FMath::Abs(VehicleLookYaw)>.29);
+        const auto Target=TargetUnderCursor(ShowControls?&Markers:nullptr);
+        if(!Markers.IsEmpty()){
+            int32 W=0,H=0;GetViewportSize(W,H);
+            for(const auto& P:Markers){
+                FVector2D At;
+                if(W>0&&H>0&&ProjectWorldLocationToScreen(P,At,true)&&At.X>12.&&At.Y>12.&&At.X<W-12.&&At.Y<H-12.)
+                    CabinMarks.Add(FVector2D(At.X/W,At.Y/H));
+            }
+        }
         bNearKnob=false;
-        if(Target&&Bool(Target,TEXT("control"))&&Field(Target,TEXT("wx"))){
+        if(bCabinHints&&Target&&Bool(Target,TEXT("control"))&&Field(Target,TEXT("wx"))){
             int32 W=0,H=0;GetViewportSize(W,H);
             FVector2D Point;
             if(W>0&&H>0&&ProjectWorldLocationToScreen(FVector(Number(Target,TEXT("wx")),Number(Target,TEXT("wy")),Number(Target,TEXT("wz"))),Point,true)){
@@ -881,6 +914,7 @@ void AAlderController::PlayerTick(float DeltaSeconds)
                 LastHorn=Horn;
             }
         }
+        Soundscape->SetLevels(float(MotorLevel)*.01f,float(AmbienceLevel)*.01f,float(StationLevel)*.01f,IsInputKeyDown(EKeys::U));
         const float StationGain=Soundscape->Listener(State,Heading,bPlayingSession,bThirdPersonVehicle,(bField||InRoom())?float(StationLevel)*.01f:0.f);
         if(bField && bPlayingSession){
             FString Lyric=String(State,TEXT("chorus"));

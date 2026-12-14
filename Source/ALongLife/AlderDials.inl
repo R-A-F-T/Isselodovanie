@@ -302,8 +302,16 @@ public:
         FSlateWindowElementList& Out,int32 Layer,const FWidgetStyle&,bool) const override
     {
         const auto* C=Owner.Get();
-        if(!C||!C->bNearKnob||C->InteractionHint.IsEmpty())return Layer;
+        if(!C||!C->bCabinHints)return Layer;
         FAtlasPaint D(G,Out,Layer);
+        for(const auto& UV:C->CabinMarks){
+            if(C->bNearKnob&&(UV-C->KnobUV).SizeSquared()<.00013)continue;
+            const FVector2f P(float(UV.X*D.Size.X),float(UV.Y*D.Size.Y));
+            D.Disc(P,6.6f,RGB(7,14,18,142),16);
+            FDashInk::Ring(D,P,5.3f,1.15f,RGB(235,219,196,192));
+            D.Disc(P,1.6f,RGB(244,178,105,234),10);
+        }
+        if(!C->bNearKnob||C->InteractionHint.IsEmpty()){D.Flush();return D.Layer;}
         const FVector2f At(float(D.Size.X*C->KnobUV.X),float(D.Size.Y*C->KnobUV.Y));
         const auto& Caption=C->InteractionHint;
         const int32 Scale=FDashInk::Measure(Caption,14).X>286?11:14;

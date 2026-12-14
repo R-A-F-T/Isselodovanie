@@ -1,6 +1,6 @@
 # Звук «Где-то на Урале»
 
-Полевые записи для звукового движка распространяются по [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Ниже указаны авторы и исходные страницы. Для подготовки использованы общедоступные версии с Freesound (HQ) и файлы OpenGameArt. В игре звучат короткие обработанные фрагменты.
+Записи в первой таблице распространяются по [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Ниже указаны авторы и исходные страницы. Для подготовки использованы общедоступные версии с Freesound (HQ) и файлы OpenGameArt. В игре звучат короткие обработанные фрагменты.
 
 | Фрагмент | Запись и автор |
 | --- | --- |
@@ -23,10 +23,46 @@
 | roof | [rain-on-window-loop · alxl](https://opengameart.org/content/rain-on-window-loop) |
 | birds | [amb-morning-sounds-perfect-loop · Kresiek The Furry](https://opengameart.org/content/amb-morning-sounds-perfect-loop) |
 | crickets | [cricket-sounds · syncopika](https://opengameart.org/content/cricket-sounds) |
+| carb, overrun, coldstart | [Renault 19 underhood acceleration · lovretta](https://freesound.org/people/lovretta/sounds/141240/) |
+| bavaria | [RFX_Aceleration Inside the Car · willybilly1984](https://freesound.org/people/willybilly1984/sounds/345329/) |
+| sixidle, sixpull | [AUDIO M4 WAV · Andreabarata](https://freesound.org/people/Andreabarata/sounds/335345/) |
+| gearbox | [412_gearsw.wav · Mihacappy](https://freesound.org/people/Mihacappy/sounds/871568/) |
+| selector | [Gear Shift · microman502](https://freesound.org/people/microman502/sounds/818294/) |
+| blowoff | [Turbo Spooling and Blow Off · EwanPenman11](https://freesound.org/people/EwanPenman11/sounds/659544/) |
+| snowroad | [Car num.8 · Ryysryys](https://freesound.org/people/Ryysryys/sounds/713858/) |
+| collision | [Car Crash · squareal](https://freesound.org/people/squareal/sounds/237375/) |
+| sled_idle | [Snowmobile rattly broken start · kyles](https://freesound.org/people/kyles/sounds/450984/) |
+| sled_run | [Snowmobiles 4 · craig5595](https://freesound.org/people/craig5595/sounds/560870/) |
 
-Ведущий Серёга говорит по-русски. Реплики из `Content/Rules/outing.js` синтезированы заранее в Piper с помощью [Dmitri, medium, v1.0.0](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/ru/ru_RU/dmitri/medium/MODEL_CARD). Датасет голоса выпущен под CC0. Для игры не нужны сеть, Python, речевая модель или сервис синтеза. Музыка «Радио двора» и дискотеки синтезируется в самой игре.
+### Записи под лицензией CC BY 3.0
 
-Реальные записи сгруппированы по тембру. Старые легковые машины получают слой звука ИЖ-412, спортивные используют контактную запись Mini Cooper S, для тяжёлых есть профиль Peugeot BlueHDi. Это художественный подбор по классам, без гарантии модельного совпадения. Тяга, обороты и скорость влияют на тембр и громкость. Дождь за стеклом использует отдельную запись капель на окне.
+Короткие фрагменты следующих трёх записей обрезаны, отфильтрованы, преобразованы в моно, зациклены с плавным переходом и сжаты. В игре меняются высота и громкость. Для всех этих фрагментов действует лицензия [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/). При распространении сборок и демо сохраняйте авторство, оригинальные ссылки и лицензию.
+
+| Фрагмент | Автор и оригинал | Источник аудио |
+|---|---|---|
+| zhiguli | Adrian _ (Adrijen), [Lada 2101 engine](https://www.youtube.com/watch?v=yh69aBgYD30) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Lada_2101_-_engine_and_exhaust_sound_%28YouTube_yh69aBgYD30%29.opus) |
+| rb_idle, rb_mid, rb_pull | ApelSINKA, [Nissan Skyline R34 GT R Exhaust and engine sound](https://www.youtube.com/watch?v=2L4tuUZNQ_Q) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Nissan_Skyline_R34_-_engine_and_exhaust_sound_%28YouTube_2L4tuUZNQ_Q%29.opus) |
+| jz | Fabio Rojas Pichardo, [Toyota Supra A80](https://www.youtube.com/watch?v=YlRjnMnHRO4) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Toyota_Supra_%28A80%29_-_engine_and_exhaust_sound_%28YouTube_YlRjnMnHRO4%29.opus) |
+
+### Голоса и моторы
+
+Ведущий Серёга говорит по-русски. Реплики из `Content/Rules/outing.js` и четыре разговора дальнобойщиков из `Tools/prepare_audio.py` синтезированы заранее в Piper с помощью [Dmitri, medium, v1.0.0](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/ru/ru_RU/dmitri/medium/MODEL_CARD). Датасет голоса выпущен под CC0. Для игры не нужны сеть, Python, речевая модель или сервис синтеза. Музыка «Радио двора» и дискотеки синтезируется в самой игре.
+
+Микшер выбирает циклы холостого хода, средней и высокой нагрузки. Для Skyline взяты три участка записи R34. На классическом ВАЗе слышны ВАЗ-2101, ИЖ-412 и его коробка передач. В профиле BMW E34 звучат BMW M4 и запись из салона BMW. У Mark II средний диапазон взят у Supra. Остальные автомобили используют близкие по тембру моторы. Стартер и сброс газа частично общие. Гул раздатки, короткое дребезжание коробки и свист набирающей обороты турбины синтезированы.
+
+При включённой рации в салоне изредка слышен короткий разговор. Передача или приём голоса игрока прерывает его. Усиление низких частот сабвуфером работает на общей волне «Радио двора».
+
+### Пример звука
+
+[Engine-demo.mp3](../../Docs/Engine-demo.mp3) получен из игрового микшера на тестовых данных. Для прослушивания ко всем фрагментам применены одинаковое усиление на 10 дБ и плавные переходы по краям. В демо используются записи из таблиц выше, включая материалы Adrian _ (Adrijen) и ApelSINKA под CC BY 3.0.
+
+| Время | Сцена |
+|---|---|
+| 00–08 с | Зимний запуск ВАЗа и разгон с переключениями |
+| 08–11 с | Тот же ВАЗ на пятой передаче |
+| 11–20 с | Nissan Skyline R34, разгон и сброс газа |
+| 20–29 с | BMW E34, открытие люка на ходу |
+| 29–36 с | Пробуксовка Нивы, разговор по рации |
 
 **R** в автомобиле или с колонкой «Волна» в руке включает локальный плейлист из папки Music. Повторное нажатие останавливает воспроизведение. Колонку можно поставить на землю или стол. Личные MP3 слышны только владельцу и не передаются в сеть. Общее радио и дискотека используют время ведущего игрока.
 

@@ -55,7 +55,12 @@ public:
     void Back();
     void ToTitle();
     void ToggleSound();
-    int32 StationLevel=100;
+    int32 StationLevel=100, MotorLevel=100, AmbienceLevel=100;
+    int32 CabinFov=94, SeatOffset=0;
+    bool bCabinHints=true;
+    TArray<FVector2D> CabinMarks;
+    void CyclePreference(FName Option);
+    void CentreLook();
     void CycleStationLevel();
     void SetWaypoint(FString Id);
     TSharedPtr<FJsonObject> Perform(FString Kind, FString Id);
@@ -102,7 +107,7 @@ private:
     bool AcceptSnapshot(const TSharedPtr<FJsonObject>& Snapshot);
     bool AtTable() const;
     bool Seated() const;
-    TSharedPtr<FJsonObject> TargetUnderCursor() const;
+    TSharedPtr<FJsonObject> TargetUnderCursor(TArray<FVector>* Markers=nullptr) const;
     void ApplyFrameLimit(int32 Target);
     int32 FrameLimit=0, GuestFrameLimit=60;
     bool bAtTable=false, bInFlatRoom=false, bOnBench=false;

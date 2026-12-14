@@ -297,8 +297,10 @@ public:
             if(!Peer||Str(Peer,TEXT("id"))==Str(Player,TEXT("id")))continue;
             const auto At=Project(AtlasPosition(Peer));
             if(!D.Visible(At,-6))continue;
-            D.Disc(At,6,Deep);D.Disc(At,4,RGB(255,122,183));Reserve(At,7);
-            Caption(At,Str(Peer,TEXT("id")),{},RGB(255,165,204),false);
+            const bool CallForHelp=Num(Peer,TEXT("sos"))>Num(C->State,TEXT("elapsed"));
+            if(CallForHelp){D.Disc(At,11,RGB(245,72,48,170));D.Disc(At,8,Deep);}
+            D.Disc(At,6,Deep);D.Disc(At,4,CallForHelp?RGB(255,113,62):RGB(255,122,183));Reserve(At,7);
+            Caption(At,CallForHelp?FString(TEXT("SOS")):Str(Peer,TEXT("id")),{},RGB(255,165,204),false);
         }
         // Pick the highest-priority visible icon first. Suppressed markers
         // remain available in the directory. Hidden markers cannot steal clicks.

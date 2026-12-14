@@ -1,13 +1,19 @@
+#include "AlderHabitat.inl"
 #include "AlderCity.inl"
+#include "AlderQuarter.inl"
 // Service 7, Мостовая 7 and the old market square. Building shells have
 // genuine openings. Loose interior pieces share a short cull distance.
 UProceduralMeshComponent *FlatScreen[2]={},*FlatDoor=nullptr,*TownBus=nullptr,*TownBusDoor=nullptr;
+UProceduralMeshComponent *TownExpress=nullptr,*ExpressDoor=nullptr;
 UProceduralMeshComponent *TownTractor=nullptr,*TownCattle[2]={},*TownBreakdown=nullptr;
 UPointLightComponent *FlatLight=nullptr,*ShopLight=nullptr,*HallLight=nullptr,*KitchenLight=nullptr;
-UProceduralMeshComponent *TownAxles[2][2]={},*TownHooves[2][4]={};
+UProceduralMeshComponent *TownAxles[3][2]={},*TownHooves[2][4]={};
 void ResetTown(){
-    ClearCity();
+    ClearCity();QuarterProps=FQuarterProps{};
+    PorchDoor=nullptr;PorchBulb=nullptr;
+    for(int I=0;I<2;I++){HouseMeshes[I]=nullptr;LookedUpHouse[I]=false;}
     FlatScreen[0]=FlatScreen[1]=FlatDoor=TownBus=TownBusDoor=nullptr;
+    TownExpress=ExpressDoor=nullptr;
     TownTractor=TownCattle[0]=TownCattle[1]=TownBreakdown=nullptr;
     FlatLight=ShopLight=HallLight=KitchenLight=nullptr;
     for(auto& Vehicle:TownAxles)for(auto& Axle:Vehicle)Axle=nullptr;
@@ -39,7 +45,9 @@ bool TownPaving(double X,double Y,double M)const{
     auto Blocked=[&](double A,double B,double W,double D){
         return FMath::Abs(X-A)<W*.5+M&&FMath::Abs(Y-B)<D*.5+M;
     };
-    return Blocked(368,-39,278,206)||Blocked(-103,-60,125,200)||Blocked(-367,-425,108,58)||
+    return Blocked(-102,66,23,17)||Blocked(27,345,14,18)||Blocked(1632,845,24,14)||
+        Blocked(-421,1017,15,11)||Blocked(-404,1046,62,48)||Blocked(386,71,9,19)||
+        Blocked(368,-39,278,206)||Blocked(-103,-60,125,200)||Blocked(-367,-425,108,58)||
         Blocked(190,40,90,25)||Blocked(168,-94,65,78)||Blocked(162,-52,65,11)||Blocked(23,61,64,5)||
         Blocked(-19,73,34,4)||Blocked(-14,62,31,5)||Blocked(79,43,82,9)||
         Blocked(-1589,269,8,216)||Blocked(-500,219,10,26)||Blocked(8,438,5,46)||
@@ -65,7 +73,9 @@ void Apartment(FBatch& B,FBatch& Windows,FVector P){
         Box(Concrete,S*3.5,0,1.4,3,9,3.2,Warm);
         Box(Concrete,S*11.91,0,7.5,.28,9.21,15.,0x9E7764);
         for(double Level:{.42,3.32,6.18,9.13,12.08,14.95})
-            Box(Concrete,0,4.52*S,Level,24.15,.064,.08,0x897F72);
+            if(S>0&&Level<1.){
+                for(double K:{-1.,1.})Box(Concrete,K*6.49,4.52,Level,11.15,.064,.08,0x897F72);
+            }else Box(Concrete,0,4.52*S,Level,24.15,.064,.08,0x897F72);
     }
     Box(Concrete,0,-2.16,1.37,4,4.68,3.44,Warm);
     Box(Concrete,0,0,4.53,10.,9.,3.12,Warm);
@@ -99,11 +109,23 @@ void Apartment(FBatch& B,FBatch& Windows,FVector P){
         }
     }
     // Vestibule, canopy, key fob reader, numbered letter boxes and stairs.
-    Box(Concrete,0,4.43,1.49,4,.16,3.,0xD6CEB6);
+    for(double K:{-1.,1.})Box(Concrete,1.406*K,4.43,1.49,1.188,.16,3.,0xD6CEB6);
+    Box(Concrete,0,4.43,2.74,1.624,.16,.50,0xD6CEB6);
     Box(Concrete,0,5.04,2.75,4.12,1.53,.21,0x827F77);
-    Box(Oxide,0,4.45,1.24,1.65,.24,2.49,Paint);
-    Box(Glass,0,4.58,1.76,.86,.036,.41,0x313D42);
-    Box(Zinc,.52,4.64,1.16,.045,.086,.51,0xBEBFAD);
+    Box(Concrete,0,5.03,.026,2.956,1.209,.151,0x948E7F);
+    SteelFrame(B,P+FVector(0,4.48,.117),1.,1.52,2.363);
+    FBatch Steel;
+    SteelLeaf(Steel,FVector::ZeroVector,0.,1.50,2.287,Paint);
+    PorchDoor=Emit(Steel,nullptr,P+FVector(-.75,4.523,.169));
+    PorchDoor->SetCullDistance(37800.f);
+    for(double K:{-1.,1.}){
+        const auto Brace=P+FVector(K*1.822,4.581,2.17);
+        B.Rod(Oxide,Brace,Brace+FVector(0,1.101,.463),.049,.049,4,Ink(0x445456));
+    }
+    Box(Zinc,0,5.03,2.607,.719,.229,.087,0x4F5554);
+    Box(Paper,0,5.03,2.544,.667,.185,.049,0xFFE2A4);
+    PorchBulb=TownInteriorLight(P+FVector(0,5.041,2.377),18.f,415.f);
+    Notices(B,P+FVector(-1.567,4.575,1.373),1.);
     Box(Oxide,-1.02,4.58,1.44,.27,.11,.44,0x313D42);
     for(int I=-1;I<=1;I++)for(int J=0;J<4;J++)
         Box(Zinc,-1.02+I*.061,4.641,1.34+.055*J,.046,.017,.041,Trim);
@@ -331,7 +353,8 @@ void MarketHall(){
     ShopLight=TownInteriorLight(P+Lift(3.21));
 }
 void BuildTown(){
-    BuildCity();NightStand();NightStand(true);
+    BuildCity();NightStand();NightStand(true);HeatHatches();WorkshopBays();RoadsideDiner();
+    SouthernInn();BreakersYard();CityLookout();
     MarketHall();
     // The market forecourt connects the crossing, bakery and arcade. Keep
     // furniture out of the doorway and off the shoppers' return routes.
@@ -342,7 +365,7 @@ void BuildTown(){
     for(const auto& Tree:Trees){
         const auto Root=Foot(Tree[0],Tree[1],-.072);
         PaperBirch(CourtyardMesh,Root,Local.FRandRange(5.3f,9.1f),Local,true);
-        SolidTrees.Add(FVector(Tree[0],Tree[1],.154));
+        TreeTrunk(FVector(Tree[0],Tree[1],.154));
         CourtyardMesh.Rod(Concrete,Root,Root+Lift(.19),.716,.69,12,Ink(0xA79C83));
         CourtyardMesh.Rod(Soil,Root+Lift(.19),Root+Lift(.205),.62,.62,12,Ink(0x6B513C));
         for(int I=0;I<8;I++){
@@ -448,7 +471,7 @@ void BuildTown(){
     auto* Mesh=Emit(PavingMesh);Mesh->SetCastShadow(false);Mesh->SetCullDistance(42000.f);
 }
 
-void TownWheels(USceneComponent* Parent,bool Coach){
+void TownWheels(USceneComponent* Parent,bool Coach,bool Express=false){
     const auto Rubber=Ink(0x252A2D),Steel=Ink(0x9CA299);
     for(int Axle=0;Axle<2;Axle++){
         FBatch Wheel;
@@ -486,14 +509,14 @@ void TownWheels(USceneComponent* Parent,bool Coach){
                       {S*1.03,R*FMath::Cos(Angle+.121),R*FMath::Sin(Angle+.121)},.042,.042,4,Ink(0x333333));
             }
         }
-        TownAxles[Coach?0:1][Axle]=Emit(Wheel,Parent,{0,Y,R});
+        TownAxles[Express?2:Coach?0:1][Axle]=Emit(Wheel,Parent,{0,Y,R});
     }
 }
-UProceduralMeshComponent* ServiceBus(){
+UProceduralMeshComponent* ServiceBus(bool Express=false){
     // The local axes are the same as the cars' axes. A passenger sits within
     // this shell, looking out through actual window apertures on both sides.
     FBatch B,Door;
-    const auto Cream=Ink(0xE5DCB9),Blue=Ink(0x376B76),Rubber=Ink(0x222529);
+    const auto Cream=Ink(0xE5DCB9),Blue=Ink(Express?0x8B3F31:0x376B76),Rubber=Ink(0x222529);
     const auto Steel=Ink(0x949990),Fabric=Ink(0x76513F),Vinyl=Ink(0xC68C5C);
     B.Box(Zinc,{0,0,.49},{2.19,5.75,.41},Rubber);
     B.Box(Canvas,{0,0,.748},{2.11,5.61,.12},Ink(0x534E46));
@@ -532,10 +555,18 @@ UProceduralMeshComponent* ServiceBus(){
     }
     for(int K=-4;K<=4;K++)B.Box(Rust,{K*.116,-2.918,.933},{.069,.037,.365},Rubber);
     B.Box(Canvas,{0,-2.936,2.55},{1.18,.037,.33},Rubber);
-    // Yellow destination plate and a geometric numeral 7, legible at distance.
-    B.Box(Paper,{-.43,-2.965,2.67},{.2,.018,.036},Ink(0xFCC454));
-    B.Rod(Paper,{-.51,-2.965,2.68},{-.38,-2.965,2.43},.023,.02,5,Ink(0xFCC454));
-    for(int K=0;K<3;K++)B.Box(Paper,{.128,-2.967,2.46+.085*K},{.72-K*.08,.024,.038},Cream);
+    if(Express){
+        StreetType(B,TEXT("408  ЮЖНЫЙ"),{0,-2.969,2.553},1.112,.172,-1.,0xFFD579);
+        for(double K:{-1.,1.}){
+            B.Box(Oxide,{K*1.117,.19,.967},{.046,3.019,.474},Blue);
+            StreetType(B,TEXT("408  АВТОВОКЗАЛ"),{K*1.145,.19,.967},2.848,.231,-K,0xF9DB91,Paper,true);
+        }
+    }else{
+        // Yellow destination plate and a geometric numeral 7, legible at distance.
+        B.Box(Paper,{-.43,-2.965,2.67},{.2,.018,.036},Ink(0xFCC454));
+        B.Rod(Paper,{-.51,-2.965,2.68},{-.38,-2.965,2.43},.023,.02,5,Ink(0xFCC454));
+        for(int K=0;K<3;K++)B.Box(Paper,{.128,-2.967,2.46+.085*K},{.72-K*.08,.024,.038},Cream);
+    }
     B.Box(Zinc,{-.52,-2.44,1.27},{1.06,.65,.32},Rubber);
     B.Box(Canvas,{-.54,-1.52,1.27},{.69,.13,.94},Fabric);
     B.Blob(Canvas,{-.54,-1.83,1.56},{.244,.176,.318},Ink(0x455A69),9,5,.03);
@@ -545,7 +576,9 @@ UProceduralMeshComponent* ServiceBus(){
     Door.Box(Zinc,{0,0,.92},{.102,1.035,1.03},Blue);
     Door.Box(Zinc,{0,0,1.9},{.073,.056,.971},Rubber);
     for(double S:{-.494,.494})Door.Box(Zinc,{0,S,1.9},{.069,.042,.971},Rubber);
-    auto* Bus=Emit(B);TownWheels(Bus,true);TownBusDoor=Emit(Door,Bus,{1.061,-1.84,0});
+    auto* Bus=Emit(B);TownWheels(Bus,true,Express);
+    auto*& DoorPart=Express?ExpressDoor:TownBusDoor;
+    DoorPart=Emit(Door,Bus,{1.061,-1.84,0});
     return Bus;
 }
 UProceduralMeshComponent* TownEncounter(const FString& Kind,int AnimalIndex){
@@ -621,27 +654,50 @@ void UpdateTown(const JPtr& State){
         if(Part&&Part->IsVisible()!=Visible)Part->SetVisibility(Visible,true);
     };
     UpdateCity(State);
-    const bool Powered=Flag(TownState,TEXT("light"));
-    Show(FlatLight,Powered&&Near(24.,54.,19.));Show(ShopLight,Near(156.,-77.,22.));
+    const double Now=Num(State,TEXT("elapsed"));
+    const bool Supply=!DistrictOutage(Now);
+    if(QuarterProps.Shutter){
+        // Roll the shutter into its housing rather than sending it through the roof.
+        const bool Open=Flag(TownState,TEXT("garageOpen"));
+        const double Motion=Ease(0.,.49,Now-Num(TownState,TEXT("gateChanged"),-10.));
+        const double Height=.025+.975*(Open?1.-Motion:Motion);
+        QuarterProps.Shutter->SetRelativeScale3D(FVector(1.,1.,Height));
+        QuarterProps.Shutter->SetRelativeLocation(Unreal(Foot(-109.,68.,2.878*(1.-Height)))*100.);
+    }
+    const bool StoveOn=Flag(TownState,TEXT("garageHeat"));
+    Show(QuarterProps.Fire,StoveOn&&Near(-109.,60.,54.));
+    Show(QuarterProps.Heater,StoveOn&&Near(-109.,60.,18.));
+    Show(QuarterProps.Tuner,Flag(TownState,TEXT("garageRadio"))&&Near(-104.,61.,34.));
+    Show(QuarterProps.Workshop,Supply&&Near(-107.,64.,22.));
+    Show(QuarterProps.LiftBay,Supply&&Near(-97.,64.,22.));
+    Show(QuarterProps.Inn,Supply&&Near(1632.,845.,27.));
+    for(auto* Globe:QuarterProps.Dining)Show(Globe,Supply&&Near(27.,345.,26.));
+    const bool Powered=Supply&&Flag(TownState,TEXT("light"));
+    const double DoorTime=Num(TownState,TEXT("porchUntil"))-Now;
+    if(PorchDoor)PorchDoor->SetRelativeRotation(FRotator(0,91.*Ease(0.,.61,DoorTime),0));
+    const double Pulse=FMath::Fmod(Now,19.7);
+    Show(PorchBulb,Supply&&Near(24.,59.,38.)&&!(Pulse<.06||(Pulse>.13&&Pulse<.22)));
+    Show(FlatLight,Powered&&Near(24.,54.,19.));Show(ShopLight,Supply&&Near(156.,-77.,22.));
     const auto Interior=Str(Avatar,TEXT("flat"));
-    Show(KitchenLight,Powered&&Interior==TEXT("room"));Show(HallLight,Interior==TEXT("hall"));
-    for(int J=0;J<2;J++)Show(FlatScreen[J],Flag(TownState,TEXT("tv"))&&Num(TownState,TEXT("channel"))==J);
+    Show(KitchenLight,Powered&&Interior==TEXT("room"));Show(HallLight,Supply&&Interior==TEXT("hall"));
+    for(int J=0;J<2;J++)Show(FlatScreen[J],Supply&&Flag(TownState,TEXT("tv"))&&Num(TownState,TEXT("channel"))==J);
     if(FlatDoor)FlatDoor->SetRelativeRotation(FRotator(0,Flag(TownState,TEXT("fridge"))?-102:0,0));
-    bool HasBus=false,HasTractor=false,HasCar=false;
+    bool HasBus=false,HasExpress=false,HasTractor=false,HasCar=false;
     int Cattle=0;
     for(const auto& V:Array(TownState,TEXT("traffic"))){
         const auto J=V->AsObject();
         const double A=Num(J,TEXT("x")),D=Num(J,TEXT("z"));
         if(!Near(A,D,222.))continue;
         const auto Kind=Str(J,TEXT("model"));
-        const bool Coach=Kind==TEXT("bus");
+        const bool Express=Kind==TEXT("coach"),Coach=Express||Kind==TEXT("bus");
         UProceduralMeshComponent** Slot=nullptr;
-        if(Coach){Slot=&TownBus;HasBus=true;}
+        if(Express){Slot=&TownExpress;HasExpress=true;}
+        else if(Coach){Slot=&TownBus;HasBus=true;}
         else if(Kind==TEXT("tractor")){Slot=&TownTractor;HasTractor=true;}
         else if(Kind==TEXT("broken")){Slot=&TownBreakdown;HasCar=true;}
         else if(Kind==TEXT("cow")&&Cattle<2){Slot=&TownCattle[Cattle++];}
         if(!Slot)continue;
-        if(!*Slot)*Slot=Coach?ServiceBus():TownEncounter(Kind,Cattle-1);
+        if(!*Slot)*Slot=Coach?ServiceBus(Express):TownEncounter(Kind,Cattle-1);
         const double T=Num(J,TEXT("heading")),U=FMath::Sin(T),W=-FMath::Cos(T);
         const double Slope=(SurfaceHeight(A+U,D+W)-SurfaceHeight(A-U,D-W))*.5;
         const double Travel=Num(J,TEXT("travel"));
@@ -649,7 +705,7 @@ void UpdateTown(const JPtr& State){
         if(Coach||Kind==TEXT("tractor")){
             for(int I=0;I<2;I++){
                 const double Radius=Coach?.405:I?.77:.42;
-                auto* Wheel=TownAxles[Coach?0:1][I];
+                auto* Wheel=TownAxles[Express?2:Coach?0:1][I];
                 Wheel->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(FMath::Fmod(Travel/Radius,2.*PI)),0,0));
             }
         }else if(Kind==TEXT("cow")){
@@ -660,12 +716,14 @@ void UpdateTown(const JPtr& State){
         }
         (*Slot)->SetRelativeLocationAndRotation(Unreal(Foot(A,D,RoadHeight(A,D)+Hop))*100.,
             FRotator(FMath::RadiansToDegrees(FMath::Atan(Slope)),FMath::RadiansToDegrees(T),0));
-        if(Coach&&TownBusDoor){
+        auto* DoorPart=Express?ExpressDoor:TownBusDoor;
+        if(Coach&&DoorPart){
             const double Wait=Num(J,TEXT("wait"));
-            const double Open=Ease(6.,5.61,Wait)*Ease(0.,.39,Wait);
-            TownBusDoor->SetRelativeLocation(Unreal(FVector(1.061+.117*Open,-1.84+Open*1.08,0))*100.);
+            const double Dwell=Express?12.:6.;
+            const double Open=Ease(Dwell,Dwell-.39,Wait)*Ease(0.,.39,Wait);
+            DoorPart->SetRelativeLocation(Unreal(FVector(1.061+.117*Open,-1.84+Open*1.08,0))*100.);
         }
     }
-    Show(TownBus,HasBus);Show(TownTractor,HasTractor);Show(TownBreakdown,HasCar);
+    Show(TownBus,HasBus);Show(TownExpress,HasExpress);Show(TownTractor,HasTractor);Show(TownBreakdown,HasCar);
     for(int J=0;J<2;J++)Show(TownCattle[J],J<Cattle);
 }

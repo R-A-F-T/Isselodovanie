@@ -212,6 +212,33 @@
         ]
       },
       {
+        "id": "lamp_stalk",
+        "mesh": "SM_skyline_lamp_stalk",
+        "pivot": [
+          52.1,
+          35.0,
+          84.0
+        ]
+      },
+      {
+        "id": "blade_stalk",
+        "mesh": "SM_skyline_blade_stalk",
+        "pivot": [
+          52.1,
+          35.0,
+          84.0
+        ]
+      },
+      {
+        "id": "steering",
+        "mesh": "SM_skyline_steering",
+        "pivot": [
+          42.0,
+          35.0,
+          86.0
+        ]
+      },
+      {
         "id": "window_fl",
         "mesh": "SM_skyline_window_fl",
         "pivot": [
@@ -272,9 +299,9 @@
       118
     ],
     "steeringAxis": [
-      0.939064,
+      0.92012,
       0,
-      -0.343741
+      -0.39163
     ],
     "wheelRadius": 0.354,
     "author": {

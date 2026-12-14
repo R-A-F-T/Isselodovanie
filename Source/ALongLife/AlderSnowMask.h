@@ -59,4 +59,40 @@ inline double Alpha(const Crystal& Grain,const Coating& C,double DX=0.,double DY
     }
     return Limit(Snow+Grain.Frost*C.Ice+Mark);
 }
+
+// Coordinates in vehicle-local centimetres. The rendered pane tapers towards
+// the roof and the rake differs for every car, including right-hand drive.
+struct Point3D {double X,Y,Z;};
+inline bool ProjectFinger(Point3D Eye,Point3D Ray,double Base,double Bottom,double Rise,
+                          double Rake,double Top,double HalfWidth,Point3D& Contact)
+{
+    const double Den=Ray.X*Rise+Ray.Z*Rake;
+    if(Ray.X<=.05||Den<1.e-5||Top<=Bottom)return false;
+    const double Distance=((Base-Eye.X)*Rise+(Bottom-Eye.Z)*Rake)/Den;
+    if(!(Distance>9.&&Distance<91.))return false;
+    Contact={Eye.X+Ray.X*Distance,Eye.Y+Ray.Y*Distance,Eye.Z+Ray.Z*Distance};
+    const double V=(Contact.Z-Bottom)/(Top-Bottom);
+    return V>=0.&&V<=1.&&std::abs(Contact.Y)<=HalfWidth*(.921-.126*V);
+}
+// Distance to the entire stroke in pane space so the line stays continuous
+// when guests get fewer pose snapshots than local rendered frames.
+inline double FingerWeight(Point3D P,Point3D A,Point3D B)
+{
+    const double DX=B.X-A.X,DY=B.Y-A.Y,DZ=B.Z-A.Z;
+    const double Len=DX*DX+DY*DY+DZ*DZ;
+    const double U=Len>1.e-8?Limit(((P.X-A.X)*DX+(P.Y-A.Y)*DY+(P.Z-A.Z)*DZ)/Len):0.;
+    const double X=P.X-A.X-DX*U,Y=P.Y-A.Y-DY*U,Z=P.Z-A.Z-DZ*U;
+    return Smooth((9.61-(X*X+Y*Y+Z*Z))/8.64);
+}
+inline double FingerFade(double Age)
+{
+    return Age<0.?0.:1.-Smooth((Age-7.)/13.);
+}
+inline double DrawnAlpha(const Crystal& Grain,Coating C,double DX,double DY,double Fog,double Clean)
+{
+    const double Damp=Limit(Fog)*(.31+.62*Limit(Grain.Frost)+.042*Grain.Noise)*(1.-Clean);
+    C.Ice*=1.-Clean;
+    const double Exterior=Alpha(Grain,C,DX,DY);
+    return Exterior+(1.-Exterior)*Damp;
+}
 }

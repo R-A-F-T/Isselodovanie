@@ -88,20 +88,36 @@
             Bar.Box(Zinc,{0,Side*.068,.025},{W*1.83,.014,.026},Classic?Tyre:Steel);
             for(double K:{-1.,1.})Bar.Box(Rust,{K*W*.932,-.086*Side,0},{.097,.268,.127},Tone);
         }
-        Bar.Box(Rust,{0,Side*.081,.0},{.543,.026,.13},Trim);
-        Bar.Box(Paper,{0,Side*.098,.0},{.52,.012,.112},Ink(0xECEADE));
-        Bar.Box(Rust,{Side*.15,Side*.105,.0},{.003,.003,.11},Tyre);
-        for(int I=0;I<3;I++)Bar.Box(Canvas,{Side*.205,Side*.106,-.016-.008*I},{.052,.003,.008},
+        // A 520 x 112 mm plate, a 7 mm frame, embossed border and two screws.
+        // On the fallback coachwork only, offset from the solid bar's face.
+        const double Face=bImported?0.:.076;
+        auto PlatePoint=[&](double X,double Depth,double Z){return FVector(Side*X,Side*(Face+Depth),Z);};
+        Bar.Box(Rust,PlatePoint(0,.004,0),{.534,.011,.126},Tyre);
+        Bar.Box(Paper,PlatePoint(0,.011,0),{.52,.004,.112},Ink(0xECEADE));
+        Bar.Box(Rust,PlatePoint(.152,.014,0),{.003,.002,.111},Tyre);
+        for(double K:{-1.,1.}){
+            Bar.Box(Rust,PlatePoint(0,.013,K*.053),{.512,.002,.003},Trim);
+            Bar.Box(Rust,PlatePoint(K*.256,.013,0),{.003,.002,.106},Trim);
+            Bar.Rod(Zinc,PlatePoint(K*.239,.013,.003),PlatePoint(K*.239,.017,.003),.005,.004,7,Steel);
+        }
+        for(int I=0;I<3;I++)Bar.Box(Canvas,PlatePoint(.205,.014,-.016-.008*I),{.052,.003,.008},
             Ink(I==0?0xFFFFFF:I==1?0x28549C:0xC3392F));
-        const double PlateHeight=D.Van?61.:D.Niva?52.:Site.Sub==TEXT("priora")?(End?74.:43.):39.;
-        const double Offset=Socket?-7.:3.;
-        auto* Fender=PartAt(End?TEXT("rear_bumper"):TEXT("bumper"),Bar,{-Side*(D.HalfLength+Offset),0.,PlateHeight});
+        const double PlateHeight=D.Van?61.:D.Niva?52.:39.;
+        FVector Fixing=bImported?PlateMount(Site.Sub,End!=0,D.HalfLength,PlateHeight):
+            FVector(-Side*(D.HalfLength+3.),0.,PlateHeight);
+        // The 2107 source origin is not the midpoint of the two axles.
+        if(bImported&&bLada)for(const auto& BodyPanel:Panels)if(BodyPanel.Id==TEXT("body")){
+            const auto Bounds=BodyPanel.Asset->GetBoundingBox();
+            Fixing.X=End?Bounds.Min.X:Bounds.Max.X;
+            break;
+        }
+        auto* Fender=PartAt(End?TEXT("rear_bumper"):TEXT("bumper"),Bar,Fixing);
         for(int Region=0;Region<2;Region++){
             auto* Number=Make<UTextRenderComponent>(Fender);
             Number->SetHorizontalAlignment(EHTA_Center);Number->SetVerticalAlignment(EVRTA_TextCenter);
             Number->SetRelativeRotation(FRotator(0,End?180.:0.,0.));
-            Number->SetRelativeLocation({-Side*11.,Side*(Region?20.5:-5.5),Region?2.16:.42});
-            Number->SetWorldSize(Region?4.05f:8.6f);Number->SetTextRenderColor(FColor(16,19,23,255));Number->SetCastShadow(false);
+            Number->SetRelativeLocation({-Side*(Face*100.+1.68),Side*(Region?20.5:-5.5),Region?2.16:.42});
+            Number->SetWorldSize(Region?3.9f:8.1f);Number->SetTextRenderColor(FColor(16,19,23,255));Number->SetCastShadow(false);
             Number->SetCullDistance(Region?1700.f:4200.f);Extra.Plates[End+2*Region]=Number;
         }
     }

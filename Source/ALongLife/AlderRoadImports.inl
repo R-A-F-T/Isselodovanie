@@ -4,6 +4,8 @@ struct FLenses { const TCHAR* Name;double Front,Side,Height,Tail,Roof,Rear; };
 static const FLenses* VehicleLenses(const FString& Model)
 {
     static constexpr FLenses Sockets[]={
+        {TEXT("lada"),2.029,.575,.663,.67,1.44,2.025},
+        {TEXT("skyline"),2.202,.545,.692,.801,1.41,2.300},
         {TEXT("uaz"),2.16,.53,1.005,.83,2.05,2.158},
         {TEXT("niva"),1.73,.59,.785,.76,1.62,1.801},
         {TEXT("bmw"),2.258,.593,.658,.728,1.41,2.272},
@@ -83,4 +85,24 @@ bool ImportedNPC(const FString& Model,FPassingVehicle& Rig,double W,double L)
         else Rig.Axle[Panel.Id==TEXT("axle_f")?0:1]=Part;
     }
     return true;
+}
+
+// Bumper centreline samples in UE centimetres. The body already includes
+// its steelwork. Mount just the plate surround immediately on the skin.
+struct FPlateMount { const TCHAR* Model;double Nose,FrontHeight,Tail,RearHeight; };
+static FVector PlateMount(const FString& Model,bool Rear,double HalfLength,double DefaultHeight)
+{
+    static constexpr FPlateMount Fits[]={
+        {TEXT("lada"),209.,40.,209.,41.},
+        {TEXT("skyline"),238.4,49.,239.,60.},
+        {TEXT("bmw"),234.8,50.,236.2,51.},
+        {TEXT("mark2"),235.3,49.,237.9,58.},
+        {TEXT("niva"),187.1,52.,187.1,52.},
+        {TEXT("uaz"),222.1,65.,222.1,65.},
+        {TEXT("priora"),216.2,44.,209.5,73.},
+        {TEXT("vaz2109"),201.1,52.,201.1,51.},
+        {TEXT("vaz2114"),207.1,49.,206.2,51.}};
+    for(const auto& Fit:Fits)if(Model==Fit.Model)
+        return Rear?FVector(-Fit.Tail,0.,Fit.RearHeight):FVector(Fit.Nose,0.,Fit.FrontHeight);
+    return {(Rear?-1.:1.)*HalfLength,0.,DefaultHeight};
 }

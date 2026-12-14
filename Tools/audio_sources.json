@@ -83,6 +83,58 @@
     "ru_RU-dmitri-medium.onnx.json": [
       "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
       "667ef3117bc642c2892dff7690d8bdc8ca4228aeaa783b2dc1416df632855e0d"
+    ],
+    "lada.opus": [
+      "https://upload.wikimedia.org/wikipedia/commons/d/dd/Lada_2101_-_engine_and_exhaust_sound_%28YouTube_yh69aBgYD30%29.opus",
+      "f91705cf3e3933a669272b6320ca2de6209f142cd22915adfa531707ee606ebb"
+    ],
+    "141240_581937-hq.mp3": [
+      "https://cdn.freesound.org/previews/141/141240_581937-hq.mp3",
+      "93d56efbd1efdc7d2808aeeabe07bf68d0adff8881178c8003600fa3548ae777"
+    ],
+    "345329_4709465-hq.mp3": [
+      "https://cdn.freesound.org/previews/345/345329_4709465-hq.mp3",
+      "07baf43c57f70f37bbd657d46e11c892901ba587370361df0f5bbd0e462d1062"
+    ],
+    "335345_3157579-hq.mp3": [
+      "https://cdn.freesound.org/previews/335/335345_3157579-hq.mp3",
+      "9db39568d7b37cdf461bcecc45c48ffd263bb60f4243e0c756c175a1f2a5f22f"
+    ],
+    "871568_10594370-hq.mp3": [
+      "https://cdn.freesound.org/previews/871/871568_10594370-hq.mp3",
+      "3836bd905b590c620b229c9342d2c0ee3385cdf779b01cf8e1765b6d43e3e147"
+    ],
+    "818294_13610145-hq.mp3": [
+      "https://cdn.freesound.org/previews/818/818294_13610145-hq.mp3",
+      "be474340a1dffa568df9e6ab6aa93189d05cf489f14461338ff90618950cedfd"
+    ],
+    "659544_13241413-hq.mp3": [
+      "https://cdn.freesound.org/previews/659/659544_13241413-hq.mp3",
+      "a87bb8d8f60a069e3abeffd2c455594028b386597507597e681cf02c95c71690"
+    ],
+    "713858_15490149-hq.mp3": [
+      "https://cdn.freesound.org/previews/713/713858_15490149-hq.mp3",
+      "714fead0a90f274572975bc63fe5be168c5e9617b0dde6095a26c35b30adace1"
+    ],
+    "237375_1502374-hq.mp3": [
+      "https://cdn.freesound.org/previews/237/237375_1502374-hq.mp3",
+      "6587ffc83281ecea17bf41a37e461c93d73424b478759e78dad35d71310823da"
+    ],
+    "nsky.opus": [
+      "https://upload.wikimedia.org/wikipedia/commons/b/b2/Nissan_Skyline_R34_-_engine_and_exhaust_sound_%28YouTube_2L4tuUZNQ_Q%29.opus",
+      "f7c939eb8aade5192b5f725e7e7aa53e18ad23325720beda63272bd46e547f8f"
+    ],
+    "supra.opus": [
+      "https://upload.wikimedia.org/wikipedia/commons/f/fe/Toyota_Supra_%28A80%29_-_engine_and_exhaust_sound_%28YouTube_YlRjnMnHRO4%29.opus",
+      "c7d7345ff0fa0386cfbe740805d21bcef6d59b6787cc9d30bddcbb26c9535891"
+    ],
+    "450984_612689-hq.mp3": [
+      "https://cdn.freesound.org/previews/450/450984_612689-hq.mp3",
+      "6a35026381270645c0e4327a153b7f0df4d8926d8a8bcd57fcb733d731269c9d"
+    ],
+    "560870_8949646-hq.mp3": [
+      "https://cdn.freesound.org/previews/560/560870_8949646-hq.mp3",
+      "288ae01870189b59a643fd5e668f67bb6338924776901cc7d1e4453c94d01402"
     ]
   },
   "clips": {
@@ -269,6 +321,150 @@
       13.2,
       820,
       8500
+    ],
+    "zhiguli": [
+      "lada.opus",
+      "",
+      28.43,
+      1.08,
+      60,
+      1310
+    ],
+    "carb": [
+      "141240_581937-hq.mp3",
+      "",
+      56.66,
+      4.0,
+      41,
+      5100
+    ],
+    "overrun": [
+      "141240_581937-hq.mp3",
+      "",
+      50.43,
+      2.0,
+      45,
+      4700
+    ],
+    "bavaria": [
+      "345329_4709465-hq.mp3",
+      "",
+      19.12,
+      1.85,
+      72,
+      2800
+    ],
+    "sixidle": [
+      "335345_3157579-hq.mp3",
+      "",
+      55.08,
+      3.54,
+      44,
+      4800
+    ],
+    "sixpull": [
+      "335345_3157579-hq.mp3",
+      "",
+      191.6,
+      1.12,
+      64,
+      4800
+    ],
+    "coldstart": [
+      "141240_581937-hq.mp3",
+      "",
+      24.91,
+      1.66,
+      60,
+      5500
+    ],
+    "gearbox": [
+      "871568_10594370-hq.mp3",
+      "",
+      2.55,
+      0.47,
+      144,
+      6400
+    ],
+    "selector": [
+      "818294_13610145-hq.mp3",
+      "",
+      3.89,
+      0.37,
+      156,
+      5200
+    ],
+    "blowoff": [
+      "659544_13241413-hq.mp3",
+      "",
+      0.82,
+      0.81,
+      1150,
+      7700
+    ],
+    "snowroad": [
+      "713858_15490149-hq.mp3",
+      "",
+      1.33,
+      2.95,
+      405,
+      7800
+    ],
+    "collision": [
+      "237375_1502374-hq.mp3",
+      "",
+      0.358,
+      2.12,
+      62,
+      8400
+    ],
+    "rb_idle": [
+      "nsky.opus",
+      "",
+      7.4,
+      3.54,
+      34,
+      4100
+    ],
+    "rb_mid": [
+      "nsky.opus",
+      "",
+      305.27,
+      2.77,
+      83,
+      2050
+    ],
+    "rb_pull": [
+      "nsky.opus",
+      "",
+      224.5,
+      3.02,
+      82,
+      4750
+    ],
+    "jz": [
+      "supra.opus",
+      "",
+      27.44,
+      3.44,
+      45,
+      3750
+    ],
+    "sled_idle": [
+      "450984_612689-hq.mp3",
+      "",
+      7.46,
+      3.98,
+      68,
+      4700
+    ],
+    "sled_run": [
+      "560870_8949646-hq.mp3",
+      "",
+      3.92,
+      2.1,
+      135,
+      4100
     ]
   }
 }

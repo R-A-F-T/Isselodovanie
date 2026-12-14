@@ -1,5 +1,6 @@
 // Steam is released at a world-space point. It expands after the vehicle
 // moves away. The fixed pool is shared between nearby cars and players.
+#include "AlderStreetSteam.inl"
 struct FColdPuff {
     FSkyBank Cloud;
     FVector Origin=FVector::ZeroVector,Velocity=FVector::ZeroVector;
@@ -11,7 +12,8 @@ FColdPuff ColdPuffs[ColdPuffCount];
 int ColdHead=0;
 double NextBreath=0.,NextPipe=0.;
 void ResetColdAir(){
-    ColdHead=0;NextBreath=NextPipe=0.;
+    ColdHead=0;NextBreath=NextPipe=NextSteamScan=0.;
+    for(auto& Stack:StreetSteam)Stack=FSteamStack{};
     for(auto& Puff:ColdPuffs)Puff=FColdPuff{};
 }
 void ColdCloud(const FVector& Origin,const FVector& Velocity,bool Mouth){
@@ -33,6 +35,7 @@ void ColdCloud(const FVector& Origin,const FVector& Velocity,bool Mouth){
     Puff.Cloud.Mesh->SetVisibility(true);
 }
 void ColdAir(const JPtr& State,const FVector& Eye,bool Sheltered){
+    UpdateSteam(State,Eye);
     const double Temp=Num(State,TEXT("temperature"),-12.);
     const bool Cold=Winter&&Temp<2.&&!Flag(State,TEXT("preview"));
     const auto Person=Obj(State,TEXT("player"));

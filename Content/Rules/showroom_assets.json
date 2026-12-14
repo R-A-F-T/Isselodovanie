@@ -554,6 +554,15 @@
         ]
       },
       {
+        "id": "sunroof",
+        "mesh": "SM_bmw_sunroof",
+        "pivot": [
+          19.5,
+          0.0,
+          140.2
+        ]
+      },
+      {
         "id": "wheel_fl",
         "mesh": "SM_bmw_wheel_fl",
         "pivot": [

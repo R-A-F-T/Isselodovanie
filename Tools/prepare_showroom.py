@@ -103,6 +103,14 @@ def read_meshes(model, source, binary):
     scale = np.array([2*length/(hi[0]-lo[0]), height/(hi[1]-lo[1]), width/half])
     for i, material, pos, normals, uv, tri in batches:
         vertices = (pos-centre)*scale
+        if model == 'bmw':
+            # Narrow the upper greenhouse. A continuous taper keeps the moving
+            # glass, pillars, fixed screens and the roof edges together.
+            y = vertices[:, 1]
+            taper = 1.-.145*np.clip((y-.90)/.51, 0., 1.)
+            normals[:, 1] += normals[:, 2]*vertices[:, 2]*.145/.51/taper*(y>.90)*scale[1]/scale[2]
+            normals[:, 2] /= taper
+            vertices[:, 2] *= taper
         if model == 'niva':
             # Move the cabin back into registration with the existing camera and wipers.
             # The wheel arches retain their measured centres.
@@ -213,6 +221,8 @@ def assemble(model, source, binary):
         put(prefix+'l', mat, faces[left])
         put(prefix+'r', mat, faces[~left])
 
+    if model == 'bmw':
+        pivots['sunroof'] = (.195, 1.402, 0.)
     samara = model.startswith('vaz')
     paint = (PAINT.get(model, 0), 85, 67)
     for i, m, faces in read_meshes(model, source, binary):
@@ -290,6 +300,12 @@ def assemble(model, source, binary):
             put(key, mat, selected)
 
         if model == 'bmw':
+            # Cut an aperture in the original roof, including its underside.
+            # The extracted steel lid also closes the NPC traffic variant.
+            if i == 12:
+                cut('sunroof', box_planes(-.398, .195, 1.32, 1.5, -.384, .384))
+            elif i == 13:
+                _, faces = clip(faces, box_planes(-.398, .195, 1.245, 1.5, -.384, .384))
             put('body', mat, faces)
             continue
         if model == 'uaz':
@@ -353,6 +369,11 @@ def assemble(model, source, binary):
         for side, s in [('l', -1), ('r', 1)]:
             put('window_f'+side, 'glass', quad((-.231, .923, s*.754), (.638, .918, s*.732),
                                                 (.168, 1.317, s*.613), (-.245, 1.319, s*.623)))
+    if model == 'bmw':
+        # Recessed felt lining and the thickness of the aperture.
+        for side in (-1, 1):
+            put('body', SEAL, box((-.1015, 1.344, side*.386), (.594,.108,.012)))
+            put('body', SEAL, box((-.1015+side*.298, 1.344, 0), (.012,.108,.769)))
     add_trim(model, put, paint)
     for name in ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']:
         p = np.vstack([faces for _, faces in parts[name]])[:, :, :3].reshape(-1, 3)
@@ -676,6 +697,38 @@ class Export:
 TRAFFIC_GLASS = (0x374C54, 75, 43)
 
 
+def touring_rims(parts, pivots):
+    """Deep lip, recessed hub, split spokes and bolts on the player's E34.
+
+    Keep the lighter source alloys on the rigid traffic mesh.
+    """
+    for name in ('wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'):
+        origin = pivots[name]
+        sign = np.sign(origin[2])
+        parts[name] = [(mat, f) for mat, f in parts[name] if mat != STEEL]
+        def p(angle, radius, depth):
+            return np.array([origin[0]+radius*np.cos(angle), origin[1]+radius*np.sin(angle),
+                             sign*(.835+depth)])
+        def ring(r1, d1, r2, d2, mat, count=24):
+            for j in range(count):
+                a, b = 2*np.pi*j/count, 2*np.pi*(j+1)/count
+                parts[name].append((mat, quad(p(a,r1,d1), p(b,r1,d1), p(b,r2,d2), p(a,r2,d2))))
+        ring(.211, -.033, .202, .004, STEEL)
+        ring(.202, .004, .184, .005, CHROME)
+        ring(.184, .005, .180, -.023, STEEL)
+        ring(.181, -.023, .044, -.048, (0x46494B, 127, 95))
+        ring(.067, -.012, .038, .005, STEEL, 14)
+        ring(.038, .005, .0001, .006, SEAL, 14)
+        for k in range(10):
+            a = k*np.pi/5
+            for direction in [-1, 1]:
+                theta = a+direction*.10
+                parts[name].append((STEEL, quad(p(a-.095,.055,-.004),p(a+.095,.055,-.004),
+                                                p(theta+.043,.188,-.01),p(theta-.043,.188,-.01))))
+            if k%2 == 0:
+                parts[name].append((SEAL,box(p(a,.050,.001),(.012,.012,.008))))
+
+
 def build(model, path, output):
     if sha256(path.read_bytes()).hexdigest() != CARS[model][2]:
         raise ValueError(f'Unexpected source digest: {path}')
@@ -684,6 +737,9 @@ def build(model, path, output):
         raise ValueError(f'Unexpected license: {path}')
     parts, pivots = assemble(model, source, binary)
     shell = [batch for key, batches in parts.items() if not key.startswith('wheel_') for batch in batches]
+    traffic_parts = parts.copy()
+    if model == 'bmw':
+        touring_rims(parts, pivots)
     parts['body'].extend(engine_bay(model))
     writer = Export(model, source, binary, parts)
     player = [writer.mesh(key, pivots[key], parts[key]) for key in pivots]
@@ -692,7 +748,7 @@ def build(model, path, output):
         left, right = 'wheel_'+key+'l', 'wheel_'+key+'r'
         axis = (pivots[left]+pivots[right])/2
         axis[2] = 0.
-        traffic.append(writer.mesh('axle_'+key, axis, parts[left]+parts[right]))
+        traffic.append(writer.mesh('axle_'+key, axis, traffic_parts[left]+traffic_parts[right]))
     writer.save(output)
     print(model, len(player), 'parts,', output.stat().st_size, 'bytes')
     return dict(parts=player, traffic=traffic, author=writer.doc['asset']['extras'])

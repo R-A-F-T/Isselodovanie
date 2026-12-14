@@ -6,12 +6,15 @@ struct FSkyBank {
 };
 FSkyBank Clouds[3], Stars, MoonDisk, Lightning;
 UProceduralMeshComponent* Showers[3][8]={};
+UMaterialInstanceDynamic* ShowerTints[3][8]={};
 double SkyAge=0.;
+#include "AlderFlurries.inl"
 void ResetSky(){
     for(auto& Layer:Clouds)Layer=FSkyBank{};
     Stars=MoonDisk=Lightning=FSkyBank{};
     for(auto& Kind:Showers)for(auto& Part:Kind)Part=nullptr;
-    ResetWeatherMarks();SkyAge=0.;
+    for(auto& Kind:ShowerTints)for(auto& Part:Kind)Part=nullptr;
+    ResetWeatherMarks();ResetFlurries();SkyAge=0.;
 }
 FSkyBank SkyMesh(const FBatch& B,float Opacity){
     UMaterialInterface* Mat=VapourMaterial();
@@ -30,6 +33,7 @@ FSkyBank SkyMesh(const FBatch& B,float Opacity){
 }
 void BuildSky(){
     BuildWeatherMarks();
+    BuildFlurries();
     FRandomStream Random(Seed^0x38080);
     // Eight independently staggered curtains of short triangular streaks.
     // An entire curtain moves as one object. A third, more turbulent layer appears in blizzards.
@@ -37,18 +41,21 @@ void BuildSky(){
         FBatch Field;
         for(int I=0;I<(K==2?148:K?106:24);++I){
             const double Phi=Random.FRandRange(-.35f,.35f)+L*PI*.25;
-            const double R=Random.FRandRange(1.05f,K?13.5f:9.3f);
+            const double R=Random.FRandRange(1.05f,K?16.8f:9.3f);
             const FVector P(R*FMath::Cos(Phi),R*FMath::Sin(Phi),Random.FRandRange(-3.2f,3.2f));
             const FLinearColor C=K?Ink(0xE2ECFA):Ink(0xBFD5E0);
-            const double Flake=K?Random.FRandRange(.009f,.026f):.006;
-            const FVector Tip=K?FVector((K==2?2.7:.18)*Flake,0,1.9*Flake):FVector(-.032,0,Random.FRandRange(.115f,.245f));
+            const bool Fine=K&&((L+I)%5<3);
+            const double Flake=K?(Fine?Random.FRandRange(.007f,.014f):Random.FRandRange(.014f,.029f)):.006;
+            const FVector Tip=K?FVector(-(K==2?3.7:.18)*Flake,0,(Fine?2.3:1.55)*Flake):FVector(-.032,0,Random.FRandRange(.115f,.245f));
             for(const FVector Side:{FVector(Flake,0,0),FVector(0,Flake,0)}){
                 const auto N=FVector::CrossProduct(Tip,Side).GetSafeNormal();
                 Field.Face(Canvas,P-Side,P+Side,P+Tip,N,C);
                 Field.Face(Canvas,P+Side,P-Side,P+Tip,-N,C);
             }
         }
-        auto* Mesh=SkyMesh(Field,K?.86f:.45f).Mesh;
+        const auto Sheet=SkyMesh(Field,K?.86f:.45f);
+        auto* Mesh=Sheet.Mesh;
+        ShowerTints[K][L]=Sheet.Tint;
         if(!Mesh)Mesh=Emit(Field);
         Mesh->SetCastShadow(false);Mesh->SetVisibility(false);
         Showers[K][L]=Mesh;

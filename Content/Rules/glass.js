@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const unit=(x,initial=0)=>Number.isFinite(x)?Math.max(0,Math.min(1,x)):initial;
-  const cabin=c=>!['bike','moped','quad','camper','tractor'].includes(c.model);
+  const cabin=c=>!['bike','moped','quad','camper','tractor','sled'].includes(c.model);
   const covered=c=>c.x>=42&&c.x<=68&&c.z>=-116&&c.z<=-109; // dealership canopy
   function starting(s,c){
     const parked=!(Math.hypot(c.speed||0,c.slip||0)>.55||s.drive?.id===c.id);

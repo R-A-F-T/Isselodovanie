@@ -10,7 +10,7 @@ def _import_model(root, model, info, prefix):
     parts = info['parts'] + info.get('traffic', [])
     lib = unreal.EditorAssetLibrary
     complete = all(lib.does_asset_exist(dest + '/' + part['mesh']) for part in parts)
-    update = prefix == 'ready_'
+    update = prefix == 'ready_' or model == 'skyline'
     if complete and not update:
         return
     filename = root / 'Resources/Vehicles' / (prefix + model + '.glb')

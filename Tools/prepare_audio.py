@@ -16,7 +16,15 @@ MANIFEST = json.loads((ROOT / 'Tools' / 'audio_sources.json').read_text('utf-8')
 RATE = 24000
 BLOCK = 512
 FRAMES = (BLOCK - 4) * 2 + 1
-SHOTS = {'start', 'stop', 'door', 'dog', 'horn'}
+# Each exchange is one radio clip so pausing in the middle or switching off
+# the handset cannot play a lone reply in the next session.
+TRUCKERS = (
+    ('Мужики, у переезда как там?', 'Уже открыли. Давай за мной, Серёг.'),
+    ('Кто до Троицка? Чай будешь?', 'Буду. Вставай у кафе, за синей фурой.'),
+    ('Коля, ты на связи? Приём.', 'Да слышу я, слышу. Тише сделай.'),
+    ('Ни́ва, на обочине! Трос нужен?', 'Есть трос. Сейчас подтянем. Спасибо, брат!'),
+)
+SHOTS = {'start', 'stop', 'door', 'dog', 'horn', 'coldstart', 'gearbox', 'selector', 'blowoff', 'collision'}
 WORDS = json.loads(re.search(r'const airchecks=(\[.*?\]);',
     (ROOT / 'Content' / 'Rules' / 'outing.js').read_text('utf-8'), re.S).group(1))
 
@@ -45,7 +53,7 @@ def render(name, source, start, length, hp, lp):
         '-f', 'f32le', '-'], input=source)
     y = np.frombuffer(raw, '<f4').copy()
     y -= y.mean()
-    if name in SHOTS or name.startswith('voice'):
+    if name in SHOTS or name.startswith(('voice', 'truck')):
         edge = min(360, len(y)//4)
         y[:edge] *= np.linspace(0, 1, edge)
         y[-edge:] *= np.linspace(1, 0, edge)
@@ -63,6 +71,37 @@ def render(name, source, start, length, hp, lp):
         input=pcm, check=True)
 
 
+def truck_radio(cache, speaker):
+    import numpy as np
+    from piper_tts import SynthesisConfig
+    for i, exchange in enumerate(TRUCKERS):
+        joined = []
+        for j, phrase in enumerate(exchange):
+            path = cache / f'truck{i}_{j}.wav'
+            with wave.open(str(path), 'wb') as sound:
+                speaker.synthesize_wav(phrase, sound, syn_config=SynthesisConfig(
+                    length_scale=.94 if j else .98, noise_scale=.45, noise_w_scale=.49))
+            with wave.open(str(path), 'rb') as sound:
+                source_rate = int(sound.getframerate() * (1.055 if j else .934))
+                raw = sound.readframes(sound.getnframes())
+            # Narrow band with a brief squelch tail at each release of the key.
+            audio = subprocess.check_output(['ffmpeg', '-v', 'error', '-nostdin',
+                '-f', 's16le', '-ar', str(source_rate), '-ac', '1', '-i', 'pipe:0',
+                '-af', 'highpass=f=390,lowpass=f=2450', '-ar', str(RATE), '-f', 'f32le', '-'], input=raw)
+            line = np.frombuffer(audio, '<f4')
+            rng = np.random.default_rng(i * 2 + j)
+            hiss = rng.normal(0., .012, len(line) + 2112)
+            hiss[:768] *= np.linspace(5., 1., 768)
+            hiss[-2112:] *= np.linspace(8., 0., 2112)
+            hiss[:len(line)] += .6 * np.tanh(line * 3.8)
+            joined.extend([hiss, np.zeros(10560 if not j else 600)])
+        path = cache / f'truck{i}.wav'
+        with wave.open(str(path), 'wb') as sound:
+            sound.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+            sound.writeframes((np.concatenate(joined)*30200).astype('<i2').tobytes())
+        render(f'truck{i}', path.read_bytes(), 0, 15, 320, 3150)
+
+
 def rebuild(cache):
     cache.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -78,6 +117,7 @@ def rebuild(cache):
     model = download(cache, 'ru_RU-dmitri-medium.onnx')
     download(cache, model.name+'.json')
     speaker = PiperVoice.load(model)
+    truck_radio(cache, speaker)
     for i, words in enumerate(WORDS):
         name = f'voice{i}'
         src = cache/(name+'.wav')
@@ -89,7 +129,8 @@ def rebuild(cache):
 
 def verify():
     sizes = []
-    for name in [*MANIFEST['clips'], *(f'voice{i}' for i in range(len(WORDS)))]:
+    for name in [*MANIFEST['clips'], *(f'voice{i}' for i in range(len(WORDS))),
+                 *(f'truck{i}' for i in range(len(TRUCKERS)))]:
         audio = (OUT/(name+'.wav')).read_bytes()
         ok = (60 < len(audio) < 200_000 and audio[:4] == b'RIFF'
               and audio[8:16] == b'WAVEfmt ' and audio[52:56] == b'data'

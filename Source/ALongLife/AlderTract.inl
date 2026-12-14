@@ -91,7 +91,7 @@ void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,
             const FVector P=Foot(Q.X,Q.Y,-.16);
             if(Reach<11.6)WindbreakTree(B,P,H,Random,SpruceStand,true);
             else BackTree(B,P,H,Random.FRandRange(0.f,6.28f),SpruceStand);
-            SolidTrees.Add(FVector(Q.X,Q.Y,.014*H));
+            TreeTrunk(FVector(Q.X,Q.Y,.014*H));
         }
         if(Forest){
             const auto Place=Centre+Side*(Sign*9.1);
@@ -156,6 +156,24 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
     if(H.Type==TEXT("parkedSemi")){
         ParkedLorry(B,P);
     }else if(H.Type==TEXT("panel")){
+        FBatch Details,Frost;
+        const int Number=1+FMath::FloorToInt(FMath::Abs(H.X*5.+H.Y*13.))%74;
+        HouseTrim(Details,Frost,P,W,D,Number);
+        // Keep the characteristic flat-roofed series between pitched-roof
+        // houses. Entrances of the imported model project beyond the wall.
+        if(W>=27.&&PlaceHouse(false,P,Facing,W,D)){
+            for(double Side:{-1.,1.})for(double X:{-.25,.25}){
+                const auto Porch=P+FVector(X*W,Side*(D*.584+.042),0);
+                B.Box(Concrete,Porch+Lift(1.397),{2.57,.087,2.77},Ink(0xB7A58B));
+                PanelPorch(B,Details,Frost,Porch+FVector(0,Side*.045,0),Side,X*Side>0?2:1);
+                const auto Bulb=Porch+FVector(0.,Side*.502,2.516);
+                Windows.Box(Glass,Bulb,{.51,.19,.04},Ink(0xFFD8A0));
+            }
+            Emit(B)->SetCullDistance(33000.f);
+            Emit(Details)->SetCullDistance(10100.f);
+            auto* SnowCap=Emit(Frost);SnowCap->SetCastShadow(false);SnowCap->SetCullDistance(12300.f);
+            Icicles.Add(SnowCap);return;
+        }
         Wall(H.X<0?0xBEB6A9:0xCAC4B7);
         const int N=FMath::Max(4,FMath::FloorToInt(W/3.));
         for(double Side:{-1.,1.}){
@@ -167,13 +185,7 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
                     const double Level=1.85+Floor*2.88;
                     const bool Landing=I%5==2;
                     if(!Floor&&Landing){
-                        Block(Zinc,X,Y,1.3,1.72,.17,2.52,0x334A4C);
-                        Block(Concrete,X,Y+Side*.48,2.65,2.42,1.22,.16,0x717572);
-                        Block(Paper,X+.55,Y+Side*.1,1.18,.06,.12,.43,0xCFD4D3);
-                        Block(Zinc,X-1.,Y+Side*.116,1.38,.26,.086,.417,0x31403D);
-                        Block(Glass,X-1.,Y+Side*.165,1.49,.18,.022,.063,0x8AC2A0);
-                        for(int J=0;J<3;J++)Block(Zinc,X-1.,Y+Side*.175,1.273+J*.061,.16,.03,.03,0xB9B89F);
-                        Block(Oxide,X+1.12,Y+Side*.114,2.1,.62,.082,.39,0x335978);
+                        PanelPorch(B,Details,Frost,P+FVector(X,Y,0),Side,1+I/5);
                         continue;
                     }
                     const bool Balcony=!Landing && Floor && (I%5==1||I%5==3);
@@ -198,6 +210,9 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
         for(double X=-W*.36;X<W*.4;X+=6.1)Block(Concrete,X,.4,Z+.63,1.65,1.14,1.38,0x938C80);
         B.Rod(Zinc,P+Lift(Z),P+Lift(Z+3.1),.05,.035,5,Ink(0x374443));
         for(int I=0;I<5;I++)Block(Zinc,0,0,Z+1.9+I*.25,1.52-I*.16,.033,.036,0x41494D);
+        Emit(Details)->SetCullDistance(10000.f);
+        auto* SnowCap=Emit(Frost);SnowCap->SetCastShadow(false);SnowCap->SetCullDistance(11600.f);
+        Icicles.Add(SnowCap);
     }else if(H.Type==TEXT("garages")){
         Wall(0xAC7561);
         const int Count=FMath::Max(1,FMath::FloorToInt(W/3.33));
@@ -261,7 +276,27 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
             Block(Oxide,0,Y+Side*.44,4.36,5.73,.11,.73,0x744533);
             Inscription(TEXT("ТОРГОВЫЕ РЯДЫ"),P+FVector(0,Y+Side*.52,4.36),FRotator(0,Side>0?180:0,0),25);
         }
-    }else if(H.Type==TEXT("cottage")){
+    }else if(Cottage&&W>=7.8&&D<8.5&&PlaceHouse(true,P,Facing,W,D)){
+        Block(Concrete,0,0,-.179,W+.08,D+.011,.547,0x776D5E);
+        const double X=.248*W,Y=.513*D;
+        // Front and back dimensions follow the timber walls in Izba.glb.
+        Block(Board,X,Y+.35,2.486,1.719,.986,.142,0x644B35);
+        Block(Zinc,X,Y+.35,2.593,1.791,1.094,.082,0x555D59);
+        for(double K:{-.711,.711}){
+            Block(Board,X+K,Y+.75,1.217,.104,.104,2.489,0x65523D);
+            B.Rod(Board,P+FVector(X+K,Y+.749,1.974),P+FVector(X+K,Y+.319,2.429),.057,.057,4,Ink(0x644C32));
+        }
+        Block(Oxide,X+.311,Y+.127,1.11,.083,.074,.185,0x534533);
+        Block(Zinc,X+.241,Y+.184,1.134,.226,.051,.035,0x9B957D);
+        FBatch Frost;
+        Frost.Box(Ice,P+Turn({X,Y+.365,2.662}),{Facing.X?1.:1.73,Facing.X?1.73:1.,.092},Ink(0xD5DFE6));
+        for(double Sign:{-1.,1.})for(int I=0;I<12;I++){
+            const double Gap=FMath::Sin((I*2.7+H.X)*1.31);
+            const auto Eave=P+Turn({W*(I-5.5)*.084,D*Sign*.599,2.85});
+            Frost.Rod(Ice,Eave,Eave-Lift(.137+.28*Gap*Gap),.039,.005,4,Ink(0xC6D9E5));
+        }
+        auto* Fringe=Emit(Frost);Fringe->SetCastShadow(false);Fringe->SetCullDistance(8900.f);IceFringe.Add(Fringe);
+    }else if(Cottage){
         Cabin(B,P,W,D,Z,false,false);
         FBatch Frost;
         for(double Side:{-1.,1.})for(double Y:{-.34,.06,.36})for(int I=0;I<6;++I){
@@ -285,6 +320,14 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
             Block(Board,0,Side*(D*.52+.082),Z*.88,.039,.037,.48,Trim);
             B.Rod(Board,P+FVector(Side*W*.55,D*.55,Z*.79),P+FVector(0,D*.55,Z+.16),.075,.075,4,Ink(Trim));
         }
+        const double DoorX=-W*.25,DoorY=.5*D+.11;
+        for(double K:{-.584,.584}){
+            Block(Board,DoorX+K,DoorY,1.079,.126,.123,2.158,Trim);
+            for(double Level:{.378,1.782})Block(Zinc,DoorX+K*.907,DoorY+.031,Level,.043,.058,.158,0x3E4541);
+        }
+        Block(Board,DoorX,DoorY,2.131,1.381,.124,.141,Trim);
+        Block(Zinc,DoorX+.403,DoorY+.043,.941,.073,.042,.183,0x525552);
+        Block(Zinc,DoorX+.336,DoorY+.084,1.011,.168,.044,.036,0xBDB698);
         Block(Oxide,-W*.25,D*.5+.47,2.52,1.81,1.06,.08,0x57727B);
         for(double S:{-1.,1.})Block(Board,-W*.25+S*.77,D*.5+.93,1.23,.09,.09,2.48,Trim);
         if(Variant<2){
@@ -293,7 +336,7 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
             B.Blob(Zinc,Bracket,FVector(.41,.084,.37),Ink(0xCAD1CD),8,4,.02);
             B.Rod(Zinc,Bracket-Lift(.26),Bracket+FVector(-.13,.37,-.04),.028,.034,4,Ink(0x495455));
         }
-        for(double X:{.32,2.62}){
+        for(double X:{.041*W,.324*W}){
             Block(Glass,X,D*.5+.1,1.65,1.27,.1,1.54,0x3D4D50);
             if(X<1.)WarmPane(X,D*.5+.161,1.65,1.25,1.52,1.);
             for(double Sign:{-1.,1.}){
@@ -486,8 +529,7 @@ void UpdateTract(const JPtr& State){
     const FVector Position(Num(Player,TEXT("x")),Num(Player,TEXT("z")),0);
     const double Hour=Num(State,TEXT("hour"));
     const bool Lit=Hour<(Winter?7.8:6.)||Hour>(Winter?16.5:18.)||Weather==TEXT("snow")||Weather==TEXT("blizzard")||Weather==TEXT("fog")||Weather==TEXT("rain")||Weather==TEXT("storm");
-    const double Cycle=FMath::Fmod(Num(State,TEXT("elapsed"))+11.,78.);
-    const bool Outage=Weather==TEXT("storm")&&Cycle>.31&&Cycle<4.2;
+    const bool Outage=DistrictOutage(Num(State,TEXT("elapsed")));
     if(IsValid(Lamp)&&Lamp->IsVisible()==Outage)Lamp->SetVisibility(!Outage);
     int32 Index=0;
     for(auto* Panes:WindowGlow){
@@ -502,9 +544,12 @@ void UpdateTract(const JPtr& State){
     for(auto* Fringe:IceFringe)if(IsValid(Fringe)&&Fringe->IsVisible()!=Winter)Fringe->SetVisibility(Winter);
     RoadWater(Wet,Num(State,TEXT("elapsed")));
     FieldLife(Position,Num(State,TEXT("elapsed")),Hour,Wet);
+    const double Flicker=FMath::Fmod(Num(State,TEXT("elapsed")),27.);
+    int LampNumber=0;
     for(auto* Source:StreetLamps){
         if(!IsValid(Source))continue;
-        const bool Show=Lit&&!Outage&&(Source->GetRelativeLocation()*.01-Unreal(Position)).SizeSquared()<FMath::Square(90.);
+        const bool Dim=(LampNumber++%11==3)&&(Flicker<.09||(Flicker>.17&&Flicker<.27));
+        const bool Show=Lit&&!Dim&&!Outage&&(Source->GetRelativeLocation()*.01-Unreal(Position)).SizeSquared()<FMath::Square(90.);
         if(Source->IsVisible()!=Show)Source->SetVisibility(Show);
     }
     UpdateCrowns(Position);

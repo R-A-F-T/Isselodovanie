@@ -10,13 +10,14 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const groundSpeed=c=>Math.hypot(c.speed,c.slip);
 const ok=message=>({ok:true,message}), fail=message=>({ok:false,message});
 const pedestrian=.31;
-const small=c=>c.model==='bike'||c.model==='moped'||c.model==='quad';
+const small=c=>c.model==='bike'||c.model==='moped'||c.model==='quad'||c.model==='sled';
 // Measured mass includes driver. "power" is effective wheel power in kW,
 // separate from first-gear traction and the mechanical top speed.
 const models={
   bike:    {w:.69,d:1.82,axles:1.10,wheel:.345,mass:95,max:9.4,accel:2.1,turn:.64,rough:.69,lean:1.00},
   moped:   {w:.75,d:1.93,axles:1.29,wheel:.304,mass:162,max:17,accel:3.85,turn:.58,rough:.71,lean:1.00},
   quad:    {w:1.24,d:2.09,axles:1.34,wheel:.322,mass:369,max:22,accel:5.4,turn:.54,rough:.98,lean:1.25,power:17},
+  sled:    {w:1.12,d:2.94,axles:1.55,wheel:.145,mass:348,max:25,accel:5.8,turn:.47,rough:1,lean:1.06,power:28},
   tractor: {w:2.15,d:4.75,axles:2.43,wheel:.72,mass:3820,max:10.4,accel:2.3,turn:.54,rough:1,lean:1.04,power:61},
   camper:  {w:2.10,d:4.20,axles:2.15,wheel:.302,mass:780,max:24,accel:0,turn:.00,rough:.51,lean:1.00},
   lada:    {w:1.66,d:4.15,axles:2.44,wheel:.287,mass:1050,max:41,accel:3.16,turn:.54,rough:.69,lean:1.00,power:39},
@@ -83,10 +84,12 @@ const defaults={
   ignition:true,blower:false,wipers:0,hazards:false,interior:false,tint:false,tree:false,alloys:false,
   fog:0,mud:0,stripe:0,tow:'',crush:0,yawKick:0,windowOpen:0,
   signal:0,blink:false,indicatorAt:0,turned:false,washTime:0,wetBody:0,
-  frontDamage:0,rearDamage:0,brokenL:false,brokenR:false,plateIndex:0,
+  frontDamage:0,rearDamage:0,leftDamage:0,rightDamage:0,brokenL:false,brokenR:false,cracked:false,plateIndex:0,
+  impactSide:0,impactEnd:0,impactSpeed:0,
   spring:0,pitchRate:0,rollRate:0,swing:0,swingRate:0,sway:0,swayRate:0,load:0,
   speed:0,steer:0,slip:0,wheelAngle:0,gear:0,rpm:850,impact:0,lastImpact:-10,damage:0,
   snowBank:0,snowDepth:0,iceFactor:0,
+  tyres:'summer',chains:false,boards:0,rut:0,towEnd:-1,targetEnd:1,tension:0,towBroken:-99,
   yawRate:0,steerAngle:0,frontSpin:0,rearSpin:0,spin:0,flipped:false,stuck:false,towReady:false,
   door_fl:false,door_fr:false,door_rl:false,door_rr:false,trunk:false,hood:false,glove:false,windows:false,lights:false,
   pitch:0,roll:0,bounce:0,bounceRate:0,odometer:0,braking:false,throttle:0,brake:0,surface:'asphalt'
@@ -103,6 +106,10 @@ function prepare(s){
     car.speed=clamp(car.speed,-7,specs(car).max);
     car.slip=clamp(car.slip,-specs(car).max,specs(car).max);
     car.drivetrain=drivetrain(car.model);
+    if(!Object.hasOwn(tyreSets,car.tyres))car.tyres='summer';
+    car.boards=car.rut=car.tension=0;
+    car.towBroken=-99;
+    car.towEnd=car.towEnd===1?1:-1;car.targetEnd=car.targetEnd===-1?-1:1;
     if(car.model==='tractor')car.plough=false;
     chassis.delete(car);
     if(car.flipped)park(car); // resume a parked car right side up
@@ -121,7 +128,9 @@ function prepare(s){
     if(legacyDamage&&car.damage>0){
       car.frontDamage=car.damage;car.brokenL=car.damage>=46;car.brokenR=car.damage>=82;
     }
-    for(const k of ['frontDamage','rearDamage'])car[k]=clamp(car[k],0,100);
+    for(const k of ['frontDamage','rearDamage','leftDamage','rightDamage'])car[k]=clamp(car[k],0,100);
+    car.impactSide=Math.sign(car.impactSide);car.impactEnd=Math.sign(car.impactEnd);
+    car.impactSpeed=clamp(car.impactSpeed,0,120);
     for(const k of ['frontBar','rearBar'])if(!car[k]||![car[k].x,car[k].z,car[k].heading,car[k].born].every(Number.isFinite))delete car[k];
     if(car.id===car.tow||!s.vehicles.some(v=>v.id===car.tow&&!v.tow))car.tow='';
   }
@@ -294,15 +303,235 @@ function winterMap(w){
   winterMaps.set(w,map);
   return map;
 }
+// Host-only quarter-metre height deltas. One tile covers a 4 m square.
+// A positive value cuts into virgin snow, a negative one raises a windrow.
+// Old tracks fill from a common snowfall clock, without ticking every cell.
+// Evict the least recently stamped tiles on long trips, including LAN games.
+const snowFields=new WeakMap();
+function snowField(s,w){
+  let f=snowFields.get(w);
+  if(!f){f={tiles:new Map(),fall:0,time:s.elapsed};snowFields.set(w,f);}
+  if(s.elapsed>f.time){
+    const rate=s.weather==='blizzard'?.38:s.weather==='snow'?.062:.009;
+    f.fall+=(s.elapsed-f.time)*rate;f.time=s.elapsed;
+  }
+  return f;
+}
+const tileKey=(x,z)=>(x>>4)*SPAN+(z>>4);
+const cellIndex=(x,z)=>(x&15)+((z&15)<<4);
+function currentCut(f,t,i){
+  const cut=t.cut[i],fill=f.fall-t.fall[i];
+  return cut>0?Math.max(0,cut-fill):Math.min(0,cut+fill);
+}
+function cutAt(f,x,z){
+  const t=f.tiles.get(tileKey(x,z));
+  return t?currentCut(f,t,cellIndex(x,z)):0;
+}
+function stamp(f,x,z,goal,pressure=1){
+  const k=tileKey(x,z),i=cellIndex(x,z);
+  let t=f.tiles.get(k);
+  if(!t){
+    if(f.tiles.size>=160)f.tiles.delete(f.tiles.keys().next().value);
+    t={x:x&~15,z:z&~15,cut:new Float32Array(256),fall:new Float32Array(256)};
+  }else{
+    // Do not fill the neighbouring wheel track with one's own side ridge.
+    const prev=currentCut(f,t,i);
+    if(goal>0?prev>=goal:prev>0||prev<=goal)return;
+    goal=prev+(goal-prev)*pressure;
+    f.tiles.delete(k);
+    pressure=1;
+  }
+  f.tiles.set(k,t);
+  t.cut[i]=goal*pressure;t.fall[i]=f.fall;
+}
+function tileRows(f,t){
+  const rows=[];
+  for(let i=0;i<256;i++){
+    if(!t.cut[i])continue;
+    const cut=Math.round(currentCut(f,t,i));
+    if(cut)rows.push([t.x+(i&15),t.z+(i>>4),cut]);
+  }
+  return rows;
+}
+// Display meshes update at about 12 Hz. Vehicle physics always samples
+// the live field; nearby observers share already packed tiles in between.
+// Selection is by distance, but stable output order avoids rebuilding a
+// stationary mesh just because the viewer crossed a tile bisector.
+function snowView(s,w,packed=false){
+  if(s.season!=='winter'){snowFields.delete(w);return packed?'':[];}
+  const f=snowField(s,w),x=s.player.x*4,z=s.player.z*4,near=[],chunks=[];
+  if(!f.tiles.size)return packed?'':[];
+  if(packed){
+    const frame=Math.floor(12*s.elapsed);
+    if(f.frame!==frame){f.frame=frame;f.views=new WeakMap();f.chunks=new Map();}
+    const prev=f.views.get(s.player);
+    if(prev&&(prev.x-x)**2+(prev.z-z)**2<12**2)return prev.data;
+  }
+  for(const t of f.tiles.values()){
+    const d=(t.x+8-x)**2+(t.z+8-z)**2;
+    if(d<=172**2)near.push({t,d});
+  }
+  near.sort((a,b)=>a.d-b.d);
+  let remaining=1100;
+  for(const {t,d} of near){
+    let cols;
+    if(packed){
+      cols=f.chunks.get(t);
+      if(!cols){cols={rows:tileRows(f,t)};f.chunks.set(t,cols);}
+    }else cols={rows:tileRows(f,t)};
+    let rows=cols.rows;
+    if(!rows.length)continue;
+    if(d>148**2)rows=rows.filter(q=>(q[0]-x)**2+(q[1]-z)**2<=160**2);
+    if(rows.length>remaining)rows=rows.slice(0,remaining);
+    if(!rows.length)continue;
+    let data=rows;
+    if(packed){
+      if(rows===cols.rows){
+        if(!cols.text)cols.text=Rescue.pack(rows);
+        data=cols.text;
+      }else data=Rescue.pack(rows);
+    }
+    chunks.push({key:tileKey(t.x,t.z),data});
+    remaining-=rows.length;
+    if(!remaining)break;
+  }
+  chunks.sort((a,b)=>a.key-b.key);
+  if(!packed)return chunks.flatMap(q=>q.data);
+  const data=chunks.map(q=>q.data).join('');
+  f.views.set(s.player,{x,z,data});
+  return data;
+}
+function packedSnow(s,w){return snowView(s,w,true);}
+// Same profile as the snow surface mesh. Intersections use the higher
+// bank, never a sum. Height is in centimetres above the flat snow layer.
+function bankCm(banks,x,z){
+  let h=0;
+  if(banks)for(const p of banks){
+    const r=p[2],d2=(p[0]-x)**2+(p[1]-z)**2;
+    if(d2<r*r)h=Math.max(h,clamp(61*r,34,150)*(1-d2/(r*r)));
+  }
+  return h;
+}
+const footprints=new WeakMap();
+function walkSnow(s,w,actor){
+  const p=actor.player;
+  if(actor.drive.id||aboveRoad(p)||p.boat||p.riding||p.tube||p.perch||p.spa||p.relax||p.lift>.12||!p.moving){
+    footprints.delete(p);
+    return;
+  }
+  const stride=footprints.get(p);
+  if(!stride){footprints.set(p,{x:p.x,z:p.z,side:1});return;}
+  const span=distance(stride,p);
+  if(span<(p.sprinting?.94:.61))return;
+  stride.x=p.x;stride.z=p.z;
+  if(span>2||inWater(w,p.x,p.z)||globalThis.WinterLife?.cleared(s,p.x,p.z))return;
+  const field=snowField(s,w);
+  stride.side*=-1;
+  const x=p.x+.14*stride.side*Math.cos(p.heading),z=p.z+.14*stride.side*Math.sin(p.heading);
+  stamp(field,Math.round(4*x),Math.round(4*z),p.sprinting?4:3);
+}
+function axleSnow(f,c,m,depth){
+  if(!f.tiles.size||c.iceFactor>.94)return {sink:0,pitch:0,roll:0,driven:0};
+  const u=Math.sin(c.heading),v=Math.cos(c.heading),a=.5*m.axles,b=m.w<1?0:.5*m.w-.105;
+  // Bilinear sampling prevents jumps on oblique passes over a rut.
+  const height=(along,side)=>{
+    const x=(c.x+u*along+v*side)*4,z=(c.z-v*along+u*side)*4;
+    const i=Math.floor(x),j=Math.floor(z),dx=x-i,dz=z-j;
+    return clamp((cutAt(f,i,j)*(1-dx)+cutAt(f,i+1,j)*dx)*(1-dz)+
+      (cutAt(f,i,j+1)*(1-dx)+cutAt(f,i+1,j+1)*dx)*dz,-8,depth);
+  };
+  const fl=height(a,-b),fr=b?height(a,b):fl,rl=height(-a,-b),rr=b?height(-a,b):rl;
+  const front=(fl+fr)*.5,rear=(rl+rr)*.5;
+  return {sink:(front+rear)*.005,pitch:(rear-front)*.573/m.axles,roll:(fr+rr-fl-rl)*.2865/m.w,
+    driven:(c.drivetrain==='rwd'?rear:c.drivetrain==='fwd'?front:(front+rear)*.5)/depth};
+}
+function bladeStroke(f,banks,x,z,u,v,depth){
+  for(let i=-6;i<=6;i++){
+    const ix=Math.round(4*x+v*i),iz=Math.round(4*z+u*i);
+    if(Math.abs(i)===6)stamp(f,ix,iz,-Math.min(25,depth*.8+3));
+    else stamp(f,ix,iz,bankCm(banks,ix*.25,iz*.25)+depth);
+  }
+}
+function sledTrace(s,w,sled,u,v){
+  if(s.season!=='winter'||inWater(w,sled.x,sled.z))return;
+  const field=snowField(s,w);
+  for(const side of [-1,1]){
+    const x=Math.round(4*(sled.x+.41*side*v)),z=Math.round(4*(sled.z+.41*side*u));
+    stamp(field,x,z,4,.65);
+  }
+}
+function pressSnow(c,m,a,snow,travel,dt){
+  if(!snow||c.iceFactor>.94||!snow.field)return;
+  // Rolling works per metre, wheelspin per second. Front wheels cut their
+  // own line on a corner. Only the powered axle can dig while stationary.
+  const digging=!c.plough&&c.spin>.27&&c.throttle>.3&&groundSpeed(c)<2;
+  if(!travel&&!digging)return;
+  a.stampTravel=(a.stampTravel||0)+travel;
+  a.stampTime=(a.stampTime||0)+dt;
+  if(a.stampTravel<.14&&(!digging||a.stampTime<.085))return;
+  const f=snow.field,u=Math.sin(c.heading),v=Math.cos(c.heading);
+  const blade=c.plough&&c.speed>.05;
+  const load=clamp((m.mass+c.load)/1300,.51,1.35);
+  const pressure=clamp(a.stampTravel*2.9*load,0,.82);
+  const churn=digging?Math.min(.6,a.stampTime*2.5*c.spin):0;
+  a.stampTime=a.stampTravel=0;
+  if(c.model==='sled'){
+    // Narrow ski cuts and a single broad powered track. A snowmobile
+    // spreads its weight over the belt instead of digging two wheel wells.
+    for(let i=-2;i<=2;i++){
+      const ski=Math.abs(i)===2,along=ski?.775:-.775,side=i*(ski?.237:.18);
+      const x=Math.round(4*(c.x+along*u+side*v)),z=Math.round(4*(c.z-along*v+side*u));
+      const limit=snow.depth+bankCm(snow.banks,x*.25,z*.25);
+      stamp(f,x,z,limit*(ski?.37:.64),Math.min(1,2*pressure+(ski?0:churn)));
+      if(ski)stamp(f,x-Math.round(6*u),z+Math.round(6*v),-Math.min(6,.25*limit),pressure);
+    }
+    return;
+  }
+  const track=m.w<1?0:m.w*.5-.105;
+  for(let axle=-1;axle<=1;axle+=2){
+    const powered=c.drivetrain==='awd'||(axle>0?c.drivetrain==='fwd':c.drivetrain==='rwd');
+    if(!pressure&&!(powered&&churn))continue;
+    const dig=powered?churn:0,along=axle*m.axles*.5;
+    for(let side=-1;side<=1;side+=2){
+      const x=4*(c.x+u*along+v*track*side),z=4*(c.z-v*along+u*track*side);
+      const ix=Math.round(x),iz=Math.round(z);
+      const covering=bankCm(snow.banks,x*.25,z*.25);
+      const limit=snow.depth+covering;
+      const goal=limit*(dig?.99:.57);
+      // A sloping shoulder and a narrow low point, with kicked-up snow
+      // ejected to the outside of the tyre instead of a flat decal.
+      for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+        const d2=(ix+dx-x)**2+(iz+dz-z)**2;
+        if(d2<1.17)stamp(f,ix+dx,iz+dz,goal*(1-.72*d2),Math.min(1,pressure+dig));
+      }
+      const lip=Math.min(9,limit*(dig?.32:.14));
+      stamp(f,Math.round(x+1.48*v*side),Math.round(z+1.48*u*side),-lip,Math.min(1,pressure+dig));
+      if(!track)break;
+    }
+  }
+  if(pressure&&blade){
+    bladeStroke(f,snow.banks,c.x+2.55*u,c.z-2.55*v,u,v,snow.depth);
+  }else if(pressure&&c.snowBank>.02){
+    const end=Math.sign(c.speed)*m.d*.5;
+    const width=m.w*.5;
+    for(let i=-Math.floor(width*4);i<=Math.floor(width*4);i++){
+      const x=Math.round(4*(c.x+end*u)+v*i),z=Math.round(4*(c.z-end*v)+u*i);
+      const h=bankCm(snow.banks,x*.25,z*.25);
+      if(h>8)stamp(f,x,z,Math.max(1,h-13)*.68,pressure);
+    }
+  }
+}
 function roadContact(s,w,c,base,m=specs(c)){
   if(s.season!=='winter'){
     c.surface=base;
-    c.iceFactor=c.snowBank=c.snowDepth=0;
+    c.iceFactor=c.snowBank=c.snowDepth=c.rut=0;
+    if(!m.traffic)snowFields.delete(w);
     return null;
   }
   const map=winterMap(w),paved=base==='asphalt',dirt=base==='dirt';
   const k=key(c.x,c.z),banks=map.drifts.get(k),ice=map.patches.get(k);
-  let bank=0,catchSide=0,catchEnd=0,left=0,right=0,front=0,rear=0;
+  const field=!m.traffic?snowField(s,w):null;
+  let bank=0,catchSide=0,catchEnd=0,left=0,right=0,front=0,rear=0,packedBank=0;
   if(banks||ice){
     const b=rect(c,m);
     // Closest point on the *body*, including overhangs. Overlapping
@@ -314,7 +543,15 @@ function roadContact(s,w,c,base,m=specs(c)){
       const d2=dx*dx+dz*dz;
       if(d2>=r*r)continue;
       const depth=(1-Math.sqrt(d2)/r)*Math.min(1,r*.6);
-      if(depth>bank){bank=depth;catchSide=clamp(side/b.a,-1,1);catchEnd=clamp(-along/b.b,-1,1);}
+      if(depth>bank){
+        bank=depth;catchSide=clamp(side/b.a,-1,1);catchEnd=clamp(-along/b.b,-1,1);
+        if(field&&field.tiles.size){
+          const x0=c.x+b.v*catchSide*b.a+b.u*catchEnd*b.b;
+          const z0=c.z+b.u*catchSide*b.a-b.v*catchEnd*b.b;
+          const h=bankCm(banks,x0,z0);
+          packedBank=clamp(cutAt(field,Math.round(x0*4),Math.round(z0*4))/Math.max(1,h),0,1);
+        }
+      }
     }
     if(ice){
       // Friction changes tyre by tyre, even if the body centre misses
@@ -337,11 +574,18 @@ function roadContact(s,w,c,base,m=specs(c)){
   if(!m.traffic&&inWater(w,c.x,c.z))front=rear=left=right=1;
   c.iceFactor=(left+right)*.5;
   const swept=(bank>0||!m.traffic)&&globalThis.WinterLife?.cleared(s,c.x,c.z);
-  if(swept)bank=0;
+  if(swept||packedBank>.94)bank=0;
+  const depth=swept?1:paved?4:dirt?10:22;
+  const rut=field?axleSnow(field,c,m,depth):null;
+  if(rut){
+    c.rut=clamp(100*rut.sink/depth,0,1);
+    bank*=1-.14*packedBank;
+  }
+  const loose=(swept?.025:paved?.14:dirt?.42:.78)*(1-c.iceFactor);
   c.snowBank=bank;
-  c.snowDepth=Math.max(bank,(swept?.025:paved?.14:dirt?.42:.78)*(1-c.iceFactor));
+  c.snowDepth=Math.max(bank,loose*(1-.5*(c.rut||0)));
   c.surface=bank>.24?'deep':c.iceFactor>=.25?'ice':swept||paved?'packed':dirt?'slush':'deep';
-  return {catchSide,catchEnd,split:right-left,front,rear};
+  return {catchSide,catchEnd,split:right-left,front,rear,field,banks,depth,rut,loose,packedBank};
 }
 
 // Match AlderRoadbed::Scar. Evaluate the four tyre contacts, subtract
@@ -408,6 +652,10 @@ function onDock(x,z){
 }
 function inWater(w,x,z){
   if(onBridge(x,z))return null;
+  if(w.winterFord&&Math.abs(x+610)<5.2){
+    const bank=z-804-5*Math.sin((x+520)*.042);
+    if(Math.abs(bank)<12)return {nx:0,nz:Math.sign(bank)||1};
+  }
   for(const lake of w.lakes||empty){
     if(Math.abs(x-lake.x)>lake.rx||Math.abs(z-lake.z)>lake.rz)continue;
     const dx=(x-lake.x)/lake.rx,dz=(z-lake.z)/lake.rz;
@@ -436,6 +684,11 @@ function clear(s,w,x,z,r=pedestrian,ignoreCarId=null,above=0){
   return true;
 }
 function walkable(s,w,x,z){
+  if(s.season==='winter'&&s.winterLife?.figures)for(const f of s.winterLife.figures){
+    if(f.hit||Math.abs(f.x-x)>1.5||Math.abs(f.z-z)>1.5)continue;
+    const dx=x-f.x,dz=z-f.z,u=Math.sin(f.heading),v=Math.cos(f.heading);
+    if(f.wall?(Math.abs(v*dx+u*dz)<1.16&&Math.abs(u*dx-v*dz)<.58):dx*dx+dz*dz<.49)return false;
+  }
   for(const other of participants.get(w)||empty){
     if(other!==s&&!other.drive.id&&!aboveRoad(other.player)&&(x-other.player.x)**2+(z-other.player.z)**2<(2*pedestrian)**2)return false;
   }
@@ -472,6 +725,12 @@ function contact(s,w,grid,car,p){
 }
 function atWaterline(w,a){
   const {x,z}=a;
+  if(w.winterFord&&Math.abs(x+610)<10&&Math.abs(z-804)<24){
+    for(const along of [-a.b,0,a.b])for(const across of [-a.a,a.a]){
+      const hit=inWater(w,x+a.u*along+a.v*across,z-a.v*along+a.u*across);
+      if(hit)return hit;
+    }
+  }
   for(const lake of w.lakes||empty){
     if(Math.abs(x-lake.x)>lake.rx+5||Math.abs(z-lake.z)>lake.rz+5)continue;
     for(const along of [-a.b,0,a.b]){
@@ -494,35 +753,56 @@ function vehicleContact(car,p,radius){
 function occupy(s,c){
   Object.assign(s.player,{x:c.x,z:c.z,heading:c.heading,moving:groundSpeed(c)>.2,sprinting:false});
 }
-function park(c){
+function park(c,keepSnow=false){
+  // Changing seats must not lift a buried car out of its wheel wells.
+  const support=keepSnow?controls(c).boost:0;
   chassis.delete(c);
-  Object.assign(c,{yawRate:0,steerAngle:0,spin:0,stuck:false,towReady:false,flipped:false,yawKick:0});
-  Object.assign(c,{speed:0,slip:0,steer:0,gear:0,rpm:850,braking:false,brake:0,throttle:0,pitch:0,roll:0,spring:0,pitchRate:0,rollRate:0,bounce:0,bounceRate:0});
+  if(support)controls(c).boost=support;
+  Object.assign(c,{yawRate:0,steerAngle:0,spin:0,stuck:keepSnow&&c.stuck,towReady:false,flipped:false,yawKick:0});
+  Object.assign(c,{speed:0,slip:0,steer:0,gear:0,rpm:c.ignition?850:0,braking:false,brake:0,throttle:0,pitch:0,roll:0,spring:0,pitchRate:0,rollRate:0,bounce:0,bounceRate:0});
 }
 function syncSite(w,c){
   const site=(w.sites||empty).find(t=>t.id===c.id);
   if(site)Object.assign(site,{x:c.x,z:c.z,heading:c.heading});
 }
 function repair(c){
-  Object.assign(c,{health:100,damage:0,frontDamage:0,rearDamage:0,brokenL:false,brokenR:false,crush:0});
+  Object.assign(c,{health:100,damage:0,frontDamage:0,rearDamage:0,leftDamage:0,rightDamage:0,
+    brokenL:false,brokenR:false,cracked:false,crush:0,impactEnd:0,impactSide:0,impactSpeed:0});
   delete c.frontBar;delete c.rearBar;
 }
-function damage(s,c,normalSpeed,nx,nz){
+function impactZone(c,nx,nz,other){
+  const u=Math.sin(c.heading),v=Math.cos(c.heading);
+  const forward=-nx*u+nz*v,side=-nx*v-nz*u;
+  const offset=other?(other.x-c.x)*v+(other.z-c.z)*u:0;
+  c.impactEnd=Math.abs(forward)>.43?Math.sign(forward):0;
+  c.impactSide=Math.abs(side)>.32?Math.sign(side):Math.abs(offset)>.31?Math.sign(offset):0;
+}
+function damage(s,c,normalSpeed,nx,nz,other){
   // A low-speed parking tap is harmless. A glancing scrape is rated by the
   // speed into the wall, never by the parallel component or elapsed frames.
   if(normalSpeed<1.6||s.elapsed-c.lastImpact<.32)return;
   c.lastImpact=s.elapsed;c.impact++;
-  const amount=clamp(Math.round(.22*(normalSpeed-1)**2),1,52);
+  const amount=clamp(Math.round(.29*(normalSpeed-1)**2),1,66);
+  impactZone(c,nx,nz,other);
+  c.impactSpeed=normalSpeed;
   // The collision normal, not the gear, identifies which end was struck.
   const forward=-nx*Math.sin(c.heading)+nz*Math.cos(c.heading);
-  const side=-nx*Math.cos(c.heading)-nz*Math.sin(c.heading);
+  const side=c.impactSide;
+  if(side){
+    const sideKey=side<0?'leftDamage':'rightDamage';
+    c[sideKey]=Math.min(100,c[sideKey]+Math.round(amount*(c.impactEnd?.46:1)));
+  }
+  if(normalSpeed>=11.5&&c.impactEnd>=0&&!small(c))c.cracked=true;
+  if(normalSpeed>=10&&!small(c)){
+    c.hazards=true;c.signal=0;c.indicatorAt=s.elapsed;
+  }
   c.crush=Math.sign(forward);
   if(!small(c)&&c.model!=='camper'&&Math.abs(forward)>.28){
     const front=forward>0,k=front?'frontDamage':'rearDamage',bar=front?'frontBar':'rearBar';
     c[k]=clamp(c[k]+amount,0,100);
     if(front&&c[k]>=24){
       if(side<=0||c[k]>=48)c.brokenL=true;
-      if(side>0||c[k]>=48)c.brokenR=true;
+      if(side>=0||c[k]>=48)c.brokenR=true;
     }
     if(c[k]>=45&&!c[bar]){
       const at=point(c,Math.sign(forward)*specs(c).d*.5);
@@ -548,11 +828,15 @@ function trafficImpact(s,w,car,npc,nx,nz,closing){
   if(closing>1.6){
     const moment=clamp(((car.x-npc.x)*nz-(car.z-npc.z)*nx)*.5,-1,1);
     npc.spin=clamp((npc.spin||0)-moment*delta*.13,-1.7,1.7);
-    npc.shock=Math.min(3,.45+closing*.08);
-    npc.dent=clamp((npc.dent||0)+delta*.019,0,1);
+    if(npc.lastImpact==null||s.elapsed-npc.lastImpact>.32){
+      impactZone(npc,-nx,-nz,car);
+      npc.lastImpact=s.elapsed;npc.impactSpeed=delta;
+      npc.dent=clamp((npc.dent||0)+delta*.036,0,1);
+    }
+    npc.shock=Math.min(3,.45+closing*.12);
     npc.braking=true;
     car.yawKick=clamp(car.yawKick-moment*(impulse-delta)*.085,-1.25,1.25);
-    damage(s,car,impulse-delta,nx,nz);
+    damage(s,car,impulse-delta,nx,nz,npc);
   }
   return impulse-delta;
 }
@@ -604,12 +888,12 @@ function move(s,w,grid,c,dx,dz,angle,dt){
   const rebound=closing>1.6&&!hit.person?.14:0;
   const old=c.impact;
   const roadDelta=traffic&&!other.route?trafficImpact(s,w,c,other,nx,nz,closing):0;
-  if((!traffic||other.route)&&!hit.person)damage(s,c,closing*(moving?1-ratio:1),nx,nz);
+  if((!traffic||other.route)&&!hit.person)damage(s,c,closing*(moving?1-ratio:1),nx,nz,other);
   if(c.impact!==old&&Array.isArray(s.events)){
     s.events.push(c.name+' · удар, кузов '+Math.round(c.health)+'%');
     if(s.events.length>35)s.events.shift();
   }
-  if(other&&!traffic)damage(s,other,closing*ratio,-nx,-nz);
+  if(other&&!traffic)damage(s,other,closing*ratio,-nx,-nz,c);
   if(moving){
     // Two driven cars exchange momentum along the contact normal. Never
     // teleport a peer or write to the peer's controls, gear or seat.
@@ -655,11 +939,107 @@ function instruments(c,m){
   if(!c.gear&&c.spin>.1)c.gear=1;
   c.rpm=clamp(850+speed/top*4250+550*c.throttle+3550*c.spin,850,6500);
 }
+// Separate compound / tread response on hard snow, loose snow and ice.
+// Summer tyres retain the base handling. Studs favour ice, off-road tyres
+// and chains pull better through deep snow. All sets are free at service.
+const tyreSets={
+  summer:{name:'Летние',packed:1,deep:1,ice:1},
+  winter:{name:'Зимние',packed:1.31,deep:1.34,ice:1.86},
+  studded:{name:'Шипованные',packed:1.24,deep:1.18,ice:2.55},
+  offroad:{name:'Внедорожные',packed:1.09,deep:1.65,ice:1.17}
+};
+function serviceable(s,c){
+  return s.status==='playing'&&c&&s.vehicles.includes(c)&&!small(c)&&c.model!=='camper'&&!c.flipped&&
+    groundSpeed(c)<.35&&!aboveRoad(s.player)&&distance(s.player,c)<4.4&&
+    (!s.drive.id||s.drive.id===c.id&&s.drive.seat==='driver');
+}
+function changeTyres(s,w,c,type){
+  if(!serviceable(s,c)||s.drive.id!==c.id||!atService(w,c))return fail('Остановитесь за рулём в боксе или в гаражном дворе.');
+  if(!Object.hasOwn(tyreSets,type))return fail('Нет такого комплекта шин.');
+  c.tyres=type;c.chains=false;
+  return ok(tyreSets[type].name+' шины установлены.');
+}
+function chains(s,w,c){
+  if(!serviceable(s,c))return fail('Остановитесь у машины.');
+  if(s.season!=='winter'&&!c.chains)return fail('Цепи пригодятся зимой.');
+  c.chains=!c.chains;
+  if(c.chains&&c.stuck)release(c,1.3);
+  return ok(c.chains?'Цепи на ведущих колёсах. Трогайтесь плавно.':'Цепи сняты.');
+}
+function release(c,assist){
+  const a=controls(c);
+  c.stuck=false;
+  a.rock=a.buried=a.sign=a.stroke=0;
+  a.boost=Math.max(a.boost,assist);
+}
+function boards(s,w,c){
+  if(!serviceable(s,c)||s.drive.id||s.season!=='winter')return fail('Подойдите пешком к застрявшей машине.');
+  if(c.boards>0)return fail('Под колёсами уже есть настил.');
+  c.boards=4;
+  release(c,.7);
+  return ok('Доски под ведущими колёсами. Трогайтесь без рывков.');
+}
+function personSide(s,c){
+  return (s.player.x-c.x)*Math.sin(c.heading)-(s.player.z-c.z)*Math.cos(c.heading);
+}
+function push(s,w,c){
+  if(!serviceable(s,c)||s.drive.id)return fail('Подойдите к бамперу остановившейся машины.');
+  const along=personSide(s,c);
+  if(Math.abs(along)<specs(c).d*.35)return fail('Упритесь в передний или задний бампер.');
+  const driver=(participants.get(w)||empty).find(p=>p.drive.id===c.id&&p.drive.seat==='driver');
+  if(!driver)return fail('Друг должен сесть за руль.');
+  const a=controls(c);
+  a.pushTime=2.5;a.push=-Math.sign(along);
+  release(c,.75);
+  return ok(a.push>0?'Толкаете вперёд. Другу пора дать газ.':'Толкаете назад. Другу пора сдать назад.');
+}
+function dig(s,w,c){
+  if(!serviceable(s,c)||s.drive.id||s.season!=='winter')return fail('Встаньте у машины со стороны сугроба.');
+  const f=snowField(s,w),m=specs(c),end=personSide(s,c)>=0?1:-1;
+  const u=Math.sin(c.heading),v=Math.cos(c.heading),width=Math.ceil(m.w*2);
+  const banks=winterMap(w).drifts.get(key(c.x,c.z));
+  const grid=index(w);
+  // Clear a ramp beneath the near axle, including enough width for the
+  // bumper to come out. The displaced snow piles up outside the exit.
+  for(let i=0;i<=Math.ceil((m.d*.5+1.25)*4);i++){
+    for(let j=-width-2;j<=width+2;j++){
+      const x=Math.round(4*c.x+end*i*u+j*v),z=Math.round(4*c.z-end*i*v+j*u);
+      const base=surface(grid,x*.25,z*.25);
+      const h=bankCm(banks,x*.25,z*.25)+(base==='asphalt'?4:base==='dirt'?10:22);
+      stamp(f,x,z,Math.abs(j)>width+1?-Math.min(16,h*.64):h);
+    }
+  }
+  release(c,1.15);
+  f.frame=-1;
+  roadContact(s,w,c,surface(grid,c.x,c.z));
+  return ok(end>0?'Путь перед машиной расчищен.':'Снег за машиной убран. Можно сдать назад.');
+}
+function tyreForces(c,snow){
+  if(c.model==='sled'){
+    snow.stability=.25;snow.sideGrip=1;snow.dug=0;
+    return 1.65;
+  }
+  const set=tyreSets[c.tyres]||tyreSets.summer;
+  const deep=clamp((Math.max(snow.loose,c.snowBank)-.18)*1.6,0,1);
+  const tread=set.packed+(set.deep-set.packed)*deep;
+  const compound=tread+(set.ice-tread)*c.iceFactor;
+  const footing=c.chains?1.12+.35*deep+.28*c.iceFactor:1;
+  // Running in compact tracks is efficient until the driven axle spins
+  // through hardpack. Then wheel wells deepen and the floor bottoms out.
+  const dug=deep*clamp((snow.rut.driven-.58)*3.1,0,1);
+  snow.dug=dug;
+  snow.sideGrip=Math.min(1.34,1+.47*(compound-1)+(c.chains?.14:0));
+  snow.stability=clamp(1.35*(compound-1)+(c.chains?.27:0),0,.76);
+  return c.boards>0?2.45:compound*footing*(1+.19*c.rut-dug*(c.chains?.12:.49));
+}
 // Contact with a deep bank while still spinning the wheels packs snow
 // under the floor. A reversing car has a clear path along its own tracks.
 // Require several real changes of direction, not simultaneous W+S inputs.
 function rockCar(c,a,snow,pedal,dt){
-  if(!snow||c.snowBank<.54||c.plough){
+  // Steered front wheels plough sideways through loose snow. A low car
+  // starting on full lock can dig itself in even outside a marked bank.
+  const scrub=snow&&snow.loose>.68&&Math.abs(c.steer)>.65&&c.spin>.4;
+  if(!snow||c.plough||c.boards||c.snowBank<.35&&(snow.loose<.68||!c.stuck&&snow.dug<.13&&!scrub)){
     c.stuck=false;
     a.driveIn=a.rock=a.stroke=a.sign=a.buried=0;
     return;
@@ -668,9 +1048,12 @@ function rockCar(c,a,snow,pedal,dt){
   if(!c.stuck){
     if(!a.driveIn&&Math.abs(c.speed)>.45)a.driveIn=Math.sign(c.speed);
     if(pedal*a.driveIn<0&&Math.abs(c.speed)<.25){a.boost=1.65;return;}
-    const sinking=c.snowBank>.85&&groundSpeed(c)<1.17&&pedal*snow.catchEnd>-.15&&Math.abs(pedal)>.7;
-    a.buried=clamp(a.buried+dt*(sinking?1:-2.5),0,3);
-    if(a.buried>(c.drivetrain==='awd'?2.1:1)){
+    const belly=c.snowBank>.65&&pedal*snow.catchEnd>-.15;
+    const spinning=scrub||snow.loose>.68&&snow.dug>.22&&c.spin>.32;
+    const sinking=(belly||spinning)&&groundSpeed(c)<1.28&&Math.abs(pedal)>.68;
+    const resistance=(c.drivetrain==='awd'?1.66:1)*(c.tyres==='summer'?1:1.28)*(c.chains?1.6:1);
+    a.buried=clamp(a.buried+dt*(sinking?(1+.56*snow.dug)/resistance:-1.35),0,3);
+    if(a.buried>.78){
       c.stuck=true;
       a.sign=Math.sign(pedal);a.stroke=.22;
     }
@@ -729,8 +1112,8 @@ function slide(c,m,a,snow,weather,rough,hand,steering,power,side,dt){
   const weight=fwd?.6:awd?.54:.51;
   const frontDist=m.axles*(1-weight),rearDist=m.axles*weight;
   const normal=(snow?8.8-3.1*c.snowDepth:12.3*weather)*rough;
-  const gripF=snow?normal+(5.1-normal)*snow.front:normal;
-  const gripR=snow?normal+(5.1-normal)*snow.rear:normal;
+  const gripF=snow?(normal+(5.1-normal)*snow.front)*snow.sideGrip:normal;
+  const gripR=snow?(normal+(5.1-normal)*snow.rear)*snow.sideGrip:normal;
   const load=clamp(weight+.052*c.brake-.025*power,.39,.69);
   const sa=Math.sin(steering),ca=Math.cos(steering);
   // The wheel's local transverse speed vanishes when it rolls freely.
@@ -738,11 +1121,11 @@ function slide(c,m,a,snow,weather,rough,hand,steering,power,side,dt){
   const rearSlip=rearDist*rate-v;
   // Partial slip consumes a fraction of the driven axle's friction circle.
   // Locking the rear tyres leaves the steering axle free to turn.
-  const throttleLoss=power*(snow?.73:weather<1?.52:.32);
+  const throttleLoss=power*(snow?.73*(1-.5*snow.stability):weather<1?.52:.32);
   const steeringLoad=clamp((Math.abs(c.steer)*speed-3)/6,0,1);
   // Hard turn-in on a slippery surface unloads the back axle. With
   // countersteer it recovers as the front wheels line up with the slide.
-  const release=snow?steeringLoad*(.57+.41*c.iceFactor)*(1-bias*.94):0;
+  const release=snow?steeringLoad*(.57+.41*c.iceFactor)*(1-bias*.94)*(1-snow.stability):0;
   // An aggressive sustained handbrake spin on glassy ice can lock both
   // ends. The steering tyres then skate until the handbrake is released.
   a.spinning=hand&&c.iceFactor>.5&&speed>6&&(a.spinning||Math.abs(rate)>2.85);
@@ -791,7 +1174,11 @@ function integrate(s,w,grid,c,input,dt){
   const m=specs(c),a=controls(c),old=c.speed,speed=Math.abs(old);
   a.boost=Math.max(0,a.boost-dt);
   const pedal=clamp(input.forward||0,-1,1),side=clamp(input.strafe||0,-1,1);
-  const brake=pedal*old<0&&speed>.12,hand=!!input.handbrake;
+  const contest=s.winterLife?.tug;
+  const pulling=contest?.start&&contest.start<=s.elapsed&&(contest.a===c.id||contest.b===c.id);
+  // Forward throttle against a taut rope keeps producing wheel torque
+  // even when a stronger rival pulls the car backwards.
+  const brake=pedal*old<0&&speed>.12&&!(pulling&&pedal>0),hand=!!input.handbrake;
   c.steer=ease(c.steer,side,side?7:9,dt);
   c.braking=brake||hand;
   c.brake=hand?1:brake?Math.abs(pedal):0;
@@ -799,27 +1186,33 @@ function integrate(s,w,grid,c,input,dt){
   const base=surface(grid,c.x,c.z),snow=roadContact(s,w,c,base);
   const paved=base==='asphalt',dirt=base==='dirt';
   const rough=paved||snow&&c.iceFactor>.95?1:dirt?.5+.5*m.rough:m.rough;
+  const compound=snow?tyreForces(c,snow):1;
   if(!small(c))rockCar(c,a,snow,hand||!c.ignition?0:pedal,dt);
   const weather=(s.weather==='rain'||s.weather==='storm')?.77:1;
-  const grip=snow?(.61-.15*c.snowDepth)*rough*(1-c.iceFactor)+.135*c.iceFactor:rough*weather;
+  const grip=snow?Math.min(1,compound*((.61-.15*c.snowDepth)*rough*(1-c.iceFactor)+.135*c.iceFactor)):rough*weather;
   const load=1+c.load/m.mass;
   // F=P/v after first gear. At the mechanical limit the wheel force
   // balances drag, with the full torque curve available for hill starts.
-  const limit=pedal<0?(small(c)?1.8:7):m.max;
+  const sled=c.model==='sled';
+  const limit=sled&&!snow?1.8:pedal<0?(small(c)?1.8:7):m.max;
   const power=(m.power||0)*1000/m.mass;
   const rolling=m.power?.17:.32;
   const air=m.power?(power/m.max-rolling)/m.max**2:.0012;
   // Ploughing snow dissipates energy, increasingly so at speed. There
   // is no static barrier or damage event: reverse still has purchase.
-  const plough=c.snowBank?c.snowBank*(.62+.23*groundSpeed(c))*(1.38-.63*m.rough)*(c.plough?.08:a.boost?.14:1):0;
-  const churn=snow?c.snowDepth*(.28+speed*(.12+.21*(1-m.rough))):0;
-  const drag=(rolling+air*speed**2/load+(1-rough)*(.65+.16*speed)+churn)*(snow?Math.min(1,speed):1)+plough*speed;
+  const plough=c.snowBank?c.snowBank*(.62+.23*groundSpeed(c))*(1.38-.63*m.rough)*
+    (c.plough?.08:sled?.21:a.boost||c.boards?.14:1+c.snowBank*(2.25-1.42*m.rough))*(1-.6*snow.packedBank):0;
+  const churn=snow?c.snowDepth*(.28+speed*(.12+.21*(1-m.rough)))*(c.plough?.22:sled?.42:1):0;
+  const drag=(rolling+air*speed**2/load+(1-rough)*(.65+.16*speed)+churn)*(snow?Math.min(1,speed):1)+plough*speed+(sled&&!snow?1.4*speed:0);
   const engine=m.power?Math.min(m.accel,power/Math.max(1,speed)):m.accel;
-  const limiter=pedal<0||!m.power?Math.max(0,1-(speed/limit)**3):1;
+  const limiter=pedal<0||!m.power||sled&&!snow?Math.max(0,1-(speed/limit)**3):1;
   const awd=c.drivetrain==='awd',assist=awd?1.20:1;
   const tyreGrip=snow?clamp(grip*1.43*assist,.19,1):Math.min(1,grip*1.22);
   const push=Math.min(engine*limiter*(a.boost?1:tyreGrip),snow&&!a.boost?(awd?6.05:5.4)*grip:Infinity)/load;
-  const effort=c.braking||!c.ignition?0:pedal*push*(c.tow?.53:1);
+  const assistPush=a.pushTime>0&&!hand&&Math.abs(c.speed)<2?a.push*590/m.mass:0;
+  if(a.pushTime>0)a.pushTime-=dt;
+  const limp=1-Math.max(0,c.frontDamage-30)*.005;
+  const effort=(c.braking||!c.ignition?0:pedal*push*limp)+assistPush;
   const loss=drag+(hand?7.4:brake?11.2*Math.abs(pedal):0)*(snow?grip:.38+.62*grip);
   if(!c.stuck){
     const reverseSpeed=Math.max(7,-old);
@@ -829,7 +1222,7 @@ function integrate(s,w,grid,c,input,dt){
   const motion=groundSpeed(c);
   const burnout=hand&&Math.abs(pedal)>.1&&motion<1&&c.drivetrain!=='rwd';
   const wheelspin=!c.ignition?0:burnout||c.stuck&&pedal?1:
-    c.throttle*(1-tyreGrip)*(1.12-.06*Math.min(11,motion));
+    c.throttle*((1-tyreGrip)*(1.12-.06*Math.min(11,motion))+(pulling?c.tension*.8:0));
   c.spin=ease(c.spin,clamp(wheelspin,0,1),wheelspin>c.spin?8:5,dt);
   if(c.spin<.001)c.spin=0;
 
@@ -867,6 +1260,8 @@ function integrate(s,w,grid,c,input,dt){
   if(dx||dz||yaw)move(s,w,grid,c,dx,dz,yaw*dt,dt);
   const travelled=Math.hypot(c.x-fromX,c.z-fromZ);
   c.odometer+=travelled;
+  if(c.boards>0)c.boards=Math.max(0,c.boards-travelled);
+  if(snow)pressSnow(c,m,a,snow,travelled,dt);
   const rotation=((c.x-fromX)*u-(c.z-fromZ)*v)/m.wheel;
   const wheelSlip=c.spin*dt*33*Math.sign(pedal||c.speed);
   c.wheelAngle=(c.wheelAngle+rotation)%(Math.PI*2);
@@ -880,17 +1275,17 @@ function integrate(s,w,grid,c,input,dt){
   const phase=c.odometer;
   const amp=(paved?.002:dirt?.02:.037)*Math.min(1,speed*.18);
   const scar=paved?axleRoad(grid,c,m):null;
-  const bump=amp*(Math.sin(phase*1.15)+.43*Math.sin(phase*2.7))+(scar?.body||0)+.07*c.snowBank;
+  const bump=amp*(Math.sin(phase*1.15)+.43*Math.sin(phase*2.7))+(scar?.body||0)+.07*c.snowBank-(snow?.rut.sink||0)*.62;
   c.bounceRate+=((bump-.00016*c.load-c.spring)*160/load-17*c.bounceRate)*dt;
   c.spring=clamp(c.spring+c.bounceRate*dt,-.083,.083);
   c.bounce=c.spring-(scar?.centre||0);
   const acceleration=clamp((c.speed-old)/dt,-12,8);
-  const bike=small(c)&&c.model!=='quad';
+  const bike=c.model==='bike'||c.model==='moped';
   const bank=bike?clamp(yaw*old*2.85,-23,23):clamp(-yaw*old*.24*m.lean,-5.5,5.5);
-  const pitch=acceleration*.17*m.lean+(scar?.pitch||0)+amp*12*Math.sin(phase*1.15+m.axles);
+  const pitch=acceleration*.17*m.lean+(scar?.pitch||0)+(snow?.rut.pitch||0)+amp*12*Math.sin(phase*1.15+m.axles);
   const stiffness=96/(load*m.lean);
   c.pitchRate+=((pitch-c.pitch)*stiffness-11*c.pitchRate)*dt;
-  c.rollRate+=((bank+(scar?.roll||0)+amp*13*Math.cos(phase*1.95)-c.roll)*stiffness-10*c.rollRate)*dt;
+  c.rollRate+=((bank+(scar?.roll||0)+(snow?.rut.roll||0)+amp*13*Math.cos(phase*1.95)-c.roll)*stiffness-10*c.rollRate)*dt;
   c.pitch=clamp(c.pitch+c.pitchRate*dt,-6,6);
   c.roll=clamp(c.roll+c.rollRate*dt,-26,26);
   if(c.tree){
@@ -904,14 +1299,18 @@ function drive(s,w,input,dt){
   const car=s.vehicles.find(v=>v.id===s.drive.id);
   if(!car||!(dt>0)||!Number.isFinite(dt))return;
   if(s.drive.seat!=='driver'){occupy(s,car);return;}
+  const tug=s.winterLife?.tug;
+  if(tug?.start>s.elapsed&&(tug.a===car.id||tug.b===car.id)){
+    car.speed=car.slip=car.yawRate=car.throttle=car.spin=0;
+    instruments(car,specs(car));occupy(s,car);return;
+  }
   if(car.towReady){
     const attached=s.vehicles.find(v=>v.tow===car.id);
     if(input.handbrake){
       car.towReady=false;
-      if(attached)attached.tow=''; // The driver's own brakes now take over.
+      if(attached)unhook(s,attached); // The driver's own brakes now take over.
     }
-    else if(attached){occupy(s,car);return;}
-    else if(input.forward)car.towReady=false;
+    else if(!attached&&input.forward)car.towReady=false;
   }
   if(s.drive.rest&&(input.forward||groundSpeed(car)>.3))s.drive.rest=false;
   if(thaw(s,w,car))return;
@@ -1025,7 +1424,7 @@ function relocate(s,w,c,manual){
   if(!target)return false;
   park(c);
   Object.assign(c,target,{door_fl:false,door_fr:false,door_rl:false,door_rr:false,trunk:false,hood:false});
-  if(manual){repair(c);c.tow='';c.ignition=true;}
+  if(manual){repair(c);c.tow='';c.ignition=true;c.battery=1;c.rpm=850;c.anchor=null;}
   roadContact(s,w,c,surface(grid,c.x,c.z));
   syncSite(w,c);
   if(s.drive.id===c.id)occupy(s,c);
@@ -1054,12 +1453,13 @@ function recover(s,w){
   }
   return s;
 }
-function unhook(s,car){
+function unhook(s,car,broken=false){
   const target=s.vehicles.find(v=>v.id===car.tow);
-  car.tow='';
+  car.tow='';car.tension=0;
   if(target){
-    target.towReady=false;
-    target.speed=target.slip=0;
+    target.towReady=false;target.tension=0;
+    if(target.model==='camper'||!controls(target).driven)target.speed=target.slip=0;
+    if(broken)target.towBroken=car.towBroken=s.elapsed;
   }
 }
 function detached(s,car){
@@ -1067,62 +1467,150 @@ function detached(s,car){
   car.towReady=false;
   for(const other of s.vehicles)if(other.tow===car.id)unhook(s,other);
 }
-function towPoints(car,target){
-  const hitch=point(car,-specs(car).d*.5);
-  const nose=point(target,specs(target).d*.5);
+function disconnectDriver(s){
+  if(!s.drive.id||s.drive.seat!=='driver')return;
+  const c=s.vehicles.find(car=>car.id===s.drive.id);
+  if(!c)return;
+  detached(s,c);
+  c.anchor=null;
+  c.speed=c.slip=c.steer=c.gear=c.throttle=c.spin=c.tension=0;
+  c.rpm=c.ignition?850:0;
+}
+function towPoints(car,target,from=car.towEnd,to=car.targetEnd){
+  const hitch=point(car,from*specs(car).d*.5);
+  const nose=point(target,to*specs(target).d*.5);
   return {hitch,nose,len:distance(hitch,nose)};
 }
-function towable(s,w,c,other){
-  if(small(other)||other===c||other.flipped||other.tow||groundSpeed(other)>.3||s.vehicles.some(v=>v.tow===other.id||v.tow===c.id))return false;
-  if(!other.towReady&&(participants.get(w)||empty).some(q=>q.drive.id===other.id&&q.drive.seat==='driver'))return false;
-  const {hitch,nose,len}=towPoints(c,other);
-  if(len>5.5||len<.2||Math.cos(c.heading-other.heading)<.2)return false;
-  const dx=hitch.x-nose.x,dz=hitch.z-nose.z;
-  if(dx*Math.sin(c.heading)-dz*Math.cos(c.heading)<len*.43)return false;
+function blockedLine(w,hitch,nose,len){
+  const dx=hitch.x-nose.x,dz=hitch.z-nose.z,grid=index(w);
   for(let i=1;i<len*6;i++){
     const p={x:nose.x+dx*i/(len*6),z:nose.z+dz*i/(len*6)};
-    for(const o of index(w).objects.get(key(p.x,p.z))||empty){
-      if(o.radius?distance(o,p)<o.radius:circleBox(p,.02,o))return false;
+    for(const o of grid.objects.get(key(p.x,p.z))||empty){
+      if(o.radius?distance(o,p)<o.radius:circleBox(p,.02,o))return true;
     }
   }
+  return false;
+}
+function towable(s,w,c,other){
+  if(small(other)||other===c||other.flipped||other.tow||c.anchor||other.anchor||groundSpeed(other)>.3||
+    s.winterLife?.tubes?.some(t=>t.car===c.id||t.car===other.id)||s.vehicles.some(v=>v.tow===other.id||v.tow===c.id))return null;
+  if(!other.towReady&&(participants.get(w)||empty).some(q=>q.drive.id===other.id&&q.drive.seat==='driver'))return null;
+  // The anchors must face into the clear space between the cars. A ditch
+  // rescue may need two rear hooks; a caravan still needs a rear drawbar.
+  const trailer=other.model==='camper';
+  for(const from of [-1,1])for(const to of [1,-1]){
+    if(trailer&&(from===1||to===-1||Math.cos(c.heading-other.heading)<.2))continue;
+    const {hitch,nose,len}=towPoints(c,other,from,to);
+    if(len>5.5||len<.2)continue;
+    const dx=hitch.x-nose.x,dz=hitch.z-nose.z;
+    if(-from*(dx*Math.sin(c.heading)-dz*Math.cos(c.heading))<len*.13||
+      to*(dx*Math.sin(other.heading)-dz*Math.cos(other.heading))<len*.13||blockedLine(w,hitch,nose,len))continue;
+    return {from,to,len,other};
+  }
+  return null;
+}
+function tugStart(s,w,c,other){
+  if(c.tow||other.towReady||c.towReady||small(c)||c.flipped||groundSpeed(c)>.3)return false;
+  other.towReady=true;
+  const line=towable(s,w,c,other);
+  if(!line||line.from!==-1||line.to!==-1){other.towReady=false;return false;}
+  c.tow=other.id;c.towEnd=c.targetEnd=-1;
+  c.tension=other.tension=0;
+  controls(c).ropeLength=line.len;
   return true;
+}
+function tugEnd(s,c,other){
+  if(c&&other&&c.tow===other.id)unhook(s,c);
+}
+function towForce(c,end,nx,nz,impulse){
+  const m=specs(c),u=Math.sin(c.heading),v=Math.cos(c.heading);
+  const dv=impulse/(m.mass+c.load),side=dv*(v*nx+u*nz);
+  c.speed=clamp(c.speed+dv*(nx*u-nz*v),-m.max,m.max);
+  c.slip=clamp(c.slip+side,-16,16);
+  c.yawRate=clamp(c.yawRate+end*side*.92/m.axles,-2.5,2.5);
 }
 function pull(s,w,c,dt){
   const target=s.vehicles.find(v=>v.id===c.tow);
-  if(!target||target===c||target.tow||target.flipped||c.flipped||
-    (!target.towReady&&(participants.get(w)||empty).some(q=>q.drive.id===target.id&&q.drive.seat==='driver'))){
-    unhook(s,c);return;
-  }
+  const driven=target&&(participants.get(w)||empty).some(q=>q.drive.id===target.id&&q.drive.seat==='driver');
+  if(!target||target===c||target.tow||target.flipped||c.flipped||!target.towReady&&driven){unhook(s,c);return;}
+  if(!(dt>0)||thaw(s,w,target))return;
   const {hitch,nose,len}=towPoints(c,target);
-  if(len>7.5){unhook(s,c);return;}
-  const trailer=target.model==='camper',slack=trailer?.45:2.9;
-  target.speed=target.slip=0;
-  if(len<=slack||!(dt>0)||thaw(s,w,target))return;
-  // Use a low take-up speed while hitching at rest. The drawbar then
-  // follows the towing car's road speed, with enough slack for corners.
-  const limit=Math.min(trailer?45:18,Math.abs(c.speed)+1.85);
-  const amount=Math.min(limit*dt,(len-slack)*dt*(trailer?40:14)),grid=index(w);
-  const dx=hitch.x-nose.x,dz=hitch.z-nose.z;
-  const yaw=clamp((dx*Math.cos(target.heading)+dz*Math.sin(target.heading))*amount/(len*specs(target).axles),-dt,dt);
-  const steps=Math.ceil(amount/.13),x=target.x,z=target.z;
-  for(let i=0;i<steps;i++){
-    const p={x:target.x+dx*amount/(steps*len),z:target.z+dz*amount/(steps*len),heading:target.heading+yaw/steps};
-    if(contact(s,w,grid,target,p)){c.speed*=Math.exp(-12*dt);if(len>5.8)unhook(s,c);break;}
-    Object.assign(target,p);
-    target.wheelAngle=(target.wheelAngle+amount/(steps*specs(target).wheel))%(Math.PI*2);
-  }
-  if(c.tow){
-    const u=Math.sin(target.heading),v=Math.cos(target.heading);
-    target.speed=((target.x-x)*u-(target.z-z)*v)/dt;
-    target.slip=((target.x-x)*v+(target.z-z)*u)/dt;
+  const trailer=target.model==='camper';
+  if(len>7.5||blockedLine(w,hitch,nose,len)){unhook(s,c,!trailer);return;}
+  const dx=hitch.x-nose.x,dz=hitch.z-nose.z,grid=index(w);
+  if(!trailer){
+    // Solve once after every driver's inputs. A slack line transmits no
+    // force. The spring and damper exchange opposite impulses, so a car
+    // without purchase can itself be pulled backwards or spin its wheels.
+    const a=controls(c),stretch=len-(a.ropeLength||2.9);
+    controls(target).driven=driven;
+    let tension=0;
+    if(stretch>0){
+      const nx=dx/len,nz=dz/len;
+      const speed=v=>(v.speed*Math.sin(v.heading)+v.slip*Math.cos(v.heading))*nx+
+        (v.slip*Math.sin(v.heading)-v.speed*Math.cos(v.heading))*nz;
+      const separating=speed(c)-speed(target);
+      tension=Math.max(0,10400*stretch+2250*separating);
+      if(tension>16300||stretch>1.55){unhook(s,c,true);return;}
+      if(target.stuck&&tension>1200+1050*target.snowBank)release(target,.55);
+      if(c.stuck&&tension>1200+1050*c.snowBank)release(c,.55);
+      const impulse=tension*Math.min(.05,dt);
+      if(!c.stuck)towForce(c,c.towEnd,-nx,-nz,impulse);
+      if(!target.stuck)towForce(target,c.targetEnd,nx,nz,impulse);
+    }
+    target.tension=c.tension=Math.round(100*tension/16300)/100;
+    if(!driven){
+      // A seated player was integrated earlier and can assist with steering
+      // and throttle. An empty car needs the same collisions and snow load.
+      const steps=Math.ceil(dt*120);
+      for(let i=0;i<steps;i++)integrate(s,w,grid,target,{},dt/steps);
+    }
+  }else{
+    target.speed=target.slip=0;
+    if(len<=.45)return;
+    const limit=Math.min(45,Math.abs(c.speed)+1.85);
+    const amount=Math.min(limit*dt,(len-.45)*dt*40);
+    const yaw=clamp((dx*Math.cos(target.heading)+dz*Math.sin(target.heading))*amount/(len*specs(target).axles),-dt,dt);
+    const steps=Math.ceil(amount/.13),x=target.x,z=target.z;
+    for(let i=0;i<steps;i++){
+      const p={x:target.x+dx*amount/(steps*len),z:target.z+dz*amount/(steps*len),heading:target.heading+yaw/steps};
+      if(contact(s,w,grid,target,p)){c.speed*=Math.exp(-12*dt);if(len>5.8)unhook(s,c);break;}
+      Object.assign(target,p);
+      target.wheelAngle=(target.wheelAngle+amount/(steps*specs(target).wheel))%(Math.PI*2);
+    }
+    if(c.tow){
+      const u=Math.sin(target.heading),v=Math.cos(target.heading);
+      target.speed=((target.x-x)*u-(target.z-z)*v)/dt;
+      target.slip=((target.x-x)*v+(target.z-z)*u)/dt;
+    }
   }
   roadContact(s,w,target,surface(grid,target.x,target.z));
-  if(target.snowBank<.54)target.stuck=false;
   for(const actor of participants.get(w)||empty)if(actor.drive.id===target.id)occupy(actor,target);
   syncSite(w,target);
 }
+function winchStep(s,w,c,dt){
+  const anchor=c?.anchor;
+  if(!anchor||!Number.isFinite(anchor.x)||!Number.isFinite(anchor.z)||!(dt>0)||c.flipped||c.tow)return 0;
+  const dx=anchor.x-c.x,dz=anchor.z-c.z,len=Math.hypot(dx,dz);
+  const amount=Math.min(.91*Math.min(.1,dt),len-specs(c).d*.5-.28);
+  if(!(amount>0))return 0;
+  const x=c.x,z=c.z,grid=index(w),m=specs(c);
+  move(s,w,grid,c,dx/len*amount,dz/len*amount,0,dt);
+  const step=Math.hypot(c.x-x,c.z-z);
+  if(!step)return 0;
+  release(c,.32);
+  const snow=roadContact(s,w,c,surface(grid,c.x,c.z));
+  pressSnow(c,m,controls(c),snow,step,dt);
+  c.wheelAngle=(c.wheelAngle+((c.x-x)*Math.sin(c.heading)-(c.z-z)*Math.cos(c.heading))/m.wheel)%(Math.PI*2);
+  for(const actor of participants.get(w)||[s])if(actor.drive.id===c.id)occupy(actor,c);
+  syncSite(w,c);
+  return step;
+}
 function tickCabins(s,w,dt){
   const occupants=participants.get(w)||[s];
+  if(s.season==='winter'){
+    for(const actor of occupants)walkSnow(s,w,actor);
+  }else snowFields.delete(w);
   for(const c of s.vehicles){
     if(s.season!=='winter'&&(c.snowDepth||c.iceFactor)){
       thaw(s,w,c);
@@ -1155,6 +1643,14 @@ const wipeNames=['Авто','Выкл.','Медленно','Быстро'];
 function trafficSnow(s,w,v){
   const lane={x:v.x,z:v.z,heading:v.heading};
   const contact=roadContact(s,w,lane,'asphalt',{w:v.w,d:v.d,axles:v.d*.6,traffic:true});
+  if(v.model==='plough'&&v.speed>.3&&s.player&&(participants.get(w)||[s]).some(q=>distance(q.player,v)<59)){
+    const a=controls(v);
+    if(!a.sweep||distance(a.sweep,v)>.15){
+      a.sweep=point(v,0);
+      const u=Math.sin(v.heading),b=Math.cos(v.heading);
+      bladeStroke(snowField(s,w),contact.banks,v.x+3.54*u,v.z-3.54*b,u,b,4);
+    }
+  }
   return {ice:lane.iceFactor,bank:lane.snowBank,side:contact.catchSide,split:contact.split};
 }
 function openSeat(c,player){
@@ -1189,14 +1685,14 @@ function cabinActions(s,w){
   if(driver&&stopped&&!c.towReady){
     const trailer=s.vehicles.find(v=>v.model==='camper');
     const nearby=trailer&&distance(trailer,c)<10;
-    add('tow',c.tow?'Расцепить':nearby?'Подцепить прицеп или машину':'Прицепить машину сзади');
+    add('tow',c.tow?'Расцепить':nearby?'Подцепить прицеп или машину':'Зацепить трос за ближайшую проушину');
   }
   if(stopped){
     add('tree',c.tree?'Снять ёлочку':'Повесить ёлочку');
     add('tint',c.tint?'Снять тонировку':'Затонировать стёкла');
     add('stripe','Полоса на кузове · '+['Без полосы','Белая','Красная','Чёрная'][c.stripe]);
     add('alloys',c.alloys?'Поставить штатные диски':'Поставить литые диски');
-    add('wash','Мойка · пена и вода',atService(w,c),'Заедьте в бокс мойки или автосервиса.');
+    add('wash','Мойка · пена и вода',atWashBay(w,c),'Заедьте в бокс мойки или автосервиса.');
     if(driver){
       const piece=c.plateIndex===6?'регион':'знак '+(c.plateIndex+1);
       add('plate-focus','Номер '+c.plate+' · выбрать поле ('+piece+')');
@@ -1205,14 +1701,19 @@ function cabinActions(s,w){
   }
   return out;
 }
-function atService(w,c){
+function atWashBay(w,c){
   return (w.sites||empty).some(t=>t.kind==='garage'?Math.abs(c.x-t.x)<3.15&&Math.abs(c.z-t.z)<3.5:
     (t.id==='tract-wash'||t.kind==='wash')&&Math.abs(c.x-t.x)<2.05&&Math.abs(c.z-t.z)<4.4);
+}
+function atService(w,c){
+  return atWashBay(w,c)||(w.sites||empty).some(t=>(t.kind==='garage'||t.kind==='camp'||t.id==='town-tyres')&&
+    Math.abs(c.x-t.x)<5.2&&Math.abs(c.z-t.z)<7.5);
 }
 function cabin(s,w,c,part){
   if(s.drive.id!==c.id)return fail('Сначала сядьте в машину.');
   const option=cabinActions(s,w).find(a=>a.id===part);
   if(!option?.enabled)return fail(option?.reason||'Действие недоступно.');
+  if(c.battery<=0&&!c.ignition&&part==='ignition')return fail('Сел аккумулятор. Нужна помощь с запуском.');
   if(part==='recline'){
     s.drive.rest=!s.drive.rest;
     return ok(s.drive.rest?'Спинка откинута.':'Спинка поднята.');
@@ -1224,12 +1725,12 @@ function cabin(s,w,c,part){
   }
   if(part==='tow'){
     if(c.tow){unhook(s,c);return ok('Трос снят.');}
-    const target=s.vehicles.filter(v=>towable(s,w,c,v)).sort((a,b)=>distance(c,a)-distance(c,b))[0];
-    if(!target)return fail('До 5 м между бамперами. Второй водитель должен разрешить буксировку или выйти.');
-    c.tow=target.id;
-    const {stuck,towReady}=target;
-    park(target);
-    Object.assign(target,{stuck,towReady});
+    const connection=s.vehicles.map(v=>towable(s,w,c,v)).filter(Boolean).sort((a,b)=>a.len-b.len)[0];
+    if(!connection)return fail('До 5 м между бамперами. Второй водитель должен разрешить буксировку или выйти.');
+    const {other:target,from,to,len}=connection;
+    c.tow=target.id;c.towEnd=from;c.targetEnd=to;
+    controls(c).ropeLength=Math.max(2.9,len);
+    c.tension=target.tension=0;
     return ok('На тросе · '+target.name);
   }
   if(part==='wipers'){c.wipers=(c.wipers+1)%4;return ok('Дворники · '+wipeNames[c.wipers]);}
@@ -1317,25 +1818,26 @@ function action(s,w,id,part,slot){
     if(moving)return fail('Сначала остановитесь.');
     if(part==='switch-seat'){
       if(!s.drive.id)return fail('Сначала сядьте в машину.');
-      park(c);
+      park(c,true);
       s.drive.armOut=false;s.drive.rest=false;
       s.drive.seat=s.drive.seat==='driver'?'passenger':'driver';
     }else if(s.drive.id){
       const p=exitPoint(s,w,c);
       if(!p)return fail('Выход перекрыт. Переставьте машину или вызовите помощь.');
-      if(s.drive.seat==='driver')park(c);
+      if(s.drive.seat==='driver')park(c,true);
       Object.assign(s.drive,{id:null,seat:'driver',armOut:false,rest:false});
       Object.assign(s.player,p,{moving:false,sprinting:false});
       return ok('Вы вышли из машины.');
     }else{
       if(part==='seat'){
-        park(c);
+        park(c,true);
         for(const v of s.vehicles)if(v.tow===c.id)unhook(s,v);
       }
       Object.assign(s.drive,{id:c.id,rest:false,seat:part==='passenger'?'passenger':'driver'});
       c.door_fl=c.door_fr=false;
       occupy(s,c);
     }
+    if(c.model==='sled'&&s.drive.id&&s.season!=='winter')return ok('Без снега — только тихий ход. Зима включается в меню.');
     if(small(c))return ok('W — вперёд · A / D — руль · S — тормоз · Q — вид');
     return ok(s.drive.seat==='driver'?'W/S — газ и тормоз · Space — ручник · Q — вид · F1 — помощь':'Пассажирское место · удерживайте E — пересесть за руль');
   }
@@ -1355,5 +1857,5 @@ function action(s,w,id,part,slot){
   return fail('Недоступно.');
 }
 
-window.FleetRules={showroom,trafficSnow,openSeat,build,buildWinter,collect,dealerActions,repair,cabinActions,tickCabins,advanceTraffic,prepare,drive,action,walkable,clear,recover,canMoveTraffic,setPlayers,vehicleContact};
+window.FleetRules={passage,atService,snowView,packedSnow,changeTyres,chains,boards,push,dig,winchStep,sledTrace,tugStart,tugEnd,disconnectDriver,showroom,trafficSnow,openSeat,build,buildWinter,collect,dealerActions,repair,cabinActions,tickCabins,advanceTraffic,prepare,drive,action,walkable,clear,recover,canMoveTraffic,setPlayers,vehicleContact};
 })();

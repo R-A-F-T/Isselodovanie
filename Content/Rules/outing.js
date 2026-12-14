@@ -68,7 +68,7 @@
     s.player.moving=s.player.sprinting=false;
     return true;
   }
-  const carSeat=s=>s.vehicles.filter(v=>!['bike','quad','moped','camper','tractor'].includes(v.model)&&Math.abs(v.speed)<.15&&
+  const carSeat=s=>s.vehicles.filter(v=>!['bike','quad','sled','moped','camper','tractor'].includes(v.model)&&Math.abs(v.speed)<.15&&
     dist(s.player,v)<3.35).sort((a,b)=>dist(s.player,a)-dist(s.player,b))[0];
   const canToast=s=>s.hand?.open&&s.hand.left>0&&!!Life.items[s.held]?.alcohol;
   const needsLight=s=>!s.smoke.lit&&['cigarette','cigarettes'].includes(s.held);
@@ -91,7 +91,15 @@
     const rows=[],put=(id,label,enabled=true)=>rows.push({id,label,enabled});
     const ctx=s.social,r=w.outing;
     const sub=['День '+s.day,Life.weatherNames[s.weather],'В сети '+(others.length+1)];
-    if(s.season==='winter'&&outdoors(s)&&!s.drive.id)put('snowball','Слепить снежок');
+    if(others.length)put('sos',s.player.sos>s.elapsed?'Отменить вызов SOS':'Я застрял · отправить SOS');
+    else if(s.drive.id&&s.drive.seat==='driver')put('truck','Вызвать эвакуатор · на дорогу');
+    if(s.season==='winter'&&outdoors(s)&&!s.drive.id){
+      put('snowball','Слепить снежок');
+      put('sculpt-man','Слепить снеговика');
+      put('sculpt-wall','Крепость · поставить стенку');
+      if(s.winterLife?.figures?.some(q=>!q.hit&&Math.hypot(q.x-s.player.x,q.z-s.player.z)<3))
+        put('sculpt-remove','Разобрать постройку');
+    }
     put('vhs',s.vhs?'Убрать видеокамеру':'Видеокамера · MiniDV');
     if(s.drive.id)put('walkie',s.walkie?'Выключить рацию':'Включить рацию · U');
     if(s.player.perch)put('stand','Слезть с машины');
@@ -161,7 +169,9 @@
       return ok('Все в кадр!');
     }
     if(!phone(s,w,others).rows.some(row=>row.id===id&&row.enabled))return no('Действие недоступно.');
+    if(id==='truck'||id==='sos')return Rescue.servicePhone(s,w,id,others);
     if(id==='vhs'){s.vhs=!s.vhs;return ok(s.vhs?'MiniDV · N для снимка':'Камера убрана.');}
+    if(id.startsWith('sculpt-'))return Rescue.sculpt(s,w,id.slice(7),others);
     if(id==='snowball')return WinterLife.pack(s);
     if(id==='walkie'){s.walkie=!s.walkie;return ok(s.walkie?'Рация · удерживайте U для связи':'Рация выключена.');}
     if(id==='camp')return Leisure.interact(s,w,'le-camp',others);

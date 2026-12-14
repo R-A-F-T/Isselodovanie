@@ -4,7 +4,7 @@ struct FSnowGames {
     using M=UProceduralMeshComponent;
     M *Court=nullptr,*Puck=nullptr,*Oval=nullptr,*Stick[4]={},*Ball[12]={};
     static constexpr int MaxTrail=80+2*26;
-    M *Ring[4]={},*Rope[4]={},*Strip[MaxTrail]={};
+    M *Ring[4]={},*HoodSled[4]={},*Rope[4]={},*Strip[MaxTrail]={};
     FVector Stamp[MaxTrail]={};
     bool Drawn[MaxTrail]={};
     UPointLightComponent* Flood[2]={};
@@ -107,6 +107,54 @@ UProceduralMeshComponent* InflateTube(int Index){
     }
     return LeisureMesh(B);
 }
+// An old donor bonnet, inverted. The runner surface is a shallow crown
+// with folded lips. The passenger sits on the exposed bracing side.
+UProceduralMeshComponent* BuildBonnetSled(){
+    FBatch B;
+    const auto Red=Ink(0x9E3E33),Oxidised=Ink(0x6B3D29),Grey=Ink(0x9C9A8D);
+    auto Stamping=[](int Row,int Column){
+        const double X=Column*.25,Y=Row*.25;
+        const double Width=.675+.036*Y-.056*FMath::Square(Y);
+        const double Z=.018+.073*X*X+.054*Y*Y+(Row==-4?.061:0.);
+        return FVector(Width*X,.681*Y,Z);
+    };
+    for(int R=-4;R<4;++R)for(int C=-4;C<4;++C){
+        const auto A=Stamping(R,C),E=Stamping(R,C+1),U=Stamping(R+1,C+1),V=Stamping(R+1,C);
+        const auto Tone=Red*float(.86+.023*((R+3*C+24)%7));
+        B.Quad(Zinc,A,E,U,V,FVector::UpVector,Tone);
+        B.Quad(Zinc,A,E,U,V,-FVector::UpVector,Tone*.73f);
+        if(C==-4||C==3){
+            const auto I=C==-4?C:4;
+            B.Rod(Zinc,Stamping(R,I),Stamping(R+1,I),.016,.016,7,R==1?Oxidised:Red);
+        }
+        if(R==-4||R==3){
+            const auto I=R==-4?R:4;
+            B.Rod(Zinc,Stamping(I,C),Stamping(I,C+1),.015,.015,7,C==-2?Oxidised:Red);
+        }
+    }
+    for(int Side:{-1,1}){
+        for(int I=-3;I<3;++I){
+            const auto A=Stamping(I,3*Side),E=Stamping(I+1,3*Side);
+            B.Rod(Rust,A+Lift(.018),E+Lift(.018),.032,.032,5,Red*.82f);
+            B.Rod(Zinc,A-Lift(.026),E-Lift(.026),.019,.019,5,Grey);
+            if(I%2==0)B.Rod(Zinc,A+Lift(.046),A+Lift(.055),.012,.011,6,Grey);
+        }
+        for(int J:{-1,1})
+            B.Rod(Rust,Stamping(3*J,3*Side)+Lift(.019),{0.,0.,.068},.028,.028,5,Red*.84f);
+        B.Box(Zinc,{Side*.434,.557,.131},{.09,.149,.032},Grey);
+        B.Rod(Rust,{Side*.404,.587,.157},{Side*.465,.587,.157},.021,.021,7,Oxidised);
+        const FVector Grab(.474*Side,.076,.109);
+        B.Rod(Zinc,Grab,Grab+Lift(.098),.015,.015,6,Grey);
+        B.Rod(Zinc,Grab+Lift(.098),Grab+FVector(0.,-.239,.098),.017,.017,7,Ink(0x21242B));
+        B.Rod(Zinc,Grab+FVector(0.,-.239,.098),Grab+FVector(0.,-.239,0.),.015,.015,6,Grey);
+        B.Rod(Canvas,Stamping(-4,Side*3),{0.,-.808,.148},.013,.013,6,Ink(0xCF9034));
+    }
+    // Ribbed rubber mat and cushioned rear lip.
+    B.Box(Canvas,{0.,.052,.101},{.65,.716,.058},Ink(0x292D30));
+    for(int J=-5;J<=5;++J)B.Box(Canvas,{.055*J,.052,.134},{.016,.681,.01},Ink(0x3D3E3D));
+    B.Rod(Canvas,{-.32,.443,.169},{.32,.443,.169},.074,.074,10,Ink(0x605239));
+    return LeisureMesh(B);
+}
 void UpdateSnowGames(const JPtr& State){
     auto& G=SnowGames;
     const auto Data=Obj(State,TEXT("winterLife")),P=Obj(State,TEXT("player"));
@@ -159,24 +207,35 @@ void UpdateSnowGames(const JPtr& State){
     }
     const auto& Tubes=Array(Data,TEXT("tubes"));
     for(int I=0;I<4;++I){
-        auto*& Ring=G.Ring[I];auto*& Rope=G.Rope[I];
+        auto*& Rope=G.Rope[I];
         if(!Winter||I>=Tubes.Num()){
-            if(Ring){Ring->SetHiddenInGame(true);Rope->SetHiddenInGame(true);}continue;
+            if(G.Ring[I])G.Ring[I]->SetHiddenInGame(true);
+            if(G.HoodSled[I])G.HoodSled[I]->SetHiddenInGame(true);
+            if(Rope)Rope->SetHiddenInGame(true);
+            continue;
         }
         const auto Tube=Tubes[I]->AsObject();
-        if(!Ring){
-            Ring=InflateTube(I);
+        const bool bHood=Flag(Tube,TEXT("hood"));
+        auto*& Ring=bHood?G.HoodSled[I]:G.Ring[I];
+        if(auto* Inactive=bHood?G.Ring[I]:G.HoodSled[I])Inactive->SetHiddenInGame(true);
+        if(!Ring)Ring=bHood?BuildBonnetSled():InflateTube(I);
+        if(!Rope){
             FBatch B;B.Rod(Canvas,FVector::ZeroVector,{0,-1.,0.},.014,.014,6,Ink(0xE29A32));Rope=LeisureMesh(B);
         }
         const auto* Rig=Rigs.Find(Str(Tube,TEXT("car")));
         if(!Rig){Ring->SetHiddenInGame(true);Rope->SetHiddenInGame(true);continue;}
         const auto Centre=Pos(Num(Tube,TEXT("x")),Num(Tube,TEXT("z")),Num(Tube,TEXT("h")));
-        const auto Hook=Rig->Root->GetComponentTransform().TransformPosition({-208.,0.,39.});
-        const FVector Start=Centre+Lift(18.),Delta=Hook-Start;
+        const auto Hook=Rig->Root->GetComponentTransform().TransformPosition({-100.*Num(Tube,TEXT("hook"),2.08),0.,39.});
+        const FVector TowVector=Hook-Centre;
+        const double TowYaw=FMath::RadiansToDegrees(FMath::Atan2(TowVector.Y,TowVector.X));
+        const double Lean=bHood?Num(Tube,TEXT("lean")):0.;
+        const auto RiderRotation=FRotator(0.,TowYaw+Lean*9.,Lean*5.).Quaternion();
+        const FVector Start=Centre+RiderRotation.RotateVector(bHood?FVector(80.8,0.,14.8):FVector(46.,0.,18.));
+        const FVector Delta=Hook-Start;
         const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Delta.Y,Delta.X));
         const double Pitch=FMath::RadiansToDegrees(FMath::Atan2(Delta.Z,Delta.Size2D()));
         Ring->SetHiddenInGame(false);Rope->SetHiddenInGame(false);
-        Ring->SetWorldLocationAndRotation(Centre,FRotator(0,Yaw,0).Quaternion());
+        Ring->SetWorldLocationAndRotation(Centre,RiderRotation);
         Rope->SetWorldTransform(FTransform(FRotator(Pitch,Yaw,0).Quaternion(),Start,FVector(.01*Delta.Size(),1.,1.)));
     }
     const auto& Tracks=Array(Data,TEXT("tracks"));

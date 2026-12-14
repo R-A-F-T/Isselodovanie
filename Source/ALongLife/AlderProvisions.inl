@@ -1,5 +1,82 @@
 #include "AlderLunch.inl"
     // Small hand props also appear on seats, at the grill and inside the open boot.
+    }else if(Item==TEXT("shovel")){
+        // Short car shovel. The curved pressed scoop has separate upper and
+        // lower skins, a zinc wear strip, stamped ribs and a red D grip.
+        const auto Enamel=Ink(0x447089),RedGrip=Ink(0xC64327),WearEdge=Ink(0xBCC6C6);
+        auto Bowl=[](int Row,double Side){
+            const double T=Row/5.;
+            return FVector(Side*(.132-.031*T*T),-.457+.249*T,.004+.045*T*T+.014*Side*Side*T);
+        };
+        for(int I=0;I<5;++I){
+            for(int J=0;J<6;++J){
+                const double U=J/3.-1.,V=(J+1)/3.-1.;
+                const auto A=Bowl(I,U),E=Bowl(I,V),F=Bowl(I+1,V),G=Bowl(I+1,U);
+                const FVector Thick(0,0,.004);
+                B.Quad(Zinc,A,E,F,G,{0,0,1},Enamel);
+                B.Quad(Zinc,A-Thick,E-Thick,F-Thick,G-Thick,{0,0,-1},Ink(0x294962));
+                if(I==4)B.Quad(Zinc,G,F,F-Thick,G-Thick,{0,1,0},WearEdge);
+            }
+            for(double Side:{-1.,1.}){
+                const auto A=Bowl(I,Side),Z=Bowl(I+1,Side);
+                B.Rod(Zinc,A,Z,.004,.004,6,Enamel);
+                B.Rod(Zinc,Bowl(I,.49*Side),Bowl(I+1,.49*Side),.003,.004,6,Ink(0x6292A5));
+            }
+        }
+        B.Box(Zinc,{0,-.453,.005},{.271,.017,.007},WearEdge);
+        for(int I=-2;I<=2;++I)B.Box(Rust,{I*.052,-.45,.009},{.006,.005,.002},Steel);
+        B.Rod(Board,{0,-.254,.047},{0,.062,.032},.014,.016,10,Ink(0xD6A263));
+        B.Rod(Zinc,{0,-.336,.016},{0,-.179,.053},.009,.019,10,Steel);
+        B.Rod(Zinc,{-.021,-.207,.047},{.021,-.207,.047},.003,.003,6,WearEdge);
+        for(double Side:{-1.,1.})
+            B.Rod(Canvas,{0,.05,.032},{Side*.058,.114,.032},.014,.011,7,RedGrip);
+        B.Rod(Canvas,{-.064,.114,.032},{.064,.114,.032},.014,.014,10,RedGrip);
+        B.Rod(Canvas,{-.042,.114,.032},{.042,.114,.032},.015,.015,10,Ink(0x272D33));
+    }else if(Item==TEXT("planks")){
+        // Two sawn pine boards, split end grain and an old luggage strap.
+        const auto PineTone=Ink(0xCB9257),Scuff=Ink(0x875934);
+        for(int I=0;I<2;++I){
+            const double X=I?.008:-.008,Z=.017+I*.034;
+            B.Box(Board,{X,0,Z},{.164,.544,.034},I?PineTone:Ink(0xAB7643));
+            for(double Side:{-1.,1.}){
+                B.Box(Board,{X,Side*.272,Z},{.163,.002,.033},Ink(0xDEA366));
+                B.Box(Board,{X+Side*.081,0,Z+.015},{.003,.54,.003},Ink(0xEFBC81));
+                B.Box(Board,{X+Side*.043,Side*.274,Z},{.002,.002,.026},Scuff);
+                B.Box(Board,{X+Side*.043,Side*.236,Z+.017},{.002,.071,.001},Scuff);
+            }
+        }
+        for(int I=0;I<8;++I){
+            const double X=-.061+.019*I,Y=.16*FMath::Sin(I*1.6);
+            B.Box(Board,{X,Y,.0683},{.002,.135+.02*(I%3),.001},I%2?Scuff:Ink(0xF5C488),.018);
+        }
+        B.Blob(Board,{.046,-.091,.068},{.009,.021,.0018},Scuff,9,4,.02);
+        for(double Side:{-1.,1.}){
+            B.Box(Canvas,{0,.118*Side,.035},{.182,.022,.072},Ink(0x425560));
+            B.Box(Zinc,{.033,.118*Side,.072},{.033,.025,.006},Steel);
+            B.Box(Canvas,{.033,.118*Side,.076},{.015,.017,.003},Ink(0x232B2E));
+        }
+    }else if(Item==TEXT("jump_leads")){
+        // Paired insulated cables with four crimped copper jaws.
+        for(double Side:{-1.,1.}){
+            const auto Jacket=Side<0?Ink(0x242B31):Ink(0xCA3D2D);
+            auto Loop=[Side](int I){
+                const double T=I*(2.*PI/20.);
+                return FVector(.025*Side+.103*FMath::Cos(T),.132*FMath::Sin(T),.023+.019*Side+.028*I/40.);
+            };
+            for(int I=0;I<40;++I)B.Rod(Canvas,Loop(I),Loop(I+1),.006,.006,5,Jacket);
+            for(double End:{-1.,1.}){
+                const double X=Side*.133,Y=.055*End;
+                B.Rod(Canvas,Loop(End<0?0:40),{X,Y,.025},.006,.006,6,Jacket);
+                for(double Jaw:{-1.,1.}){
+                    const double Z=.023+Jaw*.009;
+                    B.Rod(Canvas,{X,Y,Z},{X,Y+.049*End,Z},.01,.007,7,Jacket);
+                    B.Rod(Zinc,{X,Y+.041*End,Z},{X,Y+.083*End,.023+.003*Jaw},.006,.004,6,Ink(0xD48B47));
+                }
+                B.Rod(Zinc,{X-.013,Y+.05*End,.023},{X+.013,Y+.05*End,.023},.006,.006,7,Steel);
+            }
+        }
+        B.Box(Paper,{0,.13,.036},{.054,.024,.073},Ivory);
+        B.Box(Paper,{0,.13,.074},{.034,.015,.003},Ink(0x3A5962));
     }else if(Item==TEXT("shashlik")){
         B.Rod(Zinc,{0,-.25,.04},{0,.16,.04},.003,.006,8,Steel);
         B.Rod(Board,{0,.095,.04},{0,.195,.04},.013,.014,9,Amber);

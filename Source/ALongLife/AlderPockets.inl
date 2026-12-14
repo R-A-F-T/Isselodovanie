@@ -69,6 +69,12 @@
         Append(Travel,Button(TEXT("Куда поехать"),[this,C]{ShowDirectory(C,EPlace::Fun);},true),true);
         Append(Travel,Button(TEXT("Мои места"),[this,C]{ShowDirectory(C,EPlace::Saved);}),true);
         Add(List,Travel,3);
+        for(const auto& FriendValue:Array(C->State,TEXT("friends"))){
+            const auto Peer=Child(Obj(FriendValue),TEXT("player"));
+            if(Num(Peer,TEXT("sos"))<=Num(C->State,TEXT("elapsed")))continue;
+            const auto Pin=FAtlas::PinAt(AtlasPosition(Peer));
+            Add(List,Button(TEXT("SOS   /   К месту вызова · ")+Str(Peer,TEXT("id")),[C,Pin]{C->SetWaypoint(Pin);C->OpenPanel(TEXT("Play"));},true),4);
+        }
         auto Camera=SNew(SHorizontalBox);
         Append(Camera,PocketButton(Label(TEXT("Фотоальбом"),13,Aqua,true),[this]{
             Atlas->OpenAlbum();Dirty=true;
@@ -174,38 +180,88 @@
         return Type==TEXT("berries")||Type==TEXT("mushroom")||Type==TEXT("fur")||Type==TEXT("fish")||
             Type==TEXT("antler")||Type==TEXT("feather")||Type==TEXT("water")||Type==TEXT("coupon")||Type==TEXT("snowball");
     }
-    TArray<J> PocketItems(AAlderController* C) const
+    FString BagMenu;
+    FString SharedBag;
+    double CheckBagAt=0.;
+    // A trunk can change while its owner is still looking at the bag.
+    // Don't rebuild Slate on every room snapshot or a mouse gesture will
+    // lose its target midway through a drag or a turntable rotation.
+    bool BagChanged(AAlderController* C,double Now)
     {
-        TArray<J> Show;
-        TSet<FString> Shown;
-        const auto Hand=Child(C->State,TEXT("hand"));
-        const auto Held=Str(Hand,TEXT("item"));
+        if(!C->InRoom()||Now<CheckBagAt)return false;
+        CheckBagAt=Now+.25;
+        const auto Driver=Driving(C);
+        const auto Player=Child(C->State,TEXT("player"));
+        FString Stamp=Driver+TEXT("/")+Str(Child(C->State,TEXT("hand")),TEXT("uid"));
+        auto Item=[&](const J& Record){
+            Stamp=Stamp+TEXT("|")+Str(Record,TEXT("uid"))+TEXT("/")+FString::FromInt(int32(Num(Record,TEXT("condition"))));
+        };
+        for(const auto& V:Array(C->State,TEXT("vehicles"))){
+            const auto Vehicle=Obj(V);
+            const auto CarId=Str(Vehicle,TEXT("id"));
+            if(Driver.IsEmpty()?Flag(Vehicle,TEXT("trunk"))&&Range(Player,Vehicle)<=4.5f:
+                                CarId==Driver&&Flag(Vehicle,TEXT("glove"))){
+                Stamp=Stamp+TEXT("@")+CarId;
+                for(const auto& Piece:Array(Vehicle,Driver.IsEmpty()?TEXT("cargoData"):TEXT("gloveboxData")))Item(Obj(Piece));
+            }
+        }
+        if(!Driver.IsEmpty())for(const auto& V:Array(C->State,TEXT("drops"))){
+            const auto Record=Obj(V);
+            if(Str(Record,TEXT("cabin"))==Driver)
+                Stamp=Stamp+TEXT("#")+Str(Record,TEXT("id"))+(Flag(Record,TEXT("floor"))?TEXT("f"):TEXT("s"));
+        }
+        if(SharedBag==Stamp)return false;
+        SharedBag=MoveTemp(Stamp);
+        return true;
+    }
+    int32 BagWidth=5;
+    static constexpr float PocketRowHeight=126.f;
+    struct FBagEntry
+    {
+        J Record;
+        int32 Count=1;
+    };
+    TArray<FBagEntry> PocketItems(AAlderController* C) const
+    {
+        TArray<FBagEntry> Entries;
+        const auto HeldUid=Str(Child(C->State,TEXT("hand")),TEXT("uid"));
+        TMap<FString,int32> Stacks;
         for(const auto& V:Array(C->State,TEXT("bag"))){
             const auto Instance=Obj(V);
             const auto Type=Str(Instance,TEXT("item"));
-            const auto Metadata=Child(Child(C->Definitions,TEXT("items")),Type);
-            const bool Food=Type==TEXT("beer_crate")||Type==TEXT("water")||Type==TEXT("fish")||Type==TEXT("berries")||
-                Type==TEXT("mushroom")||Num(Metadata,TEXT("alcohol"))>0.f||
-                (Type!=TEXT("folding_grill")&&Type!=TEXT("brush")&&Type!=TEXT("snowball")&&!Str(Metadata,TEXT("verb")).IsEmpty());
-            if((BagTab==1&&!Food)||(BagTab==2&&Food))continue;
-            // Keep each partly used bottle, crate and pack separately selectable.
+            const bool Pocket=Flag(Instance,TEXT("pocket"));
+            if(Type.IsEmpty()||(BagTab==1&&!Pocket)||(BagTab==2&&Pocket))continue;
+            // Keep visibly identical items grouped by container. Never merge
+            // two bottles, crates or packs that have independent contents.
             if(Stackable(Type)){
-                if(Shown.Contains(Type))continue;
-                Shown.Add(Type);
-                if(Held==Type){Show.Add(Hand);continue;}
+                const auto Stack=Type+(Pocket?TEXT("/p"):TEXT("/b"));
+                if(const auto* First=Stacks.Find(Stack)){
+                    auto& Entry=Entries[*First];
+                    ++Entry.Count;
+                    if(Str(Instance,TEXT("uid"))==HeldUid)Entry.Record=Instance;
+                    continue;
+                }
+                Stacks.Add(Stack,Entries.Num());
             }
-            Show.Add(Instance);
+            Entries.Add(FBagEntry{Instance,1});
         }
-        return Show;
+        return Entries;
+    }
+    void ShowPocket(int32 Index)
+    {
+        BagTab=Index;Dirty=true;BagMenu.Reset();
+        if(SubScroll)SubScroll->SetScrollOffset(0);
     }
     bool BagShortcut(AAlderController* C,const FKey& K,bool Repeat)
     {
         if(Tennis(C))return false;
         if(K==EKeys::Left||K==EKeys::Right){
-            if(Repeat)return true;
-            BagTab=(BagTab+(K==EKeys::Left?3:1))%4;
-            if(SubScroll)SubScroll->SetScrollOffset(0);
-            Dirty=true;return true;
+            if(!Repeat)ShowPocket((BagTab+(K==EKeys::Left?3:1))%4);
+            return true;
+        }
+        if(K==EKeys::B&&C->InRoom()){
+            if(!Repeat)C->ItemAction(TEXT("give"));
+            return true;
         }
         if(K==EKeys::G){
             const auto Carry=Child(C->State,TEXT("hand"));
@@ -221,6 +277,7 @@
             const bool Available=Num(Child(C->State,TEXT("inventory")),Assigned)>0;
             if(!Available&&Str(C->State,TEXT("held")).IsEmpty())return true;
             if(StorageScroll)StorageScroll->SetScrollOffset(0);
+            BagMenu.Reset();
             C->ItemAction(Available?TEXT("slot"):TEXT("bind"),FString::FromInt(I+1));
             return true;
         }
@@ -231,105 +288,332 @@
         const auto Held=Str(Child(C->State,TEXT("hand")),TEXT("uid"));
         const int32 Step=K==EKeys::Up?-1:1;
         int32 Index=Step<0?Items.Num()-1:0;
-        for(int32 I=0;I<Items.Num();++I)if(Str(Items[I],TEXT("uid"))==Held){
+        for(int32 I=0;I<Items.Num();++I)if(Str(Items[I].Record,TEXT("uid"))==Held){
             Index=(I+Step+Items.Num())%Items.Num();
             break;
         }
         if(SubScroll){
             const float Top=SubScroll->GetScrollOffset(),Height=float(SubScroll->GetCachedGeometry().GetLocalSize().Y);
-            const float Target=Index*PocketRowHeight;
+            const float Target=(Index/BagWidth)*PocketRowHeight;
             if(Target<Top)SubScroll->SetScrollOffset(Target);
             else if(Target+PocketRowHeight>Top+Height)SubScroll->SetScrollOffset(Target+PocketRowHeight-Height);
         }
         if(StorageScroll)StorageScroll->SetScrollOffset(0);
-        const auto Id=Str(Items[Index],TEXT("uid"));
+        const auto Id=Str(Items[Index].Record,TEXT("uid"));
+        BagMenu.Reset();
         if(Id!=Held)C->ItemAction(TEXT("hold"),Id);
         return true;
+    }
+    // Capacity follows the same units as Things.portions. Tool condition is
+    // visual wear, not a second consumable resource.
+    float ItemFill(AAlderController* C,const J& Record) const
+    {
+        const auto Type=Str(Record,TEXT("item"));
+        const float Condition=Num(Record,TEXT("condition"),-1);
+        if(Condition>=0)return Condition/100.f;
+        const float Strength=Num(Child(Child(C->Definitions,TEXT("items")),Type),TEXT("alcohol"));
+        const float Capacity=Strength>25?8:Strength>0||Type==TEXT("tarkhun")?4:
+            Type==TEXT("shawarma")?3:Type==TEXT("beer_crate")?12:Type==TEXT("cigarettes")?20:0;
+        return Capacity>0?FMath::Clamp(Num(Record,TEXT("left"))/Capacity,0.f,1.f):-1.f;
+    }
+    TSharedRef<SWidget> ItemMeter(float Fraction)
+    {
+        auto Meter=SNew(SHorizontalBox);
+        const auto Color=Fraction<.27f?Copper:Aqua;
+        if(Fraction>0)Meter->AddSlot().FillWidth(Fraction)[RuleBar(3,Color)];
+        if(Fraction<1)Meter->AddSlot().FillWidth(1-Fraction)[RuleBar(3,Rule)];
+        return Meter;
+    }
+    static void Retrieve(AAlderController* C,const FString& Store,const FString& Id)
+    {
+        if(Store==TEXT("cabin"))C->ItemAction(TEXT("pickup"),Id);
+        else if(!Store.IsEmpty())C->ItemAction(TEXT("take"),Store+TEXT("/")+Id);
+    }
+    // Drop targets resolve the source at release, leaving the hand unchanged
+    // if the transfer fails, e.g. a friend just closed the boot.
+    TSharedRef<SWidget> PocketTarget(AAlderController* C,TSharedRef<SWidget> Inner,int32 Index)
+    {
+        return SNew(SBagDestination).Inner(Inner).Visibility(EVisibility::Visible)
+            .MoveItem([this,C,Index](const FPocketDrag& Op){
+                if(C->Panel!=TEXT("Bag"))return;
+                const FString Cmd=Index==1?TEXT("pocket"):Index==2?TEXT("pack"):TEXT("hold");
+                if(!Op.Store.IsEmpty()){
+                    if(Index==1||Index==2)
+                        C->ItemAction(Cmd,Op.Store+TEXT("/")+Op.Uid);
+                    else Retrieve(C,Op.Store,Op.Uid);
+                }else if(Index!=0)C->ItemAction(Cmd,Op.Uid);
+                BagMenu.Reset();
+            });
+    }
+    TSharedRef<SWidget> PocketTile(AAlderController* C,const FBagEntry& Entry)
+    {
+        const J Instance=Entry.Record;
+        const FString Id=Str(Instance,TEXT("uid")),Type=Str(Instance,TEXT("item"));
+        const auto Name=ItemName(C,Type);
+        const bool Held=Id==Str(Child(C->State,TEXT("hand")),TEXT("uid"));
+        const auto Fill=ItemFill(C,Instance);
+        auto Tile=SNew(SOverlay);
+        Tile->AddSlot()[SNew(SBorder).BorderImage(White()).Padding(0)
+            .BorderBackgroundColor(Held?RGB(130,87,37,132):RGB(47,73,91,92))[SNullWidget::NullWidget]];
+        Tile->AddSlot().VAlign(VAlign_Top).HAlign(HAlign_Center).Padding(0,7,0,0)
+            [SNew(SThingIcon).TypeId(Type).Side(66)];
+        if(Entry.Count>1)Tile->AddSlot().VAlign(VAlign_Top).HAlign(HAlign_Right).Padding(4)
+            [Label(FString::Printf(TEXT("×%d"),Entry.Count),11,Paper,true)];
+        if(Flag(Instance,TEXT("pocket"))&&BagTab==0)
+            Tile->AddSlot().VAlign(VAlign_Top).HAlign(HAlign_Left).Padding(5)
+                [Label(TEXT("К"),10,Aqua,true)];
+        if(Held)Tile->AddSlot().VAlign(VAlign_Top)[RuleBar(2,Copper)];
+        Tile->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(5,73,5,0)
+            [Label(Name,11,Held?Copper:Paper,true)];
+        if(Fill>=0)Tile->AddSlot().VAlign(VAlign_Bottom).Padding(8,0,8,7)[ItemMeter(Fill)];
+        Tile->SetClipping(EWidgetClipping::ClipToBounds);
+        auto Cell=SNew(SBagEntry).Uid(Id).Caption(Name).Inner(Tile).Visibility(EVisibility::Visible)
+            .Pick([this,C,Id,Held](bool Context){
+                if(C->Panel!=TEXT("Bag"))return;
+                BagMenu=Context&&BagMenu!=Id?Id:FString();
+                if(StorageScroll)StorageScroll->SetScrollOffset(0);
+                if(!Held)C->ItemAction(TEXT("hold"),Id);
+                Dirty=true;
+            });
+        const auto Container=Flag(Instance,TEXT("pocket"))?TEXT("Карман"):TEXT("Рюкзак");
+        Cell->SetToolTipText(FText::FromString(Name+TEXT("   ·   ")+Container+TEXT("\n")+Remaining(C,Instance)));
+        return Cell;
+    }
+    TSharedRef<SWidget> BagShelf(AAlderController* C)
+    {
+        auto Shelf=SNew(SVerticalBox);
+        auto Nav=SNew(SHorizontalBox);
+        const TCHAR* Names[]={TEXT("Всё"),TEXT("Карманы"),TEXT("Рюкзак"),TEXT("Крафт")};
+        for(int32 I=0;I<4;++I){
+            auto Tab=Button(Names[I],[this,I]{ShowPocket(I);},BagTab==I);
+            Nav->AddSlot().FillWidth(I?1.f:.65f).Padding(2,0)[PocketTarget(C,Tab,I==3?0:I)];
+        }
+        Add(Shelf,Nav,4);
+        auto BagItems=SNew(SVerticalBox);
+        if(BagTab==3)Craft(C,BagItems);
+        else{
+            const auto Items=PocketItems(C);
+            if(Items.IsEmpty()){
+                Add(BagItems,Label(TEXT("Здесь свободно"),19,Paper,true),6);
+                Add(BagItems,Label(BagTab?TEXT("Перетащите вещь на название отделения."):
+                    TEXT("У гаражей можно подобрать ящик. В «Фасоли» есть еда на дорогу."),13,Muted),3);
+            }
+            for(int32 I=0;I<Items.Num();I+=BagWidth){
+                auto Cells=SNew(SHorizontalBox);
+                for(int32 K=0;K<BagWidth;++K){
+                    if(Items.IsValidIndex(I+K))
+                        Cells->AddSlot().FillWidth(1).Padding(3)[PocketTile(C,Items[I+K])];
+                    else Cells->AddSlot().FillWidth(1).Padding(3)[SNullWidget::NullWidget];
+                }
+                Add(BagItems,SNew(SBox).HeightOverride(PocketRowHeight)[Cells],0);
+            }
+        }
+        auto InventoryScroll=SAssignNew(SubScroll,SScrollBox)+SScrollBox::Slot()[BagItems];
+        Shelf->AddSlot().FillHeight(1).Padding(0,5,0,0)[PocketTarget(C,InventoryScroll,BagTab==3?0:BagTab)];
+        return Shelf;
     }
     void HandDetails(AAlderController* C,const Column& Details)
     {
         const auto Hand=Child(C->State,TEXT("hand"));
         const FString Id=Str(Hand,TEXT("uid")),Type=Str(Hand,TEXT("item"));
         if(!Id.IsEmpty()){
-            const auto Detail=Remaining(C,Hand);
             const auto Meta=Child(Child(C->Definitions,TEXT("items")),Type);
-            auto Model=SNew(SObjectTurntable).Controller(C).Visibility(EVisibility::Visible);
-            auto Preview=SNew(SOverlay);
-            if(Model->HasModel())Preview->AddSlot()[Model];
-            else Preview->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SThingIcon).TypeId(Type).Side(150)];
-            Preview->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(5,6)[Label(TEXT("В РУКЕ"),11,Aqua,true)];
-            if(Model->HasModel())Preview->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(6)
-                [Label(TEXT("ЛКМ   Вращать"),11,Muted)];
-            Add(Details,SNew(SBox).HeightOverride(172)[Preview],0);
-            auto Heading=SNew(SHorizontalBox);
-            Append(Heading,Label(ItemName(C,Type),19,Paper,true),true);
-            if(!Detail.IsEmpty())Append(Heading,Label(Detail,12,Copper,true));
-            Add(Details,Heading,2);
-            Add(Details,Label(Str(Meta,TEXT("description")),13,Muted),3);
-            Add(Details,Line(),6);
+            const auto Verb=ItemVerb(C,Hand);
             const bool OnFoot=Driving(C).IsEmpty();
-            auto Use=SNew(SHorizontalBox);
-            const FString Verb=ItemVerb(C,Hand);
-            if(!Verb.IsEmpty())Append(Use,ActionKey(TEXT("E"),Verb,[C,Id]{C->OpenPanel(TEXT("Play"));C->ItemAction(TEXT("use"),Id);},true));
-            if(OnFoot||!Bulky(Type))Append(Use,ActionKey(TEXT("G"),OnFoot||Riding(C)?TEXT("Бросить"):TEXT("В окно"),
-                [C,Id]{C->ItemAction(TEXT("drop"),Id);}));
-            Append(Use,Button(TEXT("Осмотр"),[C]{C->OpenPanel(TEXT("Inspect"));}));
-            Add(Details,Use,2);
-            auto Move=SNew(SHorizontalBox);
-            Append(Move,PocketButton(Label(TEXT("Убрать"),12,Aqua,true),[C,Id]{C->ItemAction(TEXT("stash"),Id);}));
-            if(OnFoot||(!Riding(C)&&(Type==TEXT("beer_crate")||!Bulky(Type))))Append(Move,PocketButton(Label(OnFoot?TEXT("Поставить"):TEXT("На сиденье"),12,Aqua,true),
-                [C,Id]{C->ItemAction(TEXT("place"),Id);}));
-            Add(Details,Move,2);
-            if(Type==TEXT("cigarettes"))Add(Details,Button(TEXT("Достать одну сигарету"),[C,Id]{C->ItemAction(TEXT("single"),Id);}),3);
+            const bool Pocket=Flag(Hand,TEXT("pocket"));
+            const bool Expanded=BagMenu==Id;
+            auto Heading=SNew(SHorizontalBox);
+            Append(Heading,Label(TEXT("В РУКЕ"),12,Copper,true),true);
+            Append(Heading,PocketButton(Label(Expanded?TEXT("Esc    Свернуть"):TEXT("ПКМ    Действия"),12,Aqua,true),
+                [this,Id,Expanded]{BagMenu=Expanded?FString():Id;Dirty=true;}));
+            Add(Details,Heading,2);
+            if(!Expanded){
+                auto Model=SNew(SObjectTurntable).Controller(C).Visibility(EVisibility::Visible);
+                auto Preview=SNew(SOverlay);
+                Preview->AddSlot()[SNew(SBagProof).Visibility(EVisibility::HitTestInvisible)];
+                if(Model->HasModel()){
+                    Preview->AddSlot()[Model];
+                    Preview->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(15,13)
+                        [Floating(TEXT("ЛКМ    Вращать"),11,Paper,true)];
+                }else Preview->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SThingIcon).TypeId(Type).Side(128)];
+                Add(Details,SNew(SBox).HeightOverride(193)[PocketTarget(C,Preview,-1)],2);
+            }
+            Add(Details,Label(ItemName(C,Type),20,Paper,true),3);
+            const auto Rest=Remaining(C,Hand);
+            if(!Rest.IsEmpty()){
+                Add(Details,Label(Rest,13,Copper,true),2);
+                const auto Fill=ItemFill(C,Hand);
+                if(Fill>=0)Add(Details,ItemMeter(Fill),3);
+            }
+            if(!Expanded)Add(Details,Label(Str(Meta,TEXT("description")),13,Muted),4);
+            auto Main=SNew(SHorizontalBox);
+            if(!Verb.IsEmpty())Append(Main,ActionKey(TEXT("E"),Verb,[C,Id]{C->OpenPanel(TEXT("Play"));C->ItemAction(TEXT("use"),Id);},true));
+            Append(Main,Button(TEXT("Осмотр"),[C]{C->OpenPanel(TEXT("Inspect"));}));
+            Append(Main,Button(TEXT("Убрать"),[C]{C->ItemAction(TEXT("stash"));}));
+            Add(Details,Main,5);
+            if(Expanded){
+                Add(Details,Line(),3);
+                auto Action=[&](const FString& Text,const FString& Command){
+                    Add(Details,PocketButton(Label(Text,13,Paper,true),[this,C,Command,Id]{
+                        BagMenu.Reset();Dirty=true;C->ItemAction(Command,Id);
+                    }),1);
+                };
+                Action(Pocket?TEXT("Переложить в рюкзак"):TEXT("Переложить в карман"),Pocket?TEXT("pack"):TEXT("pocket"));
+                if(Type==TEXT("cigarettes"))Action(TEXT("Достать одну сигарету"),TEXT("single"));
+                if(OnFoot||(!Riding(C)&&(Type==TEXT("beer_crate")||!Bulky(Type))))
+                    Action(OnFoot?TEXT("Поставить рядом"):TEXT("Положить на сиденье"),TEXT("place"));
+                if(!OnFoot&&!Riding(C)){
+                    if(Num(Meta,TEXT("alcohol"))>0||Type==TEXT("water")||Type==TEXT("tarkhun"))
+                        Action(TEXT("В подстаканник"),TEXT("place-cup"));
+                    if(Type==TEXT("lamp")||Type==TEXT("cigarettes")||Type==TEXT("lighter")||
+                        Type==TEXT("cigarette")||Type==TEXT("camera")||Type==TEXT("speaker"))
+                        Action(TEXT("На приборную панель"),TEXT("place-dash"));
+                }
+                if(OnFoot||!Bulky(Type))Action(OnFoot||Riding(C)?TEXT("G    Бросить"):TEXT("G    В окно"),TEXT("drop"));
+            }
         }else{
-            Add(Details,SNew(STractDusk),1);
-            Add(Details,Label(TEXT("Руки свободны"),18,Paper,true),5);
-            Add(Details,Label(BagTab==3?TEXT("Выберите доступный рецепт. Готовая вещь сразу окажется в руке."):
-                TEXT("Выберите вещь мышью или стрелками. Нажмите E, чтобы её использовать."),13,Muted),3);
+            Add(Details,SNew(SBox).HeightOverride(140)[SNew(STractDusk)],3);
+            Add(Details,Label(TEXT("Руки свободны"),22,Paper,true),6);
+            Add(Details,Label(BagTab==3?TEXT("В готовом рецепте активна кнопка «Создать». Вещь сразу окажется в руке."):
+                TEXT("Нажмите на вещь, чтобы взять её. Клавиша E выполнит действие, указанное под предметом."),14,Muted),4);
+            Add(Details,Line(),8);
+            Add(Details,Label(TEXT("Перетащите вещь на «Карманы» или «Рюкзак». У открытого багажника появится ещё одно отделение."),13,Aqua),3);
+        }
+        if(C->InRoom()){
+            Add(Details,ActionKey(TEXT("B"),Id.IsEmpty()?TEXT("Принять вещь"):TEXT("Передать или принять"),[C]{C->ItemAction(TEXT("give"));}),3);
+            Add(Details,Label(TEXT("Встаньте рядом или сядьте в одну машину. Друг подтверждает передачу клавишей B."),12,Muted),2);
         }
         if(Flag(Child(C->State,TEXT("smoke")),TEXT("lit"))){
             auto Lit=SNew(SHorizontalBox);
-            Append(Lit,Button(TEXT("Стряхнуть пепел"),[C]{C->ItemAction(TEXT("ash"));}));
-            Append(Lit,Button(TEXT("Потушить"),[C]{C->ItemAction(TEXT("stub"));}));
+            Append(Lit,Button(TEXT("Стряхнуть пепел"),[C]{C->ItemAction(TEXT("ash"));}),true);
+            Append(Lit,Button(TEXT("Потушить"),[C]{C->ItemAction(TEXT("stub"));}),true);
             Add(Details,Lit,4);
         }
     }
-    void StorageDetails(AAlderController* C,const Column& Details)
+    void LockerEntry(AAlderController* C,const Column& List,const J& Record,const FString& Store)
+    {
+        const auto Id=Str(Record,Store==TEXT("cabin")?TEXT("id"):TEXT("uid"));
+        const auto Type=Str(Record,TEXT("item"));
+        if(Id.IsEmpty()||Type.IsEmpty())return;
+        const auto Name=ItemName(C,Type);
+        auto RowContent=SNew(SHorizontalBox);
+        Append(RowContent,SNew(SThingIcon).TypeId(Type).Side(43));
+        auto Caption=SNew(SVerticalBox);
+        Add(Caption,Label(Name,12,Paper,true),1);
+        const auto Detail=Remaining(C,Record);
+        if(!Detail.IsEmpty())Add(Caption,Label(Detail,11,Muted),1);
+        Append(RowContent,Caption,true);
+        Append(RowContent,Label(TEXT("‹"),19,Aqua,true));
+        auto Pick=SNew(SBagEntry).Uid(Id).Store(Store).Caption(Name).Inner(RowContent)
+            .Visibility(EVisibility::Visible).Pick([this,C,Id,Store](bool){
+                if(C->Panel!=TEXT("Bag"))return;
+                BagMenu.Reset();
+                if(StorageScroll)StorageScroll->SetScrollOffset(0);
+                Retrieve(C,Store,Id);
+            });
+        Pick->SetToolTipText(FText::FromString(TEXT("Взять · ")+Name));
+        Add(List,Pick,3);
+        Add(List,Line(),1);
+    }
+    TSharedPtr<SWidget> Locker(AAlderController* C)
     {
         const J Player=Child(C->State,TEXT("player"));
         const FString Drive=Driving(C);
-        const bool OnFoot=Drive.IsEmpty(),Carry=!Str(C->State,TEXT("held")).IsEmpty();
-        bool StorageFound=false;
+        const bool OnFoot=Drive.IsEmpty();
+        const auto Carry=Str(Child(C->State,TEXT("hand")),TEXT("uid"));
+        auto Contents=SNew(SVerticalBox);
+        bool Visible=false;
         for(const auto& V:Array(C->State,TEXT("vehicles"))){
-            const J Car=Obj(V);
-            const FString CarId=Str(Car,TEXT("id"));
+            const auto Car=Obj(V);
+            const auto CarId=Str(Car,TEXT("id"));
             const bool Accessible=OnFoot?(Flag(Car,TEXT("trunk"))&&Range(Player,Car)<=4.5f):
                 (Drive==CarId&&Flag(Car,TEXT("glove")));
             if(!Accessible)continue;
-            StorageFound=true;
-            const FString Part=OnFoot?TEXT("cargo"):TEXT("glovebox"),Store=CarId+TEXT("/")+Part;
+            Visible=true;
+            const auto Store=CarId+(OnFoot?TEXT("/cargo"):TEXT("/glovebox"));
             const auto& Stored=Array(Car,OnFoot?TEXT("cargoData"):TEXT("gloveboxData"));
             const int32 Capacity=OnFoot?24:4;
-            const FString Space=FString::Printf(TEXT("%s   %d / %d"),OnFoot?TEXT("Багажник"):TEXT("Бардачок"),Stored.Num(),Capacity);
-            Add(Details,Line(),5);
-            Add(Details,Label(Space+TEXT("   ·   ")+Str(Car,TEXT("name")),13,Aqua,true),3);
-            if(Carry&&Stored.Num()<Capacity)
-                Add(Details,Button(OnFoot?TEXT("В багажник"):TEXT("В бардачок"),[C,Store]{C->ItemAction(TEXT("put"),Store);}),3);
-            for(const auto& Record:Stored)ItemRow(C,Details,Obj(Record),Store);
+            auto Group=SNew(SVerticalBox);
+            auto TitleLine=SNew(SHorizontalBox);
+            Append(TitleLine,Label(OnFoot?TEXT("Багажник"):TEXT("Бардачок"),17,Paper,true),true);
+            Append(TitleLine,Label(FString::Printf(TEXT("%d / %d"),Stored.Num(),Capacity),12,Aqua,true));
+            Add(Group,TitleLine,3);
+            Add(Group,Label(Str(Car,TEXT("name")),12,Muted),3);
+            Add(Group,Line(),5);
+            if(Stored.Num()<Capacity){
+                if(Carry.IsEmpty())Add(Group,Label(TEXT("Перетащите вещь сюда"),12,Aqua),6);
+                else Add(Group,Button(OnFoot?TEXT("Убрать в багажник"):TEXT("Убрать в бардачок"),
+                    [C,Store,Carry]{C->ItemAction(TEXT("put"),Store+TEXT("/")+Carry);},true),4);
+            }else Add(Group,Label(TEXT("Нет места"),12,Copper,true),6);
+            for(const auto& Record:Stored)LockerEntry(C,Group,Obj(Record),Store);
+            // Give an empty container a generous target without reserving
+            // blank space for all 24 slots or concealing the next open car.
+            if(Stored.Num()<2)Add(Group,SNew(SBox).HeightOverride(122)[SNullWidget::NullWidget],0);
+            auto Drop=SNew(SBagDestination).Inner(Box(Group,RGB(34,58,71,146),FMargin(11,10))).Visibility(EVisibility::Visible)
+                .MoveItem([C,Store](const FPocketDrag& Op){
+                    if(C->Panel==TEXT("Bag")&&Op.Store.IsEmpty())
+                        C->ItemAction(TEXT("put"),Store+TEXT("/")+Op.Uid);
+                });
+            Add(Contents,Drop,5);
         }
         if(!OnFoot)for(const auto& V:Array(C->State,TEXT("drops"))){
             const auto Loose=Obj(V);
             if(Str(Loose,TEXT("cabin"))!=Drive)continue;
+            Visible=true;
             const auto Shelf=Str(Loose,TEXT("shelf"));
             const FString Location=Flag(Loose,TEXT("floor"))?TEXT("На полу"):Shelf==TEXT("cup")?TEXT("В подстаканнике"):
                 Shelf==TEXT("dash")?TEXT("На панели"):TEXT("На сиденье");
-            Add(Details,Label(Location,13,Aqua,true),3);
-            ItemRow(C,Details,Loose,TEXT("cabin"));
+            Add(Contents,Label(Location,13,Aqua,true),3);
+            LockerEntry(C,Contents,Loose,TEXT("cabin"));
         }
-        if(!StorageFound&&!Riding(C)){
-            Add(Details,Line(),5);
-            Add(Details,Label(OnFoot?TEXT("Чтобы переложить вещи, подойдите к открытому багажнику."):
-                TEXT("Чтобы переложить вещи, откройте бардачок."),12,Muted),3);
+        if(!Visible)return {};
+        return SAssignNew(LockerScroll,SScrollBox)+SScrollBox::Slot()[Contents];
+    }
+    TSharedRef<SWidget> Bag(AAlderController* C)
+    {
+        auto O=SNew(SOverlay);
+        O->AddSlot()[SNew(SBackgroundBlur).BlurStrength(3.f).Visibility(EVisibility::HitTestInvisible)[SNullWidget::NullWidget]];
+        O->AddSlot()[SNew(SMenuShade).Wide(true).Visibility(EVisibility::HitTestInvisible)];
+        auto Page=SNew(SVerticalBox);
+        Page->SetTag(TEXT("AlderInventory"));
+        auto Head=SNew(SHorizontalBox);
+        Append(Head,Floating(TEXT("Инвентарь"),28,Paper,true));
+        Append(Head,Label(FString::Printf(TEXT("  /  %d с собой"),Array(C->State,TEXT("bag")).Num()),13,Muted,true),true);
+        Append(Head,Label(Conditions(C),13,Aqua,true));
+        Append(Head,ActionKey(TEXT("Esc"),TEXT("Закрыть"),[C]{C->Back();}));
+        Add(Page,Head,5);
+        Add(Page,RuleBar(2,RGB(191,203,199,92)),5);
+        if(Tennis(C)){
+            Add(Page,Label(TEXT("Чтобы воспользоваться вещами, удерживайте E в игре и завершите партию."),15,Muted),12);
+        }else{
+            const auto Car=Locker(C);
+            BagWidth=Car?3:5;
+            auto Columns=SNew(SHorizontalBox);
+            Columns->AddSlot().FillWidth(1)[BagShelf(C)];
+            if(Car)Columns->AddSlot().AutoWidth().Padding(10,0,0,0)
+                [SNew(SBox).WidthOverride(245)[Car.ToSharedRef()]];
+            auto Details=SNew(SVerticalBox);
+            HandDetails(C,Details);
+            Columns->AddSlot().AutoWidth().Padding(18,0,0,0)
+                [SNew(SBox).WidthOverride(353)[SAssignNew(StorageScroll,SScrollBox)+SScrollBox::Slot()[Details]]];
+            Page->AddSlot().FillHeight(1).Padding(0,4,0,4)[Columns];
+            Add(Page,Line(),3);
+            auto Tips=SNew(SHorizontalBox);
+            Append(Tips,Label(TEXT("БЫСТРЫЙ ДОСТУП"),12,Copper,true));
+            Append(Tips,Label(TEXT("   Перетащите вещь на цифру   ·   ПКМ, чтобы очистить слот"),12,Muted));
+            Tips->AddSlot().FillWidth(1).VAlign(VAlign_Center).HAlign(HAlign_Right)
+                [Label(TEXT("К — карман    ·    ПКМ — действия"),12,Aqua,true)];
+            Add(Page,Tips,5);
+            auto Slots=SNew(SHorizontalBox);
+            for(int32 I=0;I<5;++I)
+                Slots->AddSlot().FillWidth(1).Padding(3,0)
+                    [Box(SNew(SQuickTarget).Controller(C).Index(I).Visibility(EVisibility::Visible),RGB(43,65,79,141),FMargin(4,4))];
+            Add(Page,SNew(SBox).HeightOverride(58)[Slots],2);
+            if(!C->Notice.IsEmpty())Add(Page,Label(C->Notice,13,Aqua,true),3);
         }
-        if(C->InRoom())Add(Details,Label(TEXT("Для передачи вещи в игре встаньте рядом и оба нажмите B."),12,Aqua));
+        // SDPIScaler keeps at least 1080 x 700 logical units on both Retina
+        // and 16:9 screens. The two scroll regions remain independent.
+        O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(8)
+            [SNew(SBox).WidthOverride(1028).HeightOverride(656)[Page]];
+        return O;
     }

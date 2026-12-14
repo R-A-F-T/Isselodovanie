@@ -12,6 +12,10 @@
     ['kiosk',-19,70.25,'Шаурма у гаражей',1.9,'shawarma','mors','tarkhun'],
     ['dumplings',173,-75.45,'Пельменная «Уральская»',2.3,'pelmeni','mors'],
     ['diner',20.5,345,'Столовая на тракте',2.9,'cutlet','soup','mors'],
+    ['grill',23,347.97,'Мангал · на углях',1.45,'shashlik','grilled_fish'],
+    ['canteen',29.25,345,'Столовая · раздача',1.82,'cutlet','soup','mors','pelmeni'],
+    ['motelDesk',1635,847,'Южный · стойка дежурной',1.9,'water','mors','mittens'],
+    ['spares',-421,1015,'Разборка · у прилавка',1.82,'spare','jump_leads','planks'],
     ['drinks',151,-77,'Напитки',1.98,'water','mors','garage_lemon'],
     ['cold',161,-77,'Кулинария',1.98,'pelmeni','cutlet','grilled_fish'],
     ['gear',156,-77,'Хозтовары',2.1,'lamp','lighter','rod'],
@@ -140,7 +144,7 @@
     block('slab',393,-39,31,11,9,'СТРОИТЕЛЕЙ  4');
     block('slab',394,-11,32,10,9,'МОЛОДЁЖНАЯ  16',-1);
     pin('towers',333,-109.4,'Квартал «Заря»','Победы, 3 и 5. Вход со двора. В подъезде сверните налево к открытой квартире на первом этаже.');
-    pin('busport',340,-28,'Автовокзал','С пригородной платформы виден квартал «Заря». Городской автобус № 7 останавливается у рынка.');
+    pin('busport',340,-28,'Автовокзал','Перрон 1 — междугородний № 408 до мотеля «Южный». Городской автобус № 7 останавливается у рынка.');
     // Two-storey pre-war brick storefronts with narrow service alleys.
     for(const [x,name] of [[161,'ПЕКАРНЯ'],[181,'ЧАЙ'],[201,'КНИГИ'],[221,'ФОТО']])
       block('brick',x,40,17,9,2,name);
@@ -202,7 +206,7 @@
     walk('queue',170.12,-69.01,0,0,18,24,0);
     walk('queue',166.53,-69.11,0,0,0,5,0);
     walk('walker',248,-23,41,0);walk('shopper',256,-67,32,0,8,22);
-    walk('shopper',322,-25,27,0,6,22);
+    walk('shopper',322,-26.15,27,0,6,22);
     walk('walker',264,-108,0,39);walk('walker',276,-69,0,-38);
     walk('walker',321,-109,24,0);walk('walker',378,-83,27,0);
     walk('walker',213,50,-55,0);walk('walker',246,12,48,0);
@@ -301,6 +305,184 @@
       if(t<17)f.p=+f.from;
     }
   }
+  const expressStops=[[329.5,-27.35,'Автовокзал · перрон 1'],[1636,859.5,'Мотель «Южный»']];
+  const coachOf=town=>town.traffic.find(o=>o.model==='coach');
+  function expressLine(s,w,pin,old){
+    // Use the actual A-310 lane miters in both directions. The only new
+    // pavement is the junction at the end of Победы and two coach aprons.
+    const roads=w.ring;
+    if(!roads)return;
+    const first=roads.findIndex(r=>r.x1>313&&r.x1<344&&r.z1>116&&r.z1<140);
+    const last=roads.findIndex(r=>r.x1>1540&&r.z1<700&&r.z2>860);
+    if(first<0||last<=first)return;
+    const link=(x1,z1,x2,z2,width)=>w.roads.push({x1,z1,x2,z2,width,name:'Автовокзальный проезд'});
+    link(304,56,304,138,9.2);link(304,-21.5,359,-21.5,10.8);link(1616,864,1632,864,7);
+    for(const [i,[x,z,name]] of expressStops.entries())
+      pin('express'+i,x,z,'№ 408 · '+name,'Междугородний рейс по А-310. E у перрона — узнать расстояние до автобуса или сесть.');
+    const A=roads.slice(first,last+1),line=[],bays=[];
+    const outward=A.map(r=>[r.x1+r.from.x*1.72,r.z1+r.from.z*1.72,18]);
+    const inward=A.reverse().map(r=>[r.x1-r.from.x*1.72,r.z1-r.from.z*1.72,18]);
+    const points=[[329.5,-24.12,0],[302.28,-24.12,8],[302.28,140.28,11],
+      ...outward,[1601,782,8],[1631.4,812.75,7],[1665.25,812.75,8],[1665.25,862.25,9],
+      [1636,862.25,0],[1617.48,862.25,9],...inward,[305.72,135.75,11],[305.72,-17.61,8],
+      [355.15,-17.61,4],[359,-20.88,2],[355.17,-24.12,4]];
+    let run=0;
+    function write(x,z){
+      const q=line[line.length-1];
+      if(q){
+        q.n=Math.hypot(x-q.x,z-q.z);q.heading=Math.atan2(x-q.x,q.z-z);
+        run+=q.n;
+      }
+      line.push({x,z,start:run});
+    }
+    for(let i=0;i<points.length;i++){
+      const [x,z,r]=points[i];
+      if(!r){write(x,z);bays.push(run);continue;}
+      const tangent=([u,v])=>{
+        const f=Math.min(.41,r/Math.hypot(u-x,v-z));
+        return [x+(u-x)*f,z+(v-z)*f];
+      };
+      const [ax,az]=tangent(points[i-1]),[bx,bz]=tangent(points[(i+1)%points.length]);
+      for(let j=0;j<=6;j++){
+        const t=j/6,u=1-t;
+        write(u*u*ax+2*t*u*x+t*t*bx,u*u*az+2*t*u*z+t*t*bz);
+      }
+    }
+    write(...points[0]);line.pop();
+    for(let i=0;i<line.length;i++){
+      const q=line[i],next=line[(i+1)%line.length];
+      const bend=Math.abs(Math.sin(q.heading-next.heading));
+      const city=q.x<315&&q.z<129,apron=(q.z>779&&q.x>1590)||q.z<0;
+      q.cap=Math.min(apron?7.2:city?10.3:19.2,Math.sqrt(1.43*(q.n+next.n)/Math.max(.0001,bend)));
+    }
+    // Backward pass propagates the bend speed upstream, including the wrap.
+    for(let i=2*line.length-1;i>=0;i--){
+      const q=line[i%line.length],after=line[(i+1)%line.length];
+      q.cap=Math.min(q.cap,Math.sqrt(after.cap**2+5.4*q.n));
+    }
+    function pose(at){
+      let a=0,b=line.length;
+      while(b-a>1){const mid=(a+b)>>1;if(line[mid].start<=at)a=mid;else b=mid;}
+      const v=line[a],u=line[(a+1)%line.length],t=clamp((at-v.start)/v.n,0,1);
+      const turn=u.heading-v.heading;
+      const heading=v.heading+Math.atan2(Math.sin(turn),Math.cos(turn))*Math.max(0,1-(1-t)*Math.max(1,v.n*.25));
+      return {x:v.x+(u.x-v.x)*t,z:v.z+(u.z-v.z)*t,heading,cap:v.cap+(u.cap-v.cap)*t};
+    }
+    Object.defineProperty(w,'expressRoute',{value:{pose,run,bays},configurable:true});
+    const path=Number.isFinite(old?.path)&&old.path>=0&&old.path<run?old.path:0;
+    const bay=bays.findIndex(v=>Math.abs(v-path)<.001);
+    s.town.traffic.push({...pose(path),model:'coach',route:true,w:2.24,d:5.86,
+      bay,next:path<bays[1]?1:0,speed:0,path,travel:path,wait:bay<0?0:12,blocked:0});
+  }
+  function driveExpress(s,w,dt,players){
+    const bus=coachOf(s.town);
+    if(!bus)return;
+    if(bus.wait>0){bus.wait=Math.max(0,bus.wait-dt);return;}
+    const {pose,run,bays}=w.expressRoute;
+    const dist=(bays[bus.next]+run-bus.path)%run;
+    const speed=Math.min(bus.cap,bus.speed+dt*2.08,yieldSpeed(s,w,bus),Math.sqrt(dist*5.4));
+    const step=Math.min(dist,Math.max(.0001,speed*dt)),arrive=step>=dist-1e-7;
+    const path=arrive?bays[bus.next]:(bus.path+step)%run,aim=pose(path);
+    if(speed===0||!FleetRules.canMoveTraffic(s,w,bus,aim)||players.some(q=>!q.drive.id&&!q.player.bus&&
+        inside(q.player,aim.x,aim.z,4)&&FleetRules.vehicleContact({...bus,...aim},q.player,.32))){
+      bus.speed=0;bus.blocked+=dt;return;
+    }
+    Object.assign(bus,aim,{path,travel:bus.travel+step,speed,bay:-1,blocked:0});
+    if(arrive){bus.bay=bus.next;bus.next=1-bus.next;bus.wait=12;bus.speed=0;}
+  }
+  // Walls, furniture, control stations and the retracted garage shutter
+  // correspond to AlderQuarter.inl. A wall is never placed across a door.
+  const shutter={x:-109,z:68,w:4,d:.17,workshopGate:true};
+  const lounges=[
+    ['settee',-103.8,64.5,-Math.PI/2,'Диван в гараже'],
+    ['booth',25.6,338,Math.PI,'Столик у окна'],
+    ['booth2',25.6,352,0,'Столик у печи'],
+    ['bed',1624.3,845,Math.PI/2,'Мотель · номер 1'],
+    ['bed2',1639.7,845,-Math.PI/2,'Мотель · номер 2']
+  ];
+  function serviceAreas(s,w,pin){
+    const box=(x,z,width,d,top)=>w.boxes.push({x,z,w:width,d,top});
+    // Vehicle bays share a forecourt. Service controls are on the right
+    // pillar, outside the path of a departing car and of the rolling door.
+    pin('bay',-106.3,69,'Мой гараж · 17','E у красной кнопки на правой стойке. Внутри печка, диван и магнитола.');
+    pin('tyres',-97,64,'Шиномонтаж','Заезжайте между стойками со стороны Гаражной. Остановитесь для смены шин.');
+    for(const x of [-112,-103,-101,-93])box(x,63.5,.23,9);
+    box(-107.5,59,9,.23);box(-97,59,8,.23);
+    box(-111.5,68,1,.23);box(-105,68,4,.23);
+    box(-109,60,1.04,1.16,1.31);box(-104,61,1.23,.71,1.1);box(-103.8,64.5,1.07,2.52,1.06);
+    for(const x of [-98.84,-95.16])box(x,64,.28,.46);
+    box(-94,60.09,1.49,1.32);box(-99.97,60.02,1.39,1.37);
+    if(!s.town.garageOpen)w.boxes.push({...shutter});
+    // Takeaway orders are available from the doorway as well as inside.
+    box(33,345,.23,16);box(21,341.45,.23,6.90);box(21,350.05,.23,5.90);
+    for(const z of [337,353])box(27,z,12,.23);
+    box(29.8,345,1.15,7.56,1.23);box(32.39,345,1.13,13.07);
+    box(23,349,1.74,1.1);box(27.98,341,.98,.69,1.11);
+    for(const side of [-1,1]){
+      box(25.6,345+side*7,2.71,1.07,1.1);box(25.6,345+side*5.73,2.03,.82,.83);
+    }
+    pin('grill',23,347.92,'Шашлык на углях','Войдите в столовую. Справа мангал, прямо раздача, у окон столики.');
+    // Motel rooms face a shared hall. Each opening is 1.8 metres wide.
+    for(const x of [1621.5,1642.5])box(x,845,.22,11);
+    box(1632,839.5,21,.22);
+    for(const k of [-1,1]){
+      box(1632+k*5.83,850.5,9.34,.22);
+      box(1632+k*5,842.93,.18,6.86);
+      box(1632+k*5,849.33,.18,2.34);
+      box(1632+k*8.13,845,1.78,2.73,.69);
+      box(1632+k*8.87,841.03,1.62,1.04,1.34);
+    }
+    box(1638.9,859.5,.17,.17);
+    box(1635.44,847,1.15,3.54,1.08);box(1632,840.11,7.73,1.01,2.21);
+    pin('inn',1632,851.45,'Мотель «Южный» · вход','Войдите со стороны стоянки. За стойкой два открытых номера.');
+    pin('breakers',-421,1014.73,'Авторазборка','Сверните с Промышленной. У прилавка можно взять запаску, доски и провода.');
+    box(-421,1016.03,4.42,1.18,1.18);
+    for(const x of [-426,-416])box(x,1017.7,2.5,7.16);
+    box(-421,1020.71,7.55,.18);
+    // Single flight from the approach road to a raised platform.
+    pin('lookout',386,79.7,'Смотровая «Северный склон»','Поднимитесь по деревянной лестнице. Прямо — силуэт города.');
+    for(const k of [-1,1]){
+      box(386+k*.744,79.18,.15,.15);
+      box(386+k*1.1,74,.14,10);box(386+k*3.84,66,.14,6.12);
+      box(386+k*2.47,69,2.74,.17);
+    }
+    box(386,63,7.74,.17);
+  }
+  function toggleShutter(s,w,others){
+    const open=s.town.garageOpen;
+    if(open){
+      const inWay=(p,r)=>Math.abs(p.x+109)<2+r&&Math.abs(p.z-68)<.15+r;
+      if([s,...others].some(q=>inWay(q.player,.39))||s.vehicles.some(c=>inWay(c,2.85)))
+        return fail('В проёме кто-то есть. Отведите машину и освободите ворота.');
+    }
+    // Changing the number of boxes invalidates the fleet spatial index.
+    const i=w.boxes.findIndex(q=>q.workshopGate);
+    if(open&&i===-1)w.boxes.push({...shutter});
+    if(!open&&i!==-1)w.boxes.splice(i,1);
+    s.town.garageOpen=!open;s.town.gateChanged=s.elapsed;
+    return ok(open?'Ворота закрыты.':'Ворота подняты. Заезжайте!');
+  }
+  function sitDown(p,seat,others){
+    const [key,x,z,heading]=seat,dx=Math.sin(heading),dz=-Math.cos(heading);
+    for(const n of [0,1,-1]){
+      const a=x+.71*n*dz,b=z-.71*n*dx;
+      if(others.some(q=>inside(q.player,a,b,.65)))continue;
+      p.townSeat={x:p.x,z:p.z,key};
+      Object.assign(p,{x:a,z:b,heading,leisureSeat:'town',moving:false,sprinting:false});
+      return ok('E — встать.');
+    }
+    return fail('Все места заняты.');
+  }
+  function standUp(s,w,others){
+    const p=s.player,{x,z}=p.townSeat;
+    for(const r of [0,.83,1.48,2.15])for(let i=0;i<12;i++){
+      const a=x+r*Math.sin(i*Math.PI/6),b=z+r*Math.cos(i*Math.PI/6);
+      if(!FleetRules.walkable(s,w,a,b)||others.some(q=>inside(q.player,a,b,.61)))continue;
+      p.x=a;p.z=b;delete p.townSeat;delete p.leisureSeat;
+      return ok('');
+    }
+    return fail('Освободите проход.');
+  }
   function build(s,w){
     const last=s.town,prior=last?.traffic?.[0];
     const pathAt=Number.isFinite(prior?.path)&&prior.path>=0&&prior.path<length?prior.path:0;
@@ -312,7 +494,12 @@
     s.town={tv:last?.tv===true,fridge:last?.fridge===true,channel:last?.channel===1?1:0,
       cycle,traffic:[bus,...roadEvent(s.seed,cycle)]};
     const pin=(key,x,z,name,hint)=>w.sites.push({kind:key==='wash'?'wash':'landmark',id:'town-'+key,x,z,name,hint});
+    s.town.garageOpen=last?.garageOpen===true;
+    s.town.garageHeat=last?.garageHeat!==false;
+    s.town.garageRadio=last?.garageRadio===true;
     neighbourhoods(w,pin);
+    serviceAreas(s,w,pin);
+    expressLine(s,w,pin,Array.isArray(last?.traffic)?last.traffic.find(q=>q?.model==='coach'):null);
     s.town.light=last?.light!==false;s.town.pc=!!last?.pc;s.town.radio=!!last?.radio;
     s.town.signals=w.signals.map((q,i)=>{
       const f=last?.signals?.[i];
@@ -345,8 +532,11 @@
   function share(host,p){p.town=host.town;}
   function near(s,w){
     const p=s.player;
+    if(p.townSeat)return site('seated',p.x,p.z,'Отдых');
     if(!s.town||p.leisure||p.perch||p.onLake||s.carryCone||s.drive?.id||p.riding||p.boat||p.relax||p.upstairs||p.swimming||p.transit||s.tennis?.active||s.bath?.seated||s.fishing?.active)return null;
-    if(p.bus)return site('bus',p.x,p.z,'Автобус № 7');
+    if(p.bus)return site('bus',p.x,p.z,p.express?'Междугородний № 408':'Автобус № 7');
+    if(w.expressRoute&&coachOf(s.town))for(const [i,[x,z,name]] of expressStops.entries())
+      if(inside(p,x,z,2.38))return site('express'+i,x,z,'№ 408 · '+name);
     if(p.flat==='hall'){
       if(inside(p,22.4,56.7,1.07))return site('mail',22.4,56.7,'Почтовые ящики');
       return site('hall',24,55.3,'Подъезд № 1');
@@ -360,7 +550,20 @@
       if(p.z>58.45)return site('balcony',26.6,59.4,'Балкон');
       return site('room',24,50,'Квартира № 12');
     }
+    if(inside(p,-106.5,68,1.56))return site('gate',-106.5,68,'Гараж № 17 · ворота');
+    if(p.z>59&&p.z<68&&p.x> -112&&p.x< -103){
+      if(inside(p,-109,60,1.76))return site('heater',-109,60,'Буржуйка');
+      if(inside(p,-104,61,1.61))return site('tape',-104,61,'Кассетная магнитола');
+    }
+    // A seat less than two metres from the exterior must still be used
+    // from inside. The nearby takeaway counter remains usable outdoors.
+    for(const [id,x,z,,name] of lounges){
+      if(id==='settee'&&p.x>=-103)continue;
+      if(id.startsWith('booth')&&(p.z<=337||p.z>=353))continue;
+      if(inside(p,x,z,1.93))return site(id,x,z,name);
+    }
     for(const [id,x,z,name,r] of counters){
+      if(id==='diner'&&p.x>21.1)continue;
       if((id==='drinks'||id==='cold'||id==='gear')&&Math.abs(p.x-156)>5.9)continue;
       if(inside(p,x,z,r))return site(id,x,z,name);
     }
@@ -372,8 +575,22 @@
   }
   function actions(s,w,t=near(s,w)){
     if(!t)return [];
-    const key=t.id.slice(5),town=s.town,bus=town.traffic[0],p=s.player;
+    const key=t.id.slice(5),town=s.town,p=s.player;
+    const express=p.express||key.startsWith('express');
+    const bus=express?coachOf(town):town.traffic[0],stations=express?expressStops:stops;
+    if(key.startsWith('express')){
+      const row=+key.slice(7),r=w.expressRoute;
+      const distance=Math.round((r.bays[row]-bus.path+r.run)%r.run);
+      if(bus.wait>0&&bus.bay===row)return [option('board','Сесть на № 408 · '+stations[1-row][2])];
+      return [option('timetable','№ 408 · до перрона '+distance+' м')];
+    }
     const take=item=>option('take-'+item,'Взять · '+Life.items[item].name);
+    if(key==='gate')return [option('gate',town.garageOpen?'Опустить ворота':'Поднять ворота')];
+    if(key==='heater')return [option('heater',town.garageHeat?'Погасить печку':'Растопить печку'),
+      ...(town.garageHeat?[option('cook','Сварить пельмени на печке')]:[])];
+    if(key==='tape')return [option('tape',town.garageRadio?'Выключить магнитолу':'Включить магнитолу')];
+    if(key==='seated')return [option('rise','Встать'),...(p.townSeat.key==='settee'?[option('tape',town.garageRadio?'Выключить магнитолу':'Включить магнитолу')]:[])];
+    if(lounges.some(q=>q[0]===key))return [option('sit','Присесть')];
     if(key==='home')return [option('enter','Приложить ключ к домофону')];
     if(key==='hall'||key==='mail'){
       const up=option('up','Подняться на третий этаж · кв. 12'),out=option('exit','Выйти во двор');
@@ -389,8 +606,8 @@
     if(key==='fridge')return town.fridge?[take('water'),take('mors'),option('open','Закрыть холодильник')]:[option('open','Открыть холодильник')];
     if(key==='stove')return [option('cook','Сварить пельмени'),option('fish','Поджарить рыбу',s.inventory.fish?'':'Нужна свежая рыба.')];
     if(key==='bus'){
-      if(bus.wait>0)return [option('off','Выйти · '+stops[bus.bay][2])];
-      const list=[option('request',p.busExit?'Отменить просьбу об остановке':'Выйти на следующей · '+stops[bus.next][2])];
+      if(bus.wait>0)return [option('off','Выйти · '+stations[bus.bay][2])];
+      const list=[option('request',p.busExit?'Отменить просьбу об остановке':'Выйти на следующей · '+stations[bus.next][2])];
       if(bus.blocked>=1.5)list.unshift(option('curb','Автобус стоит · выйти к обочине'));
       return list;
     }
@@ -411,19 +628,20 @@
     p.heading=bus.heading;p.lift=.73;p.moving=p.sprinting=false;
   }
   function leave(s,w,bus){
-    const p=s.player,[x,z]=stops[bus.bay];
+    const p=s.player,[x,z,title]=(p.express?expressStops:stops)[bus.bay];
     for(const k of [0,.82,-.82,1.64,-1.64]){
-      const east=x+(bus.bay%2===0?k:0),south=z+(bus.bay%2===1?k:0);
+      const horizontal=p.express||bus.bay%2===0,east=x+(horizontal?k:0),south=z+(horizontal?0:k);
       if(!FleetRules.walkable(s,w,east,south))continue;
-      p.bus=0;p.busExit=false;transfer(p,east,south,'',0);
-      return ok(stops[bus.bay][2]+' · вы вышли из автобуса.');
+      p.bus=0;p.busExit=false;delete p.express;transfer(p,east,south,'',0);
+      return ok(title+' · вы вышли из автобуса.');
     }
     return fail('Выход перекрыт. Можно выйти на следующей остановке.');
   }
   function interact(s,w,id,others=[]){
     const t=near(s,w),choice=actions(s,w,t).find(a=>a.id===id);
     if(!choice?.enabled)return fail(choice?.reason||'Подойдите ближе.');
-    const p=s.player,town=s.town,bus=town.traffic[0];
+    const p=s.player,town=s.town,express=!!p.express||t.id.startsWith('town-express');
+    const bus=express?coachOf(town):town.traffic[0],stations=express?expressStops:stops;
     if(id.startsWith('town-take-')||id==='town-cook'||id==='town-fish'){
       const item=id==='town-cook'?'pelmeni':id==='town-fish'?'grilled_fish':id.slice(10);
       if(!Things.add(s,item))return fail('Освободите место в карманах.');
@@ -432,6 +650,11 @@
       return ok('В руке · '+Life.items[item].name);
     }
     switch(id){
+      case 'town-gate':return toggleShutter(s,w,others);
+      case 'town-heater':town.garageHeat=!town.garageHeat;return ok(town.garageHeat?'Печка растоплена. На ней можно готовить.':'Печка погасла.');
+      case 'town-tape':town.garageRadio=!town.garageRadio;return ok(town.garageRadio?'В гараже играет музыка.':'Магнитола выключена.');
+      case 'town-sit':return sitDown(p,lounges.find(q=>q[0]===t.id.slice(5)),others);
+      case 'town-rise':return standUp(s,w,others);
       case 'town-light':town.light=!town.light;return ok(town.light?'Свет включён.':'Свет выключен.');
       case 'town-pc':town.pc=!town.pc;return ok(town.pc?'Компьютер включён. Сеть доступна.':'Компьютер выключен.');
       case 'town-radio':town.radio=!town.radio;return ok(town.radio?'Радио двора · в эфире':'Магнитола выключена.');
@@ -444,25 +667,26 @@
           if(q.events.length>12)q.events.shift();
         }
         return ok('Друзья получили адрес квартиры.');
-      case 'town-enter':transfer(p,24,57.15,'hall',.12);return ok('Слева почта. Прямо — лестница в квартиру № 12.');
+      case 'town-enter':town.porchUntil=s.elapsed+2.35;transfer(p,24,57.15,'hall',.12);return ok('Слева почта. Прямо — лестница в квартиру № 12.');
       case 'town-post':return ok('Объявление · Во дворе играют в футбол. Автобус № 7 идёт от рынка к аэродрому.');
       case 'town-up':transfer(p,24,50.7,'room',6.15);return ok('Кухня справа, телевизор у левой стены. Балкон выходит во двор.');
       case 'town-down':transfer(p,24,57.55,'hall',.12);return ok('E — выйти во двор.');
       case 'town-exit':
         for(const x of [24,23,25,22,26])if(FleetRules.walkable(s,w,x,60)){
-          transfer(p,x,60,'',0);return ok('Мостовая, 7');
+          town.porchUntil=s.elapsed+2.35;transfer(p,x,60,'',0);return ok('Мостовая, 7');
         }
         return fail('Вход перекрыт. Освободите крыльцо.');
       case 'town-tv':town.tv=!town.tv;return ok(town.tv?'Удерживайте E для смены канала.':'Телевизор выключен.');
       case 'town-channel':town.channel=1-town.channel;town.tv=true;return ok(town.channel?'Канал 2 · ночной эфир':'Канал 1 · прогноз погоды');
       case 'town-open':town.fridge=!town.fridge;return ok(town.fridge?'В холодильнике вода и морс.':'Холодильник закрыт.');
       case 'town-route':return ok('№ 7 · Рынок → Банный переулок → Аэродром → Старый посад → Рынок.');
+      case 'town-timetable':return ok(choice.label+' · Автовокзал — Южный по А-310');
       case 'town-board':{
-        const slot=[1,2,3,4].find(n=>!others.some(q=>q.player.bus===n));
+        const slot=[1,2,3,4].find(n=>!others.some(q=>q.player.bus===n&&!!q.player.express===express));
         if(!slot)return fail('Все места заняты.');
-        p.bus=slot;p.busExit=false;seat(s,bus);return ok('E в пути — выйти на следующей остановке.');
+        p.bus=slot;p.express=express;p.busExit=false;seat(s,bus);return ok('E в пути — выйти на следующей остановке.');
       }
-      case 'town-request':p.busExit=!p.busExit;return ok(p.busExit?'Выход на остановке «'+stops[bus.next][2]+'».':'Едем дальше.');
+      case 'town-request':p.busExit=!p.busExit;return ok(p.busExit?'Выход на остановке «'+stations[bus.next][2]+'».':'Едем дальше.');
       case 'town-off':return leave(s,w,bus);
       case 'town-curb':{
         // A vehicle can remain parked across the line indefinitely. Never
@@ -471,7 +695,7 @@
           const x=bus.x+Math.cos(bus.heading)*depth+Math.sin(bus.heading)*forward;
           const z=bus.z+Math.sin(bus.heading)*depth-Math.cos(bus.heading)*forward;
           if(!FleetRules.walkable(s,w,x,z))continue;
-          p.bus=0;p.busExit=false;transfer(p,x,z,'',0);
+          p.bus=0;p.busExit=false;delete p.express;transfer(p,x,z,'',0);
           return ok('Вы вышли на обочину.');
         }
         return fail('Справа нет свободного места для выхода.');
@@ -494,23 +718,25 @@
   }
   function advance(s,w,dt,players){
     const town=s.town,bus=town.traffic[0],cycle=Math.floor(s.elapsed/84);
+    const events=town.traffic.length-(w.expressRoute?2:1);
     if(cycle!==town.cycle){
       const next=roadEvent(s.seed,cycle);
       const nearPlayer=item=>players.some(q=>inside(q.player,item.x,item.z,172));
-      if(!town.traffic.slice(1).some(nearPlayer)&&!next.some(nearPlayer)&&
+      if(!town.traffic.slice(1,1+events).some(nearPlayer)&&!next.some(nearPlayer)&&
          next.every(o=>FleetRules.canMoveTraffic(s,w,o,o))){
-        town.cycle=cycle;town.traffic.splice(1,town.traffic.length-1,...next);
+        town.cycle=cycle;town.traffic.splice(1,events,...next);
       }
     }
     for(let i=1;i<town.traffic.length;i++){
       const o=town.traffic[i];
-      if(o.model==='broken')continue;
+      if(o.model==='broken'||o.model==='coach')continue;
       const speed=o.model==='tractor'?o.z>362||o.z<175?1.82:3.9:.79;
       const aim=farmPath(o,i,o.path+dt*speed);
       if(FleetRules.canMoveTraffic(s,w,o,aim))Object.assign(o,aim,{speed,travel:o.travel+dt*speed});
       else o.speed=0;
     }
     updateSignals(s,w);
+    driveExpress(s,w,dt,players);
     if(bus.wait>0){bus.wait=Math.max(0,bus.wait-dt);return;}
     const target=bays[bus.next],dist=target-bus.path+(target<=bus.path?length:0);
     let limit=Math.min(8.7,yieldSpeed(s,w,bus));
@@ -537,12 +763,19 @@
       advance(s,w,dt,players);
     }
     const p=s.player;
+    if(p.townSeat){
+      p.heading=Number.isFinite(input.yaw)?input.yaw:p.heading;
+      p.moving=p.sprinting=s.crouched=false;return true;
+    }
+    if(!s.drive?.id&&!p.bus&&!p.leisure&&!p.flat&&p.z>=63&&p.z<79&&Math.abs(p.x-386)<(p.z>69?1.1:3.84)){
+      p.lookout=true;p.lift=.09+4.4*clamp((79-p.z)/10,0,1);
+    }else if(p.lookout){p.lift=0;delete p.lookout;}
     if(!p.bus&&!p.flat)return false;
     s.crouched=false;
     const yaw=Number.isFinite(input.yaw)?input.yaw:p.heading;
     p.heading=yaw;
     if(p.bus){
-      const bus=s.town.traffic[0];
+      const bus=p.express?coachOf(s.town):s.town.traffic[0];
       seat(s,bus);
       if(bus.wait>0&&p.busExit){
         const result=leave(s,w,bus);

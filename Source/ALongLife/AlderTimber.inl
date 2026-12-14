@@ -300,7 +300,7 @@ void RoadsideLakes(){
             const double H=R.FRandRange(7.5f,15.f);
             WindbreakTree(B,Foot(P.X,P.Y,-.16),H,R,K%3!=L%3,K%4==0);
             Thicket(B,P,Shrubs,4);
-            SolidTrees.Add(FVector(P.X,P.Y,.014*H));
+            TreeTrunk(FVector(P.X,P.Y,.014*H));
         }
         auto* Bank=Emit(B);Bank->SetCullDistance(67000.f);Bank->SetCastShadow(false);
         if(!B.Sections[Alder].I.IsEmpty())BirchGroves.Add(Bank);
@@ -332,7 +332,7 @@ void CountryGroves(){
             if(I%4==0)WindbreakTree(Grove,BasePoint,H,R,I%3!=0,I%8==0);
             else BackTree(Grove,BasePoint,H,Phi,I%3!=0);
             if(I%3==0)Thicket(Grove,BasePoint,Shrubs,6);
-            SolidTrees.Add(FVector(X,Y,.014*H));
+            TreeTrunk(FVector(X,Y,.014*H));
             if(I%2==0){
                 const double U=X+1.,V=Y+.15;
                 GroundPlant(Grove,FVector(U,V,SurfaceHeight(U,V)-.012),R,true);

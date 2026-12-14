@@ -227,7 +227,7 @@
     poi('troitsk',103,-65,'Троицк · водонапорная башня');
     // Roadside service areas have open bays and a separate exit.
     road(0,290,15,320);road(15,320,15,390,8);road(15,390,0,420);
-    house('garageCafe',27,345,12,16,4);
+    if(!globalThis.Town)house('garageCafe',27,345,12,16,4); // Town supplies the walk-in dining room.
     for(const [x,z] of [[0,349],[-1570,-186]]){
       road(x,z-51,x-17,z-29,8);road(x-17,z-29,x-17,z+29,8);road(x-17,z+29,x,z+51,8);
       for(const row of [-1,1])for(const dx of [27,33,45])house('parkedSemi',x-dx,z+row*16,2.52,16.3,4);
@@ -278,7 +278,7 @@
     // both lanes, with exactly the same abutments as in AlderCrossing.
     for(const side of [-1,1])box(-520+4.08*side,804,.26,51.4);
     for(let i=-15;i<=5;i++){
-      if(!i)continue;
+      if(!i||i===-9)continue;
       const x=-520+i*10;
       box(x,804+5*Math.sin((x+520)*.042),10.02,16);
     }
@@ -368,14 +368,15 @@
 
     poi('chapel',175,-70,'Старый посад');
     // Truck stops, repair works and landmarks on the outer loop.
-    house('motel',1632,845,21,11,6.5);house('garageCafe',1651,845,12,16,4);
+    if(!globalThis.Town)house('motel',1632,845,21,11,6.5);
+    house('garageCafe',1651,845,12,16,4);
     house('garages',1645,889,22,6,3);
     road(1602,782,1632,811,7);road(1632,811,1667,811,7);
     road(1667,811,1667,915,7);road(1667,915,1627,950,7);
     road(1632,864,1667,864,7);
     poi('motel',1632,861,'Мотель «Южный»');
-    house('ruin',-385,1047,28,12,8);house('ruin',-425,1036,32,14,12);
-    house('tower',-471,1037,5,5,20);poi('ruin',-402,1054,'Старая фабрика');
+    house('ruin',-458,1053,28,12,8);house('ruin',-453,1072,32,14,12);
+    house('tower',-471,1037,5,5,20);poi('ruin',-452,1062,'Старая фабрика');
     house('panel',-701,-1012,27,9,15);house('panel',-742,-1012,31,9,15);
     house('garages',-738,-1026,24,7,3);
     house('chapel',409,-1468,9,14,10);
