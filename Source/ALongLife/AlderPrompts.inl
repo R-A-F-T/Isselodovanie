@@ -122,7 +122,7 @@ void AAlderController::ApplyPreset(int32 Choice){
         Distance->Set(Quality==0?.72f:Quality==1?1.f:1.24f,ECVF_SetByCode);
     if(GConfig){
         GConfig->SetInt(TEXT("Ural.Video"),TEXT("Profile"),Quality,GGameUserSettingsIni);
-        GConfig->SetInt(TEXT("Ural.Video"),TEXT("Pixels"),PixelMode,GGameUserSettingsIni);
+        GConfig->SetInt(TEXT("Ural.Video"),TEXT("PixelModeV2"),PixelMode,GGameUserSettingsIni);
         GConfig->SetBool(TEXT("Ural.Video"),TEXT("Indie"),bIndieLook,GGameUserSettingsIni);
         GConfig->Flush(false,GGameUserSettingsIni);
     }

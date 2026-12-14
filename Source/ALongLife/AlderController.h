@@ -34,7 +34,7 @@ public:
     FString ErrorText, Notice, WaypointId;
     FString InteractionHint, VehicleStatus;
     bool bHideHUD=false, bNearKnob=false;
-    int32 Quality=1, PixelMode=1;
+    int32 Quality=1, PixelMode=2;
     bool bIndieLook=true;
     void ApplyLook(bool bEnabled,int32 Pixels);
     FVector2D KnobUV=FVector2D::ZeroVector;

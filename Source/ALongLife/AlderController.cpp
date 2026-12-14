@@ -146,7 +146,7 @@ void AAlderController::BeginPlay()
         GConfig->GetBool(TEXT("Ural.Driver"),TEXT("Hints"),bCabinHints,GGameUserSettingsIni);
         GConfig->GetInt(TEXT("Ural.Video"),TEXT("Profile"),Quality,GGameUserSettingsIni);
         GConfig->GetBool(TEXT("Ural.Video"),TEXT("Indie"),bIndieLook,GGameUserSettingsIni);
-        GConfig->GetInt(TEXT("Ural.Video"),TEXT("Pixels"),PixelMode,GGameUserSettingsIni);
+        GConfig->GetInt(TEXT("Ural.Video"),TEXT("PixelModeV2"),PixelMode,GGameUserSettingsIni);
         PixelMode=FMath::Clamp(PixelMode,0,2);
     }
     ApplyPreset(Quality);
