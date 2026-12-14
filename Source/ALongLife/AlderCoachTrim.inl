@@ -1,9 +1,11 @@
 // Occupied cars have their own close-range details. The cheap NPC rig still
 // uses the two axles and one body from the catalogue.
 {
-    const bool Touring=Site.Sub==TEXT("bmw"),Jzx=Site.Sub==TEXT("mark2");
-    const bool Sport=Touring||Jzx||bSky;
-    const auto Black=Ink(0x141619),Polished=Ink(0xBDC3BE),Leather=Ink(Jzx?0x4C4036:0x28282A);
+    const bool Touring=Site.Sub==TEXT("bmw")||Site.Sub==TEXT("e39");
+    const bool Jzx=Site.Sub==TEXT("mark2")||Site.Sub==TEXT("chaser");
+    const bool RallyCabin=Site.Sub==TEXT("impreza");
+    const bool Sport=Touring||Jzx||bSky||RallyCabin;
+    const auto Black=Ink(0x141619),Polished=Ink(0xBDC3BE),Leather=Ink(RallyCabin?0x29354A:Jzx?0x4C4036:0x28282A);
     const auto Walnut=Ink(Jzx?0x885B36:0x5D3927),Plastic=Ink(D.Van?0x43463D:0x383B3E);
     const auto Bright=Ink(0xE0D9C2),Bronze=Ink(0xBA7D34);
     FBatch Fascia;
@@ -40,7 +42,8 @@
             Fascia.Rod(Rust,Edge(I,.071),Edge(I+1,.071),.004,.004,5,Leather);
         }
         const double Depth=HubY-.142;
-        Fascia.Box(Sport?Board:Rust,{GloveX,Depth,HubZ+.052},{.412,.025,.048},Sport?Walnut:Plastic);
+        const bool Veneer=(Sport&&!RallyCabin)||Site.Sub==TEXT("w140")||Site.Sub==TEXT("gaz24")||Site.Sub==TEXT("vaz2106");
+        Fascia.Box(Veneer?Board:Rust,{GloveX,Depth,HubZ+.052},{.412,.025,.048},Veneer?Walnut:Plastic);
         for(double K:{-.022,.022})
             Fascia.Box(Zinc,{GloveX,Depth+.014,HubZ+.052+K},{.412,.006,.003},Polished);
         for(int J=0;J<3;J++){
@@ -67,7 +70,7 @@
         };
         for(int I=0;I<40;++I){
             const double R=Sport?.019:.015;
-            Wheel.Rod(Rust,Rim(I),Rim(I+1),R,R,8,I==9&&Touring?Bronze:Leather);
+            Wheel.Rod(Rust,Rim(I),Rim(I+1),R,R,8,(I==9&&Touring)||(RallyCabin&&(I==9||I==10))?Bronze:Leather);
             if(Sport&&I%2==0)Wheel.Rod(Canvas,Rim(I,.011)+Normal*.015,Rim(I+1,.011)+Normal*.015,
                 .0016,.0016,4,Jzx?Bronze:Ink(0x9E3F37));
         }
@@ -240,8 +243,10 @@
         Bass.Box(Canvas,{0,0,.142},{.54,.259,.284},Black);
         Bass.Rod(Rust,{0,.125,.14},{0,.145,.14},.134,.129,20,Trim);
         Bass.Rod(Zinc,{0,.145,.14},{0,.148,.14},.126,.122,20,Steel);
-        Bass.Rod(Rust,{0,.148,.14},{0,.149,.14},.113,.113,20,Black);
-        Bass.Rod(Canvas,{0,.149,.14},{0,.162,.14},.047,.031,14,Leather);
+        FBatch ConeMesh;
+        ConeMesh.Rod(Rust,{0,.149,.14},{0,.16,.14},.111,.087,20,Black);
+        ConeMesh.Rod(Canvas,{0,.158,.14},{0,.173,.14},.047,.031,14,Leather);
+        PartAt(TEXT("woofer_cone"),ConeMesh,{74.-D.HalfLength,-30.,D.CargoHeight()+1.})->SetCullDistance(1300.f);
         Bass.Rod(Rust,{.195,.132,.14},{.195,.155,.14},.036,.031,10,Trim);
         Bass.Rod(Rust,{.195,.155,.14},{.195,.156,.14},.027,.027,10,Black);
         for(int I=0;I<6;I++){

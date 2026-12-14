@@ -147,9 +147,9 @@
     const quit=opt('leave','Закончить игру');
     if(p.leisureSeat)return [opt('leave','Встать'),...(p.leisureSeat==='sofa'?[radio]:[])];
     if(key==='pit-in')return [opt('leave','Выйти из ямы'),opt('check','Осмотреть днище')];
-    if(key==='cold')return g.fridge?[opt('mors','Взять холодный морс'),opt('water','Взять воду'),opt('fridge','Закрыть дверцу')]:[opt('fridge','Открыть холодильник')];
-    if(key==='radio')return [radio];
-    if(key==='sofa')return [opt('sofa','Сесть на диван'),radio];
+    if(key==='cold')return g.fridge?[opt('mors','Взять холодный морс'),opt('water','Взять воду'),opt('pelmeni','Пельмени со сметаной'),opt('cutlet','Котлета с пюре'),opt('fridge','Закрыть дверцу')]:[opt('fridge','Открыть холодильник')];
+    if(key==='radio')return [radio,opt('tea','Заварить чай'),opt('noodles','Залить кипятком лапшу')];
+    if(key==='sofa')return [opt('sofa','Сесть на диван'),opt('nap','Прилечь на диван'),radio];
     if(key==='pit')return [opt('pit','Спуститься в яму · W/S — вдоль машины')];
     if(key==='dacha'){
       const list=[opt('decor','Отделка · '+['Гжель','Рябина','Лён'][g.decor]),opt('lights',g.lights?'Погасить гирлянду':'Зажечь гирлянду'),opt('flowers',g.flowers?'Убрать кашпо':'Повесить кашпо')];
@@ -266,10 +266,22 @@
     const key=id.slice(3),c=t.owner?g.camps.find(a=>a.owner===t.owner):null;
     const free=([x,z])=>!others.some(q=>close(q.player,x,z,.64));
     if(key==='leave')return release(s,w);
+    if(key==='nap'){
+      if(others.some(q=>['sofa','nap'].includes(q.player.leisureSeat)))return no('Диван занят.');
+      lock(s,'sit',t.name,10.87,84.62,0);
+      p.leisureSeat='nap';p.lift=-.39;return ok('E — встать');
+    }
+    if(key==='sofa'&&others.some(q=>q.player.leisureSeat==='nap'))return no('Здесь спят.');
+    if(key==='tea'||key==='noodles'){
+      if(!Things.add(s,key))return no('Нет места в рюкзаке.');
+      Things.item(s,w,'hold',s.bag[s.bag.length-1].uid);
+      return ok(key==='tea'?'Чай в подстаканнике.':'Лапша готова, осторожно, горячо!');
+    }
     if(key==='radio'){
       g.radio=(g.radio+1)%3;return ok(['Тихо.','Радио двора','Кассета «Лето 2012»'][g.radio]);
     }
-    if(key==='fridge'){g.fridge=!g.fridge;return ok(g.fridge?'Морс и вода на нижней полке.':'Закрыто.');}
+    if(key==='fridge'){g.fridge=!g.fridge;return ok(g.fridge?'Напитки внизу, обед на верхней полке.':'Закрыто.');}
+    if(key==='cutlet'||key==='pelmeni')return Things.add(s,key)?ok('Обед в сумке.'):no('Нет места в сумке.');
     if(key==='water'||key==='mors')return Things.add(s,key)?ok('Напиток в сумке.'):no('Нет места в сумке.');
     if(key==='pit'){
       if(others.some(q=>q.player.leisure==='pit-in'||q.drive.id&&close(q.player,15.23,85.85,4)))return no('Яма занята.');

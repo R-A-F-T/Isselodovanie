@@ -15,7 +15,9 @@
         const FVector Exterior=FVector(PaneRise,0,D.WindRake).GetSafeNormal();
         for(int J=0;J<=Rows;++J)for(int I=0;I<=Cols;++I){
             const double U=I/double(Cols),V=J/double(Rows);
-            const double Across=(2.*U-1.)*D.HalfWidth*(.921-.126*V);
+            const double Across=(2.*U-1.)*(bFreight?
+                (Site.Sub==TEXT("zil130")?93.:Site.Sub==TEXT("gazelle")?88.:114.)-1.9*V:
+                D.HalfWidth*(.921-.126*V));
             const double Height=GlassSpan;
             const double Grain=Freeze.FRandRange(0.f,1.f);
             const auto Node=AlderWiper::Sample(U,V,Across,Height,D.HalfWidth,Grain);
@@ -55,7 +57,8 @@
         const auto* Anchor=Rig.Pivots.Find(Key);
         if(!WindowPart||!Anchor)continue;
         const auto* Rear=Rig.Pivots.Find(Left?TEXT("window_rl"):TEXT("window_rr"));
-        const double Span=Back?.76:Rear?(Anchor->X-Rear->X)*.01:bSky?1.22:1.04;
+        const double Span=bFreight?Front-(Site.Sub==TEXT("paz")?2.092:D.CabRear*.01+.11):
+            Back?.76:Rear?(Anchor->X-Rear->X)*.01:bSky?1.22:1.04;
         if(Span<.45)continue;
         FBatch Rime;
         auto SidePoint=[&](double U,double V){
@@ -81,6 +84,8 @@
         Crystals->SetMaterial(Glass,SnowLayer.Frost);Crystals->SetVisibility(false);
         SnowLayer.Side[K]=Crystals;
     }
+    const bool LongHood=Site.Sub==TEXT("zil130");
+    const double DropAtNose=LongHood?.298:Site.Sub==TEXT("gazelle")?.222:.062;
     auto SnowCap=[&](USceneComponent* Parent,double A,double B,double HalfSpan,double Crown,bool Bonnet){
         FBatch Sheet;
         // A wind-scoured lip, ridges across the centre and a roll at the
@@ -94,7 +99,7 @@
             const double Depth=Bonnet?.047:.079;
             const double Micro=.004*FMath::Sin(I*3.1+J*2.7)+.004*FMath::Cos(I*.86-J*4.1);
             return FVector(U*HalfSpan*(.98-.064*FMath::Square(2.*V-1.)),-X,
-                Depth+Micro+Curl-Crown*Seam-Edge*Depth*.69-(Bonnet?.062*V:0.));
+                Depth+Micro+Curl-Crown*Seam-Edge*Depth*.69-(Bonnet?DropAtNose*V:0.));
         };
         for(int I=0;I<14;++I)for(int J=0;J<10;++J){
             const FVector A0=DriftPoint(I,J),A1=DriftPoint(I+1,J),A2=DriftPoint(I+1,J+1),A3=DriftPoint(I,J+1);
@@ -112,10 +117,12 @@
         Layer->SetCastShadow(false);Layer->SetVisibility(false);
         return Layer;
     };
-    const double BackEdge=D.Van||D.Niva?-L+.18:bSky?-.71:-.91;
-    SnowLayer.Roof=SnowCap(Rig.Root,BackEdge,Front-D.WindRake*.01-.052,W-.111,.038,false);
+    const double BackEdge=D.CabRear>0.?D.CabRear*.01+.03:Site.Sub==TEXT("niva21213")?-1.31:
+        Site.Sub==TEXT("oka")?-1.16:Site.Sub==TEXT("w140")?-1.07:Site.Sub==TEXT("impreza")?-.79:
+        Site.Sub==TEXT("chaser")?-.81:D.Van||D.Niva?-L+.18:bSky?-.71:-.91;
+    SnowLayer.Roof=SnowCap(Rig.Root,BackEdge,Front-D.WindRake*.01-.052,LongHood?.965:W-.111,.038,false);
     if(auto* const* HoodPart=Rig.Parts.Find(TEXT("hood"))){
         const double Span=L-.062-Rig.Pivots.FindChecked(TEXT("hood")).X*.01;
-        if(Span>.29)SnowLayer.Bonnet=SnowCap(*HoodPart,.017,Span,W-.11,.016,true);
+        if(Span>.29)SnowLayer.Bonnet=SnowCap(*HoodPart,.017,Span,LongHood?.539:W-.11,.016,true);
     }
 }

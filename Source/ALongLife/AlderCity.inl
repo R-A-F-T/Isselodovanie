@@ -442,8 +442,14 @@ void PosadFacade(const FUrbanBlock& H,int Number,FBatch (&Lights)[6]){
         Batch.Quad(M,Q-U-V,Q+U-V,Q+U+V,Q-U+V,{0,Facing,0},Ink(Colour));
     };
     if(H.Lobby){
-        Box(Concrete,0,0,(Roof+2.78)*.5,W,D,Roof-2.78,Body);
-        Box(Concrete,0,-2.325,1.181,W,5.35,3.2,Body);
+        // A continuous shaft and glazed landings, not a solid block on
+        // top of the lobby. Centre and clearances match posad.tick.
+        Box(Concrete,0,-3.48,Roof*.5-.19,W,3.04,Roof+.38,Body);
+        for(double K:{-1.,1.}){
+            Box(Concrete,K*(W*.5+1.52)*.5,-.805,1.181,W*.5-1.52,2.31,3.2,Body);
+            Box(Concrete,K*(W*.5+1.52)*.5,1.52,(Roof+2.78)*.5,W*.5-1.52,6.96,Roof-2.78,Body);
+        }
+        TowerLift(P,H.X>360.?1:0);
         Box(Concrete,-(W*.5+7.2)*.5,2.675,1.181,W*.5-7.2,4.65,3.2,Body);
         Box(Concrete,(W*.5+1.52)*.5,2.675,1.181,W*.5-1.52,4.65,3.2,Body);
         Box(Concrete,-3.99,4.91,1.181,6.42,.18,3.2,Body);
@@ -464,10 +470,11 @@ void PosadFacade(const FUrbanBlock& H,int Number,FBatch (&Lights)[6]){
             Box(Concrete,0,Y+Face*.02,Pitch*J+.193,W+.14,.108,Flats?.088:.195,Flats?Weathered:Trim);
         for(int I=0;I<Bays;I++){
             const double X=(I+.5)*Bay-.5*W;
-            if(Flats&&I)Sheet(B,Concrete,P+FVector(X-.5*Bay,Y+Face*.022,Roof*.5),.041,Roof-.17,Face,0x878478);
+            if(Flats&&I&&!(H.Lobby&&Face>0.&&FMath::Abs(X-.5*Bay)<1.50))Sheet(B,Concrete,P+FVector(X-.5*Bay,Y+Face*.022,Roof*.5),.041,Roof-.17,Face,0x878478);
             for(int J=0;J<H.Floors;J++){
                 const int Spec=(I*51+J*37+Number*23+(Face>0?5:0));
                 if(Face==S&&J==0&&FMath::Abs(X)<2.64)continue;
+                if(H.Lobby&&Face>0.&&FMath::Abs(X)<2.)continue;
                 const double Z=J*Pitch+Pitch*.575;
                 const double PaneWidth=Arcade?Bay-.121:Brick?1.47:1.763,PaneHeight=Arcade?2.88:Brick?1.948:1.531;
                 const auto Q=P+FVector(X,Y,Z);
@@ -477,6 +484,15 @@ void PosadFacade(const FUrbanBlock& H,int Number,FBatch (&Lights)[6]){
                 if(Spec%5<3)Sheet(Lights[Spec%6],Glass,Q+Out*.055,PaneWidth,PaneHeight,Face,Spec%4?0xFFD9A2:0xECDDC2);
                 Sheet(B,Zinc,Q+Out*.06+FVector(.169,0,0),.058,PaneHeight,Face,Trim);
                 Sheet(B,Zinc,Q+Out*.061+Lift(PaneHeight*.235),PaneWidth,.058,Face,Trim);
+                if(Flats&&J>0&&Spec%5<3&&Spec%4==1)Neighbour(Details,Q,Face,Spec);
+                if(Flats&&J>0&&Spec%4==3){
+                    const auto Drapes=Ink(Spec%3?0xB0A796:0xA48479);
+                    for(double K:{-1.,1.}){
+                        const auto Cross=Q+Out*.069+FVector(K*PaneWidth*.5,0.,0.);
+                        Details.Quad(Canvas,Cross+Lift(.725),Cross-Lift(.725),
+                            Cross+FVector(-K*.15,0,-.725),Cross+FVector(-K*.396,0,.725),Out,Drapes);
+                    }
+                }
                 if((Flats||Brick)&&J<5&&((I+1)%4!=2||!J)){
                     const auto Sill=Q+Out*.132-Lift(PaneHeight*.5+.035);
                     Details.Box(Zinc,Sill,{PaneWidth+.203,.22,.059},Ink(0xA9A498));
@@ -515,6 +531,16 @@ void PosadFacade(const FUrbanBlock& H,int Number,FBatch (&Lights)[6]){
                         const auto C=Mat+Out*.017+FVector(K*.426,0,0);
                         const auto U=FVector(.179,0,0),V=Lift(.292);
                         Details.Quad(Canvas,C-U,C+V,C+U,C-V,Out,Ink(0xDFBA7A));
+                    }
+                }
+                if(Spec%3&&Spec%8==4){
+                    // Two winter tyres and a tied-up pair of cross-country skis.
+                    for(double K:{-.63,.61}){
+                        const auto Ski=Q+Out*.886+FVector(K,0,-.63);
+                        Details.Rod(Oxide,Ski,Ski+FVector(.15,0,1.78),.049,.042,4,Ink(0xB97534));
+                        Details.Rod(Oxide,Ski+FVector(.15,0,1.78),Ski+FVector(.211,0,1.86),.042,.016,4,Ink(0xBC8948));
+                        Details.Rod(Canvas,Ski+Out*.036+Lift(.677),Ski+Out*.188+Lift(.677),.316,.316,12,Ink(0x262727));
+                        Details.Rod(Zinc,Ski+Out*.176+Lift(.677),Ski+Out*.194+Lift(.677),.167,.167,12,Ink(0x8D9393));
                     }
                 }
                 if(Spec%4==1){
@@ -788,8 +814,8 @@ void UpdateCity(const JPtr& State){
     for(auto* M:Icicles)Show(M,Winter);
     for(auto* M:VehicleSnow)Show(M,Winter);
     const bool Celebrating=Flag(Obj(State,TEXT("settings")),TEXT("newYear"));
-    Show(Festival,Celebrating);Show(Baubles,Celebrating);
-    Show(FestiveLight,Celebrating&&FMath::Square(X-270.)+FMath::Square(Y+77.)<40.*40.);
+    Show(Festival,Celebrating);Show(Baubles,Celebrating&&Supply);
+    Show(FestiveLight,Celebrating&&Supply&&FMath::Square(X-270.)+FMath::Square(Y+77.)<40.*40.);
     const double ShopRange=FMath::Square(X-168.)+FMath::Square(Y+71.7);
     Show(KioskLight,Supply&&ShopRange<23.*23.);
     const double YardRange=FMath::Square(X+19.)+FMath::Square(Y-68.52);
@@ -970,9 +996,7 @@ void GuestFlat(FBatch& B,FVector P,bool West){
     Part(Concrete,-1.52,2.27,2.548,.161,1.711,.512,Green);
     for(double Y:{1.412,3.141})Part(Board,-1.52,Y,1.181,.17,.091,2.364,WoodTone);
     Part(Oxide,1.502,2.505,.728,.043,4.484,1.461,Green);
-    for(int I=0;I<6;I++)Part(Concrete,0,1.466-.2*I,.135+.141*I,2.88,.216,.239,Cream);
-    Part(Oxide,0,.387,1.813,1.176,.115,1.991,Ink(0x56574B));
-    Part(Zinc,.417,.477,1.724,.061,.099,.302,Ink(0xCAAF69));
+    Part(Concrete,0,1.12,.031,2.84,.98,.061,Ink(0x787970));
     for(int I=0;I<5;I++)for(int J=0;J<3;J++){
         const double Y=1.928+.467*I,Z=1.192+.269*J;
         Part(Zinc,1.404,Y,Z,.197,.445,.255,Ink(West?0x709397:0x8A887B));

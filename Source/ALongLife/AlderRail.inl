@@ -12,9 +12,9 @@ void ResetRail(){
 static double TrackHeight(double X){
     return 6.728+7.86*Ease(-270.,86.,X);
 }
-void RailCar(int Index){
+void RailCar(int Index,bool Electric){
     FBatch B;
-    const bool Engine=Index==0,Passenger=Index%4==1;
+    const bool Engine=Index==0,Passenger=Electric;
     auto Block=[&](int Material,double X,double Y,double Z,double W,double D,double H,uint32 RGB){
         B.Box(Material,FVector(X,Y,Z),FVector(W,D,H),Ink(RGB));
     };
@@ -29,7 +29,23 @@ void RailCar(int Index){
             Block(Zinc,X+Axle,Side*1.17,.54,.42,.23,.38,0x595346);
         }
     }
-    if(Engine){
+    if(Electric&&(Engine||Index==9)){
+        const double Face=Engine?1.:-1.;
+        Block(Oxide,0,0,2.52,13.23,2.97,2.73,0x386350);
+        Block(Zinc,0,0,3.98,13.31,2.88,.27,0x98918B);
+        Block(Oxide,Face*5.54,0,2.48,2.51,2.98,2.65,0xAC4731);
+        Block(Paper,Face*6.842,0,2.43,.101,2.9,.26,0xF5DFB3);
+        Block(Glass,Face*6.89,0,3.74,.07,.63,.24,0xECCE8D);
+        Block(Rust,Face*6.81,0,1.31,.23,2.93,.36,0x222326);
+        for(double S:{-1.,1.}){
+            Block(Glass,Face*6.83,S*.656,3.12,.08,1.19,.87,0x51616A);
+            Block(Glass,Face*6.87,S*1.17,1.98,.08,.23,.22,Engine?0xFFF2C4:0xDA5831);
+            Block(Glass,Face*5.81,S*1.51,3.03,1.46,.04,.89,0x424B4E);
+            Block(Paper,0,S*1.5,2.43,13.46,.04,.26,0xF0D8AD);
+            Block(Zinc,Face*3.95,S*1.54,2.36,1.21,.06,2.23,0x768882);
+            for(int I=0;I<7;++I)Block(Glass,Face*(-5.37+1.23*I),S*1.54,3.,.97,.06,.88,I%4?0x3D535D:0xB49E73);
+        }
+    }else if(Engine){
         Block(Oxide,0,0,2.16,13.22,2.97,2.09,0x276453);
         Block(Oxide,5.02,0,3.36,3.25,2.76,1.88,0x4C8D6C);
         Block(Glass,6.664,0,3.54,.084,2.45,.84,0x476071);
@@ -50,6 +66,14 @@ void RailCar(int Index){
         Block(Zinc,0,0,3.95,13.33,2.91,.26,0xAAA9A8);
         for(double S:{-1.,1.}){
             Block(Paper,0,1.499*S,2.183,13.26,.04,.32,0xCEBA91);
+            if(Index%2==1){
+                Block(Rust,-2.62,S*.52,4.24,2.19,.14,.12,0x51413B);
+                const FVector Shoe(-2.41,S*.39,5.51),Elbow(-1.12,S*.46,4.93);
+                if(S>0.)B.Rod(Zinc,Shoe,{-2.41,-.39,5.51},.041,.041,5,Ink(0x494945));
+                B.Rod(Rust,{-3.44,S*.52,4.28},Elbow,.057,.044,5,Ink(0x98442F));
+                B.Rod(Zinc,Elbow,Shoe,.043,.039,5,Ink(0x4F5047));
+                B.Rod(Zinc,Shoe,{-2.41,S*.93,5.51},.041,.041,5,Ink(0x494945));
+            }
             for(double X:{5.88,-5.88})Block(Oxide,X,1.49*S,2.39,1.06,.08,2.36,0xB9AA88);
             for(int I=0;I<9;I++){
                 Block(Glass,-4.78+1.195*I,1.505*S,2.97,.91,.08,.86,I%3?0x3D535D:0xA29B7C);
@@ -87,6 +111,20 @@ void BuildRail(){
                 const double Mid=Side*.76;
                 Track.Quad(Zinc,P(X,Mid-.066,0),P(X+4,Mid-.066,0),P(X+4,Mid+.066,0),P(X,Mid+.066,0),FVector::UpVector,Ink(0xA5917E));
                 Track.Quad(Rust,P(X,Mid,.0),P(X+4,Mid,.0),P(X+4,Mid,-.095),P(X,Mid,-.095),FVector(0,Side,0),Ink(0x765040));
+            }
+            // The messenger sags between poles. Droppers keep the lower
+            // contact wire level with the pantograph along the grade.
+            if(I%3==0){
+                auto Slack=[](int J){const double T=(J%12)/12.;return 6.84-2.27*T*(1.-T);};
+                Track.Rod(Rust,P(X,0,5.55),P(X+12.,0,5.55),.028,.028,4,Ink(0x41392D));
+                Track.Rod(Zinc,P(X,0,Slack(I)),P(X+12.,0,Slack(I+3)),.021,.021,4,Ink(0x423D3B));
+                Track.Rod(Zinc,P(X,0,5.55),P(X,0,Slack(I)),.015,.015,4,Ink(0x635E53));
+                if(I%12==0&&FMath::Abs(X+520.)>8.&&FMath::Abs(X-124.)>12.){
+                    Track.Rod(Concrete,P(X,-1.89,-.27),P(X,-1.89,7.36),.152,.097,6,Ink(0x9C927E));
+                    Track.Rod(Zinc,P(X,-1.89,6.83),P(X,.44,6.83),.071,.046,5,Ink(0x56514C));
+                    Track.Rod(Zinc,P(X,-1.89,5.27),P(X,-.32,6.83),.053,.052,5,Ink(0x56514C));
+                    SolidTrees.Add(FVector(X,-456.89,.144));
+                }
             }
             if(FMath::Abs(X+522.)<6.)continue;
             Track.Quad(Rock,P(X,-1.78,-.108),P(X,1.78,-.108),P(X+4,1.78,-.108),P(X+4,-1.78,-.108),FVector::UpVector,Ink(0x685F54));
@@ -128,7 +166,7 @@ void BuildRail(){
         CrossingRed[Index]->SetCastShadow(false);
     }
     Emit(Signal)->SetCullDistance(32000.f);
-    for(int I=0;I<10;I++)RailCar(I);
+    for(int I=0;I<20;I++)RailCar(I%10,I>=10);
 }
 void UpdateRail(double Elapsed,const FVector& Position){
     // Identical movement on all clients. No replicated bones or free-running
@@ -145,8 +183,9 @@ void UpdateRail(double Elapsed,const FVector& Position){
     }
     for(int I=0;I<RailCars.Num();I++){
         auto* Coach=RailCars[I];
-        const double X=Cab-7.-I*14.;
-        const bool Show=X>=-1150.&&X<=434.&&FMath::Square(X-Position.X)+FMath::Square(Position.Y+455.)<FMath::Square(700.);
+        const double X=Cab-7.-(I%10)*14.;
+        const bool Commuter=FMath::Fmod(Elapsed,170.)>=85.;
+        const bool Show=((I>=10)==Commuter)&&X>=-1150.&&X<=434.&&FMath::Square(X-Position.X)+FMath::Square(Position.Y+455.)<FMath::Square(700.);
         if(Show!=Coach->IsVisible())Coach->SetVisibility(Show);
         if(!Show)continue;
         const double Rise=(TrackHeight(X+7.)-TrackHeight(X-7.))/14.;

@@ -57,6 +57,7 @@ class Movie
     std::vector<Byte> Data;
     Word Media=0;
     bool Done=false;
+    int DurationLimit=Limit;
     void U16(Word V){Data.push_back(Byte(V>>8));Data.push_back(Byte(V));}
     void U32(Word V){U16(V>>16);U16(V);}
     void Four(const char (&Code)[5]){Data.insert(Data.end(),Code,Code+4);}
@@ -103,7 +104,7 @@ class Movie
         End(Table);
     }
 public:
-    Movie()
+    explicit Movie(bool Dash=false):DurationLimit(Dash?30000:Limit)
     {
         Data.reserve(2*1024*1024);Samples.reserve(MaxFrames);
         const auto Type=Begin("ftyp");Four("qt  ");U32(0);Four("qt  ");End(Type);
@@ -113,7 +114,7 @@ public:
     bool Full()const{return Samples.size()>=MaxFrames;}
     bool Add(const Byte* Jpeg,std::size_t Size,int Millis)
     {
-        if(Done||Full()||!Jpeg||Size<4||Size>1024*1024||Millis<0||Millis>=Limit)return false;
+        if(Done||Full()||!Jpeg||Size<4||Size>1024*1024||Millis<0||Millis>=DurationLimit)return false;
         if(Data.size()+Size>24*1024*1024||Jpeg[0]!=255||Jpeg[1]!=216||
            Jpeg[Size-2]!=255||Jpeg[Size-1]!=217)return false;
         if(!Empty()&&Word(Millis)<=Samples.back().Start)return false;
@@ -127,7 +128,7 @@ public:
         Done=true;
         if(Empty()){Data.clear();return Data;}
         const auto Minimum=Samples.back().Start+1;
-        const Word Duration=Millis>=Limit?Word(Limit):Millis<int(Minimum)?Minimum:Word(Millis);
+        const Word Duration=Millis>=DurationLimit?Word(DurationLimit):Millis<int(Minimum)?Minimum:Word(Millis);
         End(Media);
         const auto MovieAtom=Begin("moov");
         const auto Header=Begin("mvhd");

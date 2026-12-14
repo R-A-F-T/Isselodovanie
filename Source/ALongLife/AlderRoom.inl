@@ -72,7 +72,11 @@ void AAlderController::ServerSendControls_Implementation(int32 Sequence,int32 Bi
 void AAlderController::ServerRequestAction_Implementation(const FString& Kind,const FString& A,const FString& B)
 {
     const double Now=FPlatformTime::Seconds();
-    if(PeerId.IsEmpty()||Kind.Len()>12||A.Len()>48||B.Len()>180||Now<NextCommand)return;
+    // A rapid clutch / shift / release often arrives in the same LAN packet.
+    const bool GearKey=Kind==TEXT("vehicle")&&(B==TEXT("rescue-clutch")||B==TEXT("rescue-unclutch")||
+        B==TEXT("rescue-up")||B==TEXT("rescue-down"));
+    const bool Photo=Kind==TEXT("action")&&A==TEXT("instant");
+    if(PeerId.IsEmpty()||Kind.Len()>12||A.Len()>48||B.Len()>(Photo?960:180)||(Now<NextCommand&&!GearKey))return;
     NextCommand=Now+.025;
     if(auto* Host=ListenHost()){
         const auto Answer=AsObject(Host->Call(TEXT("lifePeerAction"),{Str(PeerId),Str(Kind),Str(A),Str(B)}));

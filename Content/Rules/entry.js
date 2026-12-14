@@ -20,6 +20,9 @@
   function vehicle(s,id,part){
     if(s.player.tube||s.player.flat||s.player.bus||s.player.leisure||s.player.perch||s.player.boat||s.player.riding||s.player.transit||s.player.upstairs||s.player.relax||s.player.swimming||s.fishing?.active)
       return fail('Сначала завершите занятие.');
+    if(s.player.pit)return fail('Сначала поднимитесь из ямы.');
+    const partyBlock=globalThis.Party?.canUse(s,id,part);
+    if(partyBlock)return fail(partyBlock);
     if(part==='winter-blade'&&s.drive.id===id)return Life.interact(s,world,part,others(s));
     const targetSeat=part==='switch-seat'?(s.drive.seat==='driver'?'passenger':'driver'):
       !s.drive.id&&part==='seat'?'driver':!s.drive.id&&part==='passenger'?'passenger':'';
@@ -115,13 +118,15 @@
     return ok('Предмет у вас в руке, пока друг не нажмёт B.');
   }
   function command(s,kind,a,b){
-    if(!s||typeof a!=='string'||typeof b!=='string'||a.length>48||b.length>180)return fail('Неизвестная команда.');
+    if(!s||typeof a!=='string'||typeof b!=='string'||a.length>48||b.length>(kind==='action'&&a==='instant'?960:180))return fail('Неизвестная команда.');
     if(kind==='vehicle')return vehicle(s,a,b);
     if(kind==='item')return a==='give'?handover(s):Things.item(s,world,a,b,a==='use'?others(s):[]);
     if(kind==='action'&&a==='interact')return interact(s,b);
     if(kind==='action'&&a==='outfit'&&/^[0-3]$/.test(b)){
       s.player.outfit=Number(b);return ok('Куртка выбрана.');
     }
+    if(kind==='action'&&a==='pager')return Evening.action(s,world,b,others(s));
+    if(kind==='action'&&a==='instant')return Evening.print(s,b,others(s));
     if(kind==='action'&&a==='phone')return Outing.action(s,world,b,others(s));
     if(kind==='action'&&a==='field')return Outing.field(s,world,Number(b));
     if(kind==='action'&&a==='setting'&&s===host)return Life.setting(s,b);
@@ -138,6 +143,8 @@
     if(globalThis.WinterLife)WinterLife.view(s,state);
     if(!state.winterHint&&s.drive.id)state.cabinHint=Rescue.hint(s,world);
     Object.assign(state,Nature.view(s),Outing.view(s,world,others(s)));
+    Evening.view(s,state,world);
+    state.vehicles=FleetRules.viewVehicles(s,world);
     state.bath={...s.bath,wet:Math.max(s.bath.wet,...others(s).map(q=>q.bath.wet))};
     if(!s.tennis.active&&table(s))state.spectate=table(s).tennis;
     return {state,objective:{},near,actions:actions(s,near)};
@@ -156,7 +163,7 @@
       const tug=host.winterLife?.tug;
       const vehicles=tug?.start?host.vehicles.map(c=>c.id===tug.a||c.id===tug.b?
         {...c,tow:'',towReady:false,tension:0}:c):host.vehicles;
-      return JSON.stringify({...host,vehicles,winterLife:undefined,returns:host.returns.concat(...[...peers.values()].map(belongings))});
+      return JSON.stringify({...host,vehicles,pager:{tone:host.pager.tone,band:host.pager.band},winterLife:undefined,returns:host.returns.concat(...[...peers.values()].map(belongings))});
     },
     lifeSetSolids(solids){world.solids=solids;FleetRules.recover(host,world);},
     lifeTick(forward,strafe,yaw,sprint,crouch,seconds,handbrake=false,mouseX=0,mouseY=0,hit=false,pitch=0){
@@ -218,8 +225,9 @@
       const people=[host,...guestStates()],sender=people.find(p=>p.player.id===id);
       const levels={};
       if(sender)for(const receiver of people){
-        levels[receiver.player.id]=Outing.gain(sender,receiver);
-        if(Outing.overRadio(sender,receiver))(levels.vhf??={})[receiver.player.id]=true;
+        const otherBand=Outing.overRadio(sender,receiver)&&!Evening.sameBand(sender,receiver);
+        levels[receiver.player.id]=otherBand?0:Outing.gain(sender,receiver);
+        if(!otherBand&&Outing.overRadio(sender,receiver))(levels.vhf??={})[receiver.player.id]=true;
       }
       return levels;
     },

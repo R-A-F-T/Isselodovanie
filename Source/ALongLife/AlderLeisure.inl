@@ -106,6 +106,23 @@ void LeisureGarage(FBatch& B){
     for(int I=0;I<3;I++){
         const double H=.22+I*.44;
         Set.Block(Zinc,10.67,82.04,H,.56,.73,.02,0xB8B8AC);
+        if(I==2){
+            for(double Side:{-1.,1.}){
+                const auto Plate=Set.O+FVector(10.78,82.04+.164*Side,H+.011);
+                B.Rod(Canvas,Plate,Plate+Lift(.042),.107,.145,16,Ink(0xE2DFD1));
+                B.Rod(Canvas,Plate+Lift(.04),Plate+Lift(.045),.146,.146,16,Ink(0x607D85));
+                if(Side>0.){
+                    B.Blob(Canvas,Plate+FVector(.029,0,.056),{.082,.10,.043},Ink(0xE2C991),9,4,0.);
+                    B.Blob(Canvas,Plate+FVector(-.047,.015,.082),{.045,.077,.034},Ink(0x9C582C),9,4,0.);
+                }else for(int J=0;J<10;++J){
+                    const double T=J*.849,R=J<7?.087:.04;
+                    const auto P=Plate+FVector(R*FMath::Cos(T),R*FMath::Sin(T),J<7?.056:.077);
+                    B.Blob(Canvas,P,{.031,.033,.024},Ink(0xDBC796),8,4,0.);
+                    B.Blob(Canvas,P+Lift(.012),{.023,.014,.017},Ink(0xF5EACC),7,4,0.);
+                }
+            }
+            continue;
+        }
         for(int J=-1;J<=1;J++){
             const FVector P=Set.O+FVector(10.8,82.04+.182*J,H+.014);
             const auto Tint=Ink((I+J)%2?0x923330:0x5495AD);
@@ -141,6 +158,26 @@ void LeisureGarage(FBatch& B){
     }
     Set.Block(Zinc,11.92,89.32,1.423,.355,.039,.028,0x474846);
     Set.Pipe(Zinc,FVector(12.25,89.32,1.26),FVector(12.64,89.32,1.92),.006,0xD2CCC2);
+    // Enamel kettle, heating plate, spout and a stack of takeaway trays.
+    Set.Block(Oxide,12.96,89.33,.956,.394,.387,.054,0x354A4C);
+    Set.Block(Glass,12.96,89.131,.961,.037,.014,.017,0xFF9049);
+    Set.Pipe(Canvas,{12.96,89.33,.982},{12.96,89.33,.999},.142,0x262724,14);
+    const FVector Pot=Set.O+FVector(12.96,89.33,.995);
+    B.Rod(Zinc,Pot,Pot+Lift(.13),.128,.134,14,Ink(0xB02F23));
+    B.Rod(Zinc,Pot+Lift(.13),Pot+Lift(.193),.133,.091,14,Ink(0xC34431));
+    B.Rod(Zinc,Pot+Lift(.193),Pot+Lift(.205),.094,.071,14,Ink(0xB1B6AB));
+    B.Rod(Canvas,Pot+Lift(.202),Pot+Lift(.229),.017,.022,8,Ink(0x282E2B));
+    B.Rod(Zinc,Pot+FVector(-.115,0,.083),Pot+FVector(-.217,0,.184),.048,.023,8,Ink(0xC3BEB6));
+    for(double K:{-1.,1.})B.Rod(Zinc,Pot+FVector(0,.12*K,.134),Pot+FVector(0,.101*K,.311),.009,.008,6,Ink(0xB5B5AA));
+    B.Rod(Canvas,Pot+FVector(0,-.106,.31),Pot+FVector(0,.106,.31),.019,.019,8,Ink(0x242629));
+    for(int I=0;I<3;++I){
+        Set.Block(Paper,10.947,89.26,.959+.059*I,.18,.126,.055,0xEBE1C5);
+        Set.Block(Canvas,10.947,89.26,.974+.059*I,.184,.128,.021,0xBF4427);
+    }
+    for(int I=0;I<3;++I){
+        Set.Pipe(Glass,{11.19+.108*I,89.26,.93},{11.19+.108*I,89.26,1.04},.037,0xB3C4C9,12);
+        Set.Pipe(Zinc,{11.19+.108*I,89.26,.93},{11.19+.108*I,89.26,.995},.039,0x817E70,12);
+    }
     FBatch Dial;
     Dial.Box(Glass,FVector::ZeroVector,FVector(.247,.021,.05),Ink(0xF7AB46));Rec.Dial=LeisureMesh(Dial);
     for(int I=0;I<4;I++)Set.Pipe(Canvas,FVector(18,89.36,.06+.22*I),FVector(18,89.36,.26+.22*I),.437,0x272828,14);

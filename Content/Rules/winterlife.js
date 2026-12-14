@@ -23,22 +23,29 @@
     w.sites.push(rink,track,spot('tube',3,72,'Ватрушка у гаражей','У автомобиля удерживайте E. Прицепите ватрушку и сядьте в неё, когда друг за рулём.'));
     // Integrator history stays on the server and out of LAN snapshots.
     Object.defineProperty(s.winterLife,'sweeps',{value:[{id:'owner',next:0,capacity:80,strips:[]}]});
+    globalThis.Party?.build(s,w);
     for(const c of s.vehicles)c.plough=false;
   }
   function near(s,w){
     const g=s.winterLife,p=s.player;
+    const visit=globalThis.Party?.near(s,w,available(s));
+    if(visit)return visit;
     if(!g||s.season!=='winter')return null;
     if(p.tube){
-      const hood=g.tubes.some(a=>a.car===p.tube&&a.hood);
+      const own=g.tubes.find(a=>a.by===p.id);
+      if(own?.sofa)return {...spot('tube',p.x,p.z,'Диван'),sofa:true};
+      const hood=own?.hood;
       return {...spot('tube',p.x,p.z,hood?'Капот-санки':'Ватрушка'),hood};
     }
     if(!available(s))return null;
     if(onRink(p))return rink;
-    const tube=g.tubes.find(a=>!a.by&&dist(a,p)<1.9);
-    return tube?{...spot('tube',tube.x,tube.z,tube.hood?'Капот-санки':'Ватрушка'),car:tube.car,hood:tube.hood}:null;
+    const tube=g.tubes.filter(a=>!a.by&&dist(a,p)<1.9).sort((a,b)=>dist(a,p)-dist(b,p))[0];
+    return tube?{...spot('tube',tube.x,tube.z,tube.sofa?'Диван':tube.hood?'Капот-санки':'Ватрушка'),car:tube.car,hood:tube.hood,sofa:tube.sofa,chain:tube.chain||0}:null;
   }
   function actions(s,w,t){
     const g=s.winterLife;
+    if(t.id.startsWith('night-'))return Party.standAction(s,t);
+    if(t.sofa)return s.player.tube?[opt('off','Слезть с дивана')]:[opt('ride','Сесть на диван'),opt('untie','Убрать диван')];
     if(t.id==='winter-tube'&&t.hood)return s.player.tube?[opt('off','Слезть с капота')]:
       [opt('ride','Сесть на капот'),opt('untie','Убрать капот')];
     if(t.id==='winter-tube')return s.player.tube?[opt('off','Слезть с ватрушки')]:
@@ -47,9 +54,9 @@
     return [opt('shoot','Ударить клюшкой',reason),opt('pass','Пас низом',reason),opt('reset','Новое вбрасывание')];
   }
   function vehicle(s,w,t){
-    if(s.season!=='winter'||!s.winterLife)return [];
     const c=driver(s,t.id);
-    if(!c||s.drive.id&&s.drive.seat!=='driver')return [];
+    const more=globalThis.Party?.carMenu(s,w,c)||[];
+    if(s.season!=='winter'||!s.winterLife||!c||s.drive.id&&s.drive.seat!=='driver')return more;
     const list=[],g=s.winterLife;
     if(s.drive.id&&canPull(c)){
       const tug=g.tug;
@@ -69,10 +76,14 @@
       if(!tow){
         const reason=stopped(c)&&!c.tow&&!c.towReady&&!c.anchor&&!s.vehicles.some(v=>v.tow===c.id)?
           '':'Остановите машину и снимите трос.';
-        list.push(opt('tie','Прицепить ватрушку',reason),opt('hood','Санки из старого капота',reason));
-      }else if(!tow.by)list.push(opt('untie',tow.hood?'Убрать капот':'Убрать ватрушку'));
+        list.push(opt('tie','Прицепить ватрушку',reason),opt('hood','Санки из старого капота',reason),opt('sofa','Прицепить диван',reason));
+      }else{
+        const train=g.tubes.filter(a=>a.car===c.id);
+        if(!tow.sofa&&train.length<3&&g.tubes.length<4)list.push(opt('chain','Добавить санки в связку'));
+        if(!train.some(a=>a.by))list.push(opt('untie',tow.sofa?'Убрать диван':train.length>1?'Убрать связку':tow.hood?'Убрать капот':'Убрать ватрушку'));
+      }
     }
-    return list;
+    return list.concat(more);
   }
   function leave(s){
     const p=s.player;
@@ -85,9 +96,10 @@
     delete p.tube;p.lift=0;p.moving=false;
   }
   function action(s,w,id,others,t){
+    if(id.startsWith('winter-night-'))return Party.action(s,w,id.slice(13),others,t);
     if(s.season!=='winter')return fail('Доступно зимой.');
     const g=s.winterLife,p=s.player;
-    if(id==='winter-off'){leave(s);return ok(t.hood?'Слезли с капота.':'Слезли с ватрушки.');}
+    if(id==='winter-off'){leave(s);return ok(t.sofa?'Слезли с дивана.':t.hood?'Слезли с капота.':'Слезли с ватрушки.');}
     if(id==='winter-shoot'||id==='winter-pass'){
       const q=g.puck;
       if(!onRink(p)||dist(q,p)>1.87||s.elapsed<g.draw)return fail('Подойдите к шайбе.');
@@ -115,26 +127,38 @@
       return ok('Старт у двух оранжевых стоек на востоке, дальше по часовой стрелке.');
     }
     if(!stopped(c))return fail('Сначала остановитесь.');
-    const tube=g.tubes.find(a=>a.car===c.id);
-    if((id==='winter-tie'||id==='winter-hood')&&!tube&&!c.tow&&g.tubes.length<4){
-      const hood=id==='winter-hood',hook=c.model==='sled'?1.39:2.08;
+    const tube=g.tubes.find(a=>a.car===c.id&&(a.chain||0)===(t.chain||0));
+    if(id==='winter-chain'&&tube&&g.tubes.length<4){
+      const train=g.tubes.filter(a=>a.car===c.id);
+      const last=train[train.length-1];
+      const x=last.x-2.65*Math.sin(c.heading),z=last.z+2.65*Math.cos(c.heading);
+      if(train.length>=3||!FleetRules.clear(s,w,x,z,.81))return fail('Освободите место сзади.');
+      g.tubes.push({car:c.id,x,z,vx:0,vz:0,h:0,vh:0,by:'',hood:true,hook:0,chain:train.length,lean:0});
+      return ok('В связке санок · '+(train.length+1));
+    }
+    if((id==='winter-tie'||id==='winter-hood'||id==='winter-sofa')&&!tube&&!c.tow&&g.tubes.length<4){
+      const hood=id==='winter-hood',sofa=id==='winter-sofa',hook=c.model==='sled'?1.39:Math.max(1.7,(globalThis.AutoPark?.models[c.model]?.d||4.16)/2);
       const x=c.x-Math.sin(c.heading)*(hook+2.42),z=c.z+Math.cos(c.heading)*(hook+2.42);
-      if(!FleetRules.clear(s,w,x,z,hood?.82:.58))return fail('Сзади тесно. Подгоните машину на открытое место.');
-      g.tubes.push({car:c.id,x,z,vx:0,vz:0,h:0,vh:0,by:'',hood,hook,lean:0});
+      if(!FleetRules.clear(s,w,x,z,sofa?1.12:hood?.82:.58))return fail('Сзади тесно. Подгоните машину на открытое место.');
+      g.tubes.push({car:c.id,x,z,vx:0,vz:0,h:0,vh:0,by:'',hood,sofa,hook,lean:0});
+      if(sofa)return ok('Диван готов. Позовите пассажира!');
       if(hood)return ok('Капот на тросе. Друг может сесть сзади и рулить наклоном.');
       return ok('Готово. Друг может сесть на ватрушку сзади.');
     }
     if(id==='winter-ride'&&tube&&!tube.by&&available(s)&&dist(tube,p)<1.9){
       Things.item(s,w,'stash');s.crouched=false;
-      tube.by=p.id;p.tube=c.id;p.lift=tube.hood?-.445:-.38;
+      tube.by=p.id;p.tube=c.id;p.lift=tube.hood?-.445:tube.sofa?-.04:-.38;
+      if(tube.sofa)return ok('Диван · E слезть');
       return ok(tube.hood?'A / D — наклонить капот · E — слезть':'E — слезть с ватрушки.');
     }
     if(id==='winter-untie'&&tube&&!tube.by){
-      g.tubes=g.tubes.filter(a=>a!==tube);return ok(tube.hood?'Капот снят.':'Ватрушка убрана.');
+      if(g.tubes.some(a=>a.car===c.id&&a.by))return fail('Сначала друзья должны слезть.');
+      g.tubes=g.tubes.filter(a=>a.car!==c.id);return ok(tube.sofa?'Диван убран.':tube.hood?'Капот снят.':'Ватрушка убрана.');
     }
     return fail('Действие недоступно.');
   }
   function stepPlayer(s,w,input,dt){
+    if(globalThis.Party?.stepPlayer(s,w,input,dt))return true;
     if(!s.player.tube)return false;
     if(s.season!=='winter'){leave(s);return false;}
     const ride=s.winterLife.tubes.find(a=>a.by===s.player.id);
@@ -184,14 +208,16 @@
       const c=driver(s,t.car),rider=players.find(a=>a.player.id===t.by);
       if(!rider){t.by='';t.lean=0;}
       if(!c||c.tow||dist(t,c)>14){if(rider)leave(rider);return false;}
-      const ax=c.x-t.hook*Math.sin(c.heading),az=c.z+t.hook*Math.cos(c.heading);
+      const ahead=t.chain&&g.tubes.find(a=>a.car===t.car&&(a.chain||0)===t.chain-1);
+      const ax=ahead?ahead.x:c.x-t.hook*Math.sin(c.heading),az=ahead?ahead.z:c.z+t.hook*Math.cos(c.heading);
+      t.ax=ax;t.az=az;
       const dx=ax-t.x,dz=az-t.z,d=Math.hypot(dx,dz)||.001;
       const pull=Math.max(0,Math.min(190,(d-2.65)*165-(dx*t.vx+dz*t.vz)/d*1.6));
       const drag=Math.exp(-dt*(t.hood?.39:.63));
       const edge=t.hood&&!t.h?t.lean*Math.min(6,.52*Math.hypot(t.vx,t.vz)):0;
       t.vx=(t.vx+dt*(pull*dx-edge*dz)/d)*drag;t.vz=(t.vz+dt*(pull*dz+edge*dx)/d)*drag;
       const x=t.x+dt*t.vx,z=t.z+dt*t.vz;
-      const hit=!FleetRules.clear(s,w,x,z,t.hood?.75:.51);
+      const hit=!FleetRules.clear(s,w,x,z,t.sofa?.99:t.hood?.75:.51);
       if(!hit){t.x=x;t.z=z;}else{t.vx*= -.25;t.vz*= -.25;}
       const speed=Math.hypot(t.vx,t.vz);
       if(t.hood&&!t.h&&speed>.4){
@@ -201,7 +227,7 @@
       if(!t.h&&speed>4&&(c.snowBank>.18||Math.abs(c.bounce)>.048))t.vh=1.5+Math.min(1.7,speed*.08);
       t.vh-=9.81*dt;t.h=Math.max(0,t.h+t.vh*dt);if(!t.h)t.vh=0;
       if(rider){
-        Object.assign(rider.player,{x:t.x,z:t.z,lift:t.h-(t.hood?.445:.38),moving:false});
+        Object.assign(rider.player,{x:t.x,z:t.z,lift:t.h-(t.hood?.445:t.sofa?.04:.38),moving:false});
         if((hit&&speed>2)||speed>23||c.flipped||d>6.1){
           leave(rider);rider.player.emote='slip';rider.player.emoteEnd=s.elapsed+1.25;rider.gesture={kind:'slip',start:s.elapsed,duration:1.25};
           rider.events.push(t.hood?'Слетели с капота!':'Слетели с ватрушки!');if(rider.events.length>12)rider.events.shift();
@@ -304,6 +330,7 @@
   }
   function tick(s,w,dt,players){
     const g=s.winterLife;if(!g)return;
+    globalThis.Party?.tick(s,w,dt,players);
     for(const q of players){
       if(!q.drive.id)q.walkie=false;
       if(q.player.swingAt!==undefined&&s.elapsed-q.player.swingAt>.55)delete q.player.swingAt;
@@ -347,7 +374,7 @@
         (g.team[me]?'Синие':'Красные')+'   ·   '+g.goals.join(' : ')+'   ·   до трёх';
       if(s.player.tube)hint=g.tubes.some(t=>t.by===me&&t.hood)?'Капот   ·   A / D наклон   ·   E слезть':'Ватрушка   ·   E слезть';
       const ride=g.tubes.find(t=>t.car===s.drive.id&&t.by);
-      if(ride)hint=ride.hood?'Друг на капоте-санках':'Друг на ватрушке';
+      if(ride)hint=ride.sofa?'Друг на диване':ride.hood?'Друг на капоте-санках':'Друг на ватрушке';
       const r=g.race.find(a=>a.who===me);
       if(r)hint=(r.until?'Финиш':'Ворота '+(r.gate%8+1)+'/8  ·  Круг '+(1+Math.floor(r.gate/8))+'/3')+
         '   ·   '+g.race.map(a=>a.who+'  '+Math.round(a.points)).join(' / ');
@@ -361,7 +388,8 @@
       }
       if(s.elapsed-s.snowHit<1.8)hint='Снежок!';
     }
-    state.winterHint=hint;
+    if(s.player.tube&&g.tubes.some(t=>t.by===me&&t.sofa))hint='Диван   ·   E слезть';
+    state.winterHint=globalThis.Party?.hint(s,state)||hint;
   }
   globalThis.WinterLife={build,near,actions,vehicle,action,leave,stepPlayer,pack,toss,tick,view,cleared,sweep};
 })();

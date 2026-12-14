@@ -11,7 +11,7 @@ void AAlderController::EndUse(){
 }
 bool AAlderController::InActivity()const{
     const auto P=Child(State,TEXT("player"));
-    return !String(P,TEXT("tube")).IsEmpty()||!String(P,TEXT("flat")).IsEmpty()||Number(P,TEXT("bus"))>0.||Bool(P,TEXT("onLake"))||!String(P,TEXT("leisure")).IsEmpty()||!String(P,TEXT("perch")).IsEmpty()||Bool(P,TEXT("riding"))||!String(P,TEXT("boat")).IsEmpty()||Bool(P,TEXT("upstairs"))||Bool(P,TEXT("swimming"))||Child(P,TEXT("transit")).IsValid()
+    return Child(P,TEXT("party")).IsValid()||!String(P,TEXT("tube")).IsEmpty()||!String(P,TEXT("flat")).IsEmpty()||Number(P,TEXT("bus"))>0.||Bool(P,TEXT("onLake"))||!String(P,TEXT("leisure")).IsEmpty()||!String(P,TEXT("perch")).IsEmpty()||Bool(P,TEXT("riding"))||!String(P,TEXT("boat")).IsEmpty()||Bool(P,TEXT("upstairs"))||Bool(P,TEXT("swimming"))||Child(P,TEXT("transit")).IsValid()
         ||!String(P,TEXT("relax")).IsEmpty()||Bool(Child(State,TEXT("fishing")),TEXT("active"));
 }
 bool AAlderController::IsOptical()const{
@@ -21,7 +21,7 @@ bool AAlderController::IsOptical()const{
 FString AAlderController::HandHint()const{
     const auto Activity=String(Nearest,TEXT("id"));
     if(!String(Child(State,TEXT("player")),TEXT("leisure")).IsEmpty()||Activity==TEXT("le-dribble")
-        ||Activity==TEXT("winter-rink")||Activity==TEXT("winter-tube")||Activity==TEXT("le-foot")||Activity==TEXT("le-race")||Activity==TEXT("le-basket")||Activity==TEXT("perch"))return {};
+        ||Activity==TEXT("night-playing")||Activity==TEXT("winter-rink")||Activity==TEXT("winter-tube")||Activity==TEXT("le-foot")||Activity==TEXT("le-race")||Activity==TEXT("le-basket")||Activity==TEXT("perch"))return {};
     if(!State||AtTable()||Bool(Child(State,TEXT("club")),TEXT("active"))
         ||Bool(Child(State,TEXT("fishing")),TEXT("active")))return {};
     const FString Id=String(State,TEXT("held"));
@@ -54,11 +54,23 @@ void AAlderController::CentreLook()
     if(Panel!=TEXT("Play")||String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty())return;
     VehicleLookYaw=0.;SlipLook=0.f;Pitch=bThirdPersonVehicle?-12.:-8.;
 }
+void AAlderController::ApplyFilm()
+{
+    if(!ExpeditionCamera)return;
+    auto& Post=ExpeditionCamera->GetCameraComponent()->PostProcessSettings;
+    Post.bOverride_VignetteIntensity=true;
+    Post.VignetteIntensity=.095f*VignetteLevel;
+    Post.bOverride_FilmGrainIntensity=true;
+    Post.FilmGrainIntensity=bFilm&&bIndieLook?.102f:0.f;
+}
 void AAlderController::CycleStationLevel(){CyclePreference(TEXT("Radio"));}
 void AAlderController::CyclePreference(FName Option)
 {
     auto Step=[](int32 Level){return Level>=25?Level-25:100;};
-    if(Option==TEXT("Motor"))MotorLevel=Step(MotorLevel);
+    if(Option==TEXT("Vignette"))VignetteLevel=(VignetteLevel+1)%5;
+    else if(Option==TEXT("Film"))bFilm=!bFilm;
+    else if(Option==TEXT("DVR")){bRecorder=!bRecorder;Dashcam.Reset();}
+    else if(Option==TEXT("Motor"))MotorLevel=Step(MotorLevel);
     else if(Option==TEXT("Ambience"))AmbienceLevel=Step(AmbienceLevel);
     else if(Option==TEXT("Radio"))StationLevel=Step(StationLevel);
     else if(Option==TEXT("Seat"))SeatOffset=SeatOffset>=8?-8:SeatOffset+4;
@@ -66,6 +78,9 @@ void AAlderController::CyclePreference(FName Option)
     else if(Option==TEXT("Fov"))CabinFov=CabinFov>=114?74:CabinFov+5;
     if(GConfig){
         const TCHAR* Section=TEXT("Ural.Driver");
+        GConfig->SetBool(Section,TEXT("DVR"),bRecorder,GGameUserSettingsIni);
+        GConfig->SetBool(Section,TEXT("Film"),bFilm,GGameUserSettingsIni);
+        GConfig->SetInt(Section,TEXT("Vignette"),VignetteLevel,GGameUserSettingsIni);
         GConfig->SetInt(Section,TEXT("Motor"),MotorLevel,GGameUserSettingsIni);
         GConfig->SetInt(Section,TEXT("Ambience"),AmbienceLevel,GGameUserSettingsIni);
         GConfig->SetInt(Section,TEXT("Radio"),StationLevel,GGameUserSettingsIni);
@@ -74,7 +89,7 @@ void AAlderController::CyclePreference(FName Option)
         GConfig->SetBool(Section,TEXT("Hints"),bCabinHints,GGameUserSettingsIni);
         GConfig->Flush(false,GGameUserSettingsIni);
     }
-    ++Revision;
+    ApplyFilm();++Revision;
 }
 void AAlderController::PhotoKey(){
     if(Panel!=TEXT("Play")||!bPlayingSession||FScreenshotRequest::IsScreenshotRequested())return;

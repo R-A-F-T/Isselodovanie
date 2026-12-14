@@ -6,7 +6,7 @@ import zlib
 from pathlib import Path
 
 ROOT = '/Game/Alder/Surfaces'
-VERSION = '6'
+VERSION = '7'
 
 
 def mask(filename):
@@ -80,6 +80,21 @@ float water=drip*Wetness*.66;
 float3 earth=lerp(float3(.061,.039,.022),float3(.28,.18,.097),m.g)*(1.0-Wetness*.48);
 float3 layer=lerp(lerp(earth,float3(.53,.61,.62),saturate(1.0-dirt+water)),float3(.82,.88,.92),foam);
 float strength=saturate(dirt+water+foam)*edge;
+// Mask off the plate, lights, glass and interior. Worn enamel exposes
+// steel along wheel arches and sills, then accepts dirt on top.
+float shell=side*(1.-smoothstep(.85,1.02,z/max(.1,Size.z))) * smoothstep(.27,.38,z);
+float hood=smoothstep(.57,.74,abs(x)/max(.4,Size.x)) * smoothstep(.80,.98,z/max(.1,Size.z));
+float surface=saturate(max(shell,hood));
+float3 chips=Texture2DSample(Atlas,AtlasSampler,uv*float2(2.4,1.3)).rgb;
+float rim=1.-smoothstep(.35,.8,z);
+float flakes=smoothstep(.34,.62,1.-m.r*1.12+chips.g*.18+rim*.09);
+float rusted=saturate(Corrosion*flakes*shell);
+float finish=saturate(max(surface*Coat,rusted));
+float3 oxide=lerp(float3(.142,.046,.017),float3(.39,.17,.045),chips.g);
+float3 enamel=lerp(Lacquer.rgb*(.82+.24*m.g),oxide,rusted);
+float opacity=strength+finish*(1.-strength);
+layer=lerp(enamel,layer,strength/max(.0001,opacity));
+strength=opacity;
 """
 
 
@@ -141,6 +156,9 @@ def build():
         sources = {'P': pos, 'Atlas': atlas}
         for i, key in enumerate(('Ahead', 'RightAxis', 'Size', 'Grime', 'Wetness', 'Flow', 'FoamLevel')):
             sources[key] = param(key, i, i < 3)
+        sources['Lacquer'] = param('Lacquer', 8, True)
+        sources['Corrosion'] = param('Corrosion', 9)
+        sources['Coat'] = param('Coat', 10)
         if overlay:
             code = 'return float4(layer,strength);'
         else:

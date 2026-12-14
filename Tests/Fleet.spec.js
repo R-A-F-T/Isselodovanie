@@ -13,6 +13,8 @@
     return {s,w,c,tick};
   }
 
+  // Scope full-map fixtures to separate calls. QuickJS retains local slots
+  // until a function returns, even if a nested block has ended.
   // Exercise the real spawns. In v1 the UAZ started inside the garage wall.
   for(const model of ['lada','skyline','niva','uaz']){
     const s=Life.create(92),c=s.vehicles.find(v=>v.model===model),{x,z}=c;
@@ -29,7 +31,7 @@
     for(let i=0;i<4;i++)Life.step(s,w,{handbrake:true},.5);
     check(Life.interact(s,w,'exit-car').ok&&F.walkable(s,w,s.player.x,s.player.z),model+' safe exit');
   }
-  {
+  (()=>{
     const s=Life.create(92);Life.setting(s,'summer');
     const w=Life.world(s);
     Object.assign(s.player,{x:3,z:72});
@@ -45,7 +47,7 @@
     s.drive.id=c.id;
     Life.step(s,w,{forward:1},.5);
     check(c.impact>0&&c.z>-94,'table also stops a moving car');
-  }
+  })();
 
   for(const kind of ['tree','wall','car','traffic','water']){
     const {s,c,w,tick}=fixture('skyline');
@@ -260,11 +262,11 @@
       const time=sprint(model,.03);check(time>last,model+' has independent gearing and engine output');last=time;
     }
   }
-  {
+  (()=>{
     const s=Life.create(245),w=Life.world(s),desk=w.sites.find(t=>t.kind==='dealer');
-    check(desk&&F.showroom.length===7,'dealer entrance and stock');
+    check(desk&&F.showroom.length===7+(globalThis.AutoPark?.entries.length||0),'dealer entrance and stock');
     Object.assign(s.player,{x:desk.x,z:desk.z});
-    check(Life.near(s,w)===desk&&Life.actions(s,w).length===7,'all showroom models can be selected');
+    check(Life.near(s,w)===desk&&Life.actions(s,w).length===F.showroom.length,'all showroom models can be selected');
     for(const [model,,x,z] of F.showroom){
       const c=s.vehicles.find(v=>v.model===model);
       check(c.x===x&&c.z===z,model+' has a clear forecourt stall');
@@ -276,7 +278,7 @@
     check(!F.action(s,w,quad.id,'passenger').ok&&F.action(s,w,quad.id,'seat').ok,'single-seat quad');
     Life.step(s,w,{forward:1},.5);
     check(quad.speed>1&&quad.wheelAngle!==0,'ATV drives');
-  }
+  })();
   {
     const {s,c,w,tick}=fixture();
     const press=id=>F.action(s,w,c.id,id).ok;
@@ -306,7 +308,7 @@
     for(let i=0;i<8;i++){f.tick(.02,{});g.tick(.02,{});}
     check(Math.abs(f.c.roll-g.c.roll)>.02&&Math.abs(f.c.bounce-g.c.bounce)>.001,'wheelbase and offset affect suspension over road patch');
   }
-  {
+  (()=>{
     const s=Life.create(9),w=Life.world(s),c=s.vehicles[0],act=id=>F.action(s,w,c.id,id);
     check(act('seat').ok,'in cabin');
     check(Things.item(s,w,'hold','water').ok&&act('place-cup').ok,'drink fits the holder');
@@ -321,11 +323,11 @@
     const shelves=restored.drops.filter(d=>d.shelf);
     check(shelves.length===2&&shelves[0].shelf==='cup'&&!shelves[0].floor&&shelves[1].shelf==='dash','shelf anchors survive save');
     check(Things.item(restored,Life.world(restored),'pickup',shelves[0].id).ok,'retrieve the same drink');
-  }
+  })();
 
   // Validate both traffic lanes round the entire built-in loop, including
   // the monument. Ignore live cars that happen to occupy the tested lane.
-  {
+  (()=>{
     const s=Life.create(5),w=Life.world(s);
     s.traffic=[];
     const van={w:2,d:4.7};
@@ -337,7 +339,7 @@
       }
     }
     check(!F.canMoveTraffic(s,w,van,{x:s.player.x,z:s.player.z,heading:0}),'traffic respects pedestrians');
-  }
+  })();
 
   // Eight laps through the real driving model. After placing each test car on
   // the start line the controller only sends discrete W/A/S/D commands.

@@ -18,7 +18,13 @@ bool FAlderRulesBootTest::RunTest(const FString& Parameters)
         TestNotEqual(TEXT("No story collectibles in free play"),Site->AsObject()->GetStringField(TEXT("kind")),FString(TEXT("lore")));
     auto State = Rules.Call(TEXT("lifeSnapshot"))->GetObjectField(TEXT("value"))->GetObjectField(TEXT("state"));
     TestEqual(TEXT("New game starts in winter"),State->GetStringField(TEXT("season")),FString(TEXT("winter")));
-    TestEqual(TEXT("Garage, dealer, utility vehicles"),State->GetArrayField(TEXT("vehicles")).Num(),15);
+    const auto& Vehicles=State->GetArrayField(TEXT("vehicles"));
+    TSet<FString> VehicleIds;
+    for(const auto& Vehicle:Vehicles)VehicleIds.Add(Vehicle->AsObject()->GetStringField(TEXT("id")));
+    TestEqual(TEXT("Player fleet including the second Oka, barn and exchange"),Vehicles.Num(),35);
+    TestEqual(TEXT("Each physical vehicle has one identifier"),VehicleIds.Num(),Vehicles.Num());
+    for(const TCHAR* RequiredId:{TEXT("car-barn"),TEXT("car-ural"),TEXT("car-oka"),TEXT("car-oka-two"),TEXT("car-paz")})
+        TestTrue(RequiredId,VehicleIds.Contains(FString(RequiredId)));
     TestEqual(TEXT("Normal traffic density"),State->GetArrayField(TEXT("traffic")).Num(),48);
     TestTrue(TEXT("Initial blue hour"),FMath::Abs(State->GetNumberField(TEXT("hour"))-17.7)<.001);
     const double Initial = State->GetNumberField(TEXT("elapsed"));

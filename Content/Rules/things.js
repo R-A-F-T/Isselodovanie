@@ -24,6 +24,8 @@
   const edible=(name,description,verb='Съесть')=>({name,description,verb,usable:true});
   const keepsake=(name,description)=>({name,description,usable:false});
   const items={
+    tea:edible('Чай','Стакан горячего чая с лимоном в подстаканнике.','Выпить'),
+    noodles:edible('Лапша','Лапша быстрого приготовления с курицей и зелёным луком.'),
     shawarma:edible('Шаурма','Лаваш с гриля, курица, капуста, томаты и чесночный соус. Три укуса.','Откусить'),
     tarkhun:edible('Тархун','Лимонад с эстрагоном · 0,5 л. Стеклянная бутылка с кроненпробкой.','Открыть'),
     brush:edible('Щётка со скребком','Подойдите к машине и смахните снег со стёкол и кузова.','Счистить снег'),
@@ -32,6 +34,9 @@
     jump_leads:keepsake('Провода','В меню у машины можно прикурить её от другого автомобиля.'),
     snowball:edible('Снежок','Можно слепить ещё в телефоне. На стекле останется снежный след.','Бросить снежок'),
     folding_grill:{name:'Складной мангал',description:'Ножки и прорези под шампуры. На поляне развернётся вместе с палаткой и стульями.',verb:'Поставить лагерь',usable:true},
+    cross_wrench:keepsake('Баллонник','Крестовой ключ, гараж № 17. T — положить, у верстака E — вернуть.'),
+    spanner17:keepsake('Ключ на 17','Накидной и рожковый концы. T — положить, у верстака E — вернуть.'),
+    mallet:keepsake('Киянка','Буковая рукоять и резиновый боёк. T — положить, у верстака E — вернуть.'),
     spare:keepsake('Запаска','Стальной диск на четыре болта. Можно положить в багажник.'),
     pelmeni:edible('Пельмени','Со сметаной и укропом.'),
     cutlet:edible('Котлета с пюре','Обед из дорожной столовой.'),
@@ -100,6 +105,7 @@
     const left = clamp(Math.floor(finite(raw.left,full)),item==='cigarettes'||full===1 ? 1 : 0,full);
     const obj={uid,item,left,open:raw.open===true || left<full,
       pocket:typeof raw.pocket==='boolean'?raw.pocket:jacket.has(item)};
+    if(raw.shaken>0)obj.shaken=clamp(finite(raw.shaken,0),0,1);
     if(tools.has(item))obj.condition=clamp(Math.trunc(finite(raw.condition,100)),1,100);
     return obj;
   }
@@ -208,6 +214,7 @@
       return ok('Сигарета потушена.');
     }
     if(command==='ash') {
+      if(s.drive.id){const car=s.vehicles.find(c=>c.id===s.drive.id);if(car&&!car.windows)car.ashStains=Math.min(4,(car.ashStains||0)+1);}
       a.ash=0;
       gesture(s,'ash',.6);
       return ok('Пепел стряхнут.');
@@ -223,7 +230,7 @@
       const burn=dt*(1/65+.035*a.puff);
       a.left=Math.max(0,a.left-burn);
       a.ash+=burn*5;
-      if(a.ash>=1) a.ash=0;
+      if(a.ash>=1){a.ash=0;a.fabric=Math.min(1,(a.fabric||0)+.38);}
       const before=a.puff;
       a.puff=Math.max(0,before-dt/1.2);
       if(before>.25 && a.puff<=.25) a.exhale=1;
@@ -262,6 +269,7 @@
       if(!add(s,'okhota')) return fail('Нет места в карманах.');
       obj.left--; obj.open=true;
       select(s,s.bag[s.bag.length-1]);
+      if(obj.shaken)s.hand.shaken=obj.shaken;
       gesture(s,'unpack',.7);
       return ok('Бутылка в руке. В ящике осталось '+obj.left+' из 12.');
     }
@@ -269,6 +277,11 @@
       if(!obj.left) return fail('Бутылка пустая.');
       if(!obj.open) {
         obj.open=true;
+        if(obj.shaken>.29&&['okhota','garage_lemon','baltika9'].includes(id)){
+          obj.foamUntil=s.elapsed+2.3;delete obj.shaken;
+          gesture(s,'open',.7);
+          return ok('Пш-ш-ш! После тряски пошла пена.');
+        }
         const p=s.player;
         if(!s.drive.id&&w&&['okhota','garage_lemon','baltika9'].includes(id)){
           for(let n=.4;n<1.46;n+=.1){
@@ -320,7 +333,7 @@
       remove(s,obj);
       const drink=items[id].verb==='Выпить';
       gesture(s,drink?'drink':'eat',1.);
-      return ok(drink?'Морс выпит.':'Вкусно! Осталось порций — '+s.inventory[id]+'.');
+      return ok(drink?(id==='tea'?'Чай выпит.':'Морс выпит.'):'Вкусно! Осталось порций — '+s.inventory[id]+'.');
     }
     if(id==='water') {
       remove(s,obj);
@@ -379,17 +392,36 @@
 
   // Local roof geometry: height, half-length, half-width, offset towards nose.
   const roofs={lada:[1.44,.825,.67,-.15],skyline:[1.38,.775,.69,-.05],
-    niva:[1.62,1.225,.77,-.56],uaz:[2.05,1.79,.87,-.18],camper:[2.45,1.6,.865,-.04]};
+    niva:[1.62,1.225,.77,-.56],uaz:[2.05,1.79,.87,-.18],camper:[2.45,1.6,.865,-.04],
+    vaz2106:[1.45,.68,.67,-.20],vaz2105:[1.45,.68,.67,-.21],oka:[1.43,.68,.57,-.46],
+    niva21213:[1.65,1.02,.72,-.63],uaz469:[1.98,1.20,.76,-.60],gaz24:[1.49,.72,.75,-.14],
+    chaser:[1.40,.56,.71,-.32],e39:[1.44,.60,.75,-.29],w140:[1.49,.65,.79,-.23],
+    impreza:[1.41,.56,.71,-.31],audi100:[1.43,.58,.75,-.30],mark2:[1.40,.53,.74,-.35],
+    vaz2109:[1.40,.56,.69,-.34],vaz2114:[1.41,.56,.69,-.34],priora:[1.43,.54,.71,-.34],
+    volga:[1.46,.75,.75,-.10],bmw:[1.41,.56,.75,-.33],
+    gazelle:[2.12,.47,.91,1.16],zil130:[2.43,.58,1.07,1.04],kamaz:[2.87,.81,1.07,2.44],
+    paz:[2.83,3.21,1.05,-.05],tractor:[2.52,.88,.84,-.74]};
   // Matches CabinLayout in AlderVehicles.inl: seat X,Y, seat top, floor,
   // window centre and half-width, in local vehicle coordinates.
   const cabins={mark2:[.17,.325,.52,.22,1.09,.88],lada:[.17,-.325,.52,.24,1.09,.81],skyline:[.05,.35,.53,.22,1.05,.87],
-    niva:[.18,-.40,.695,.35,1.2,.86],uaz:[1.04,-.42,1.025,.58,1.55,.97]};
+    niva:[.18,-.40,.695,.35,1.2,.86],uaz:[1.04,-.42,1.025,.58,1.55,.97],
+    vaz2106:[.15,-.325,.52,.24,1.10,.805],vaz2105:[.14,-.325,.52,.24,1.10,.81],
+    oka:[.11,-.30,.52,.24,1.09,.71],niva21213:[.17,-.35,.695,.35,1.23,.84],
+    uaz469:[.14,-.37,.90,.53,1.45,.905],gaz24:[.12,-.34,.52,.24,1.12,.90],
+    chaser:[.17,.325,.52,.22,1.07,.875],e39:[.17,-.34,.52,.24,1.11,.90],
+    w140:[.27,-.36,.52,.24,1.13,.945],impreza:[.14,-.33,.52,.24,1.07,.87],
+    audi100:[.15,-.34,.52,.24,1.09,.89],vaz2109:[.17,-.325,.52,.24,1.10,.825],
+    vaz2114:[.17,-.325,.52,.24,1.10,.83],priora:[.17,-.325,.52,.24,1.10,.84],
+    volga:[.17,-.325,.52,.24,1.11,.90],bmw:[.17,-.325,.52,.24,1.09,.88],
+    gazelle:[1.26,-.46,1.05,.68,1.61,1.05],zil130:[1.13,-.46,1.39,1.02,1.98,1.25],
+    kamaz:[2.48,-.54,1.79,1.42,2.38,1.25],paz:[2.56,-.55,1.22,.85,1.74,1.25],
+    izh:[-.06,-.42,.52,.24,1.17,.825]};
   const twoWheels=car=>car.model==='moped'||car.model==='bike'||car.model==='quad'||car.model==='sled';
-  const radius=item=>item==='beer_crate'||item==='planks'||item==='shovel' ? .23 : item==='jump_leads'?.15:.055;
+  const radius=item=>item==='beer_crate'||item==='planks'||item==='shovel' ? .23 : item==='jump_leads'?.15:item==='cross_wrench'?.205:item==='spanner17'||item==='mallet'?.163:.055;
   function carPosition(d,c,along,height) {
     const u=Math.sin(c.heading),v=Math.cos(c.heading);
     d.x=c.x+u*along+v*d.across; d.z=c.z-v*along+u*d.across;
-    d.h=height+finite(c.bounce)+Math.PI/180*(finite(c.pitch)*along-finite(c.roll)*d.across);
+    d.h=height+finite(c.bounce)+finite(c.shopLift)+finite(c.partyLift)+Math.PI/180*(finite(c.pitch)*along-finite(c.roll)*d.across);
     d.heading=c.heading;
   }
   function mount(d,c,shelf){
@@ -397,12 +429,16 @@
     const cup=shelf==='cup';
     Object.assign(d,{shelf,cabin:c.id,along:seatX+(cup?.037:.62),across:cup?0:-driverY,
       lastSpeed:c.speed,lastHeading:c.heading,driftX:0,driftZ:0,rollDegrees:0,floor:false});
-    const pad=c.model==='uaz'||c.model==='niva'||c.model==='skyline'?.407:.37;
+    const pad=seat>.60||c.model==='skyline'?.407:.37;
     carPosition(d,c,d.along,seat+(cup?-.03:pad));
   }
   function slide(d,c,dt) {
     if(d.shelf){mount(d,c,d.shelf);return;}
     const r=roofs[c.model]||roofs.lada;
+    if(!d.cabin&&c.shopRack&&c.shopStraps){
+      d.driftX=d.driftZ=0;d.lastSpeed=c.speed;d.lastHeading=c.heading;
+      carPosition(d,c,d.along+r[3],r[0]+.149);return;
+    }
     const inside=!!d.cabin;
     // Load inertia in the vehicle frame. Static friction holds at gentle
     // acceleration; hard braking, impacts and fast turns can throw cargo off.
@@ -435,7 +471,7 @@
       carPosition(d,c,d.along,(d.floor?floor:seat)+lift);
       return;
     }
-    carPosition(d,c,d.along+r[3],r[0]);
+    carPosition(d,c,d.along+r[3],r[0]+(c.shopRack?.149:0));
     if(Math.abs(d.along)<r[1] && Math.abs(d.across)<r[2]) return;
     const u=Math.sin(c.heading),v=Math.cos(c.heading);
     d.vx=u*(c.speed+d.driftX)+v*d.driftZ;
@@ -455,16 +491,16 @@
     for(let n=.55;n<=1.8;n+=.1) {
       d.x=p.x+n*u; d.z=p.z-n*v; d.h=0;
       for(const car of s.vehicles) {
-        if(twoWheels(car)||Math.abs(car.speed)>.5||dist(d,car)>2.6) continue;
+        if(twoWheels(car)||car.model==='izh'||Math.abs(car.speed)>.5||dist(d,car)>3.9) continue;
         const cs=Math.cos(car.heading),sn=Math.sin(car.heading),r=roofs[car.model]||roofs.lada;
         const dx=d.x-car.x,dz=d.z-car.z;
         const along=dx*sn-dz*cs-r[3],across=dx*cs+dz*sn;
         if(Math.abs(along)>r[1]-rad||Math.abs(across)>r[2]-rad) continue;
         if(!lineClear(s,w,p,d,car.id)) continue;
-        d.h=r[0];
+        d.h=r[0]+(car.shopRack?.149:0);
         if(!free()) continue;
         Object.assign(d,{roof:car.id,along,across,driftX:0,driftZ:0,lastSpeed:car.speed,lastHeading:car.heading});
-        carPosition(d,car,along+r[3],r[0]);
+        carPosition(d,car,along+r[3],d.h);
         return true;
       }
       const top=topAt(w,d.x,d.z,-rad);
@@ -484,6 +520,7 @@
   // through the upper floor or collect one from below the pool.
   function groundRestriction(s) {
     const p=s.player;
+    if(p.pit)return 'Сначала поднимитесь из ямы.';
     if(p.flat||p.bus||p.onLake||p.leisure||p.perch)return 'Сначала вернитесь на землю.';
     if(p.transit) return 'Дождитесь конца перехода.';
     if(p.upstairs) return 'Сначала спуститесь во двор.';
@@ -512,14 +549,17 @@
         if(s.drops.some(other=>other.cabin===c.id&&other.shelf===shelf))return fail('Место уже занято.');
         mount(d,c,shelf);
       }else if(placing) {
-        const places=obj.item==='beer_crate'?[1,2]:[0,1,2];
+        // A flatbed's rear wall lies just behind the seats. Do not mount
+        // a second row of bottles in mid-air above the load platform.
+        const singleRow=['gazelle','zil130','kamaz','izh'].includes(c.model);
+        const places=singleRow?(obj.item==='beer_crate'?[]:[0]):obj.item==='beer_crate'?[1,2]:[0,1,2];
         const place=places.find(n=>!s.drops.some(other=>other.cabin===c.id&&!other.shelf&&(other.place||0)===n));
         if(place===undefined) return fail('На сиденьях нет места.');
         Object.assign(d,{cabin:c.id,place,along:seatX+.08-(place?.82:0),across:place===2?driverY:-driverY,
           rollDegrees:0,driftX:0,driftZ:0,lastSpeed:c.speed,lastHeading:c.heading});
         carPosition(d,c,d.along,seat);
       } else {
-        if(!twoWheels(c)&&!c.windows) return fail('Сначала опустите стекло.');
+        if(!twoWheels(c)&&c.model!=='izh'&&!c.windows) return fail('Сначала опустите стекло.');
         const side=Math.sign(driverY)*(s.drive.seat==='passenger'?-1:1);
         d.across=side*(twoWheels(c)?.6:width+.22);
         carPosition(d,c,seatX,windowY);
@@ -581,6 +621,14 @@
   }
   function tickPlayer(s,w,dt) {
     tickSmoke(s,dt);
+    const hand=s.hand;
+    if(hand.shaken)hand.shaken=Math.max(0,hand.shaken-.03*dt);
+    if(hand.foamUntil<s.elapsed)delete hand.foamUntil;
+    if(s.bath?.wet>0&&s.smoke.fabric)delete s.smoke.fabric;
+    if(s.season==='winter'&&hand.left&&['okhota','garage_lemon','baltika9','water','tarkhun'].includes(s.held)){
+      if(!s.bath.inside&&!s.drive.id&&!s.player.flat)hand.chilled=true;
+      else if(hand.chilled){hand.dewUntil=s.elapsed+30;delete hand.chilled;}
+    }
     if(s.gesture.kind && s.elapsed-s.gesture.start>=s.gesture.duration) gesture(s,'',0);
   }
   // Loose luggage has a few centimetres of travel inside the boot. Integrate
@@ -593,6 +641,10 @@
     const turn=c.heading-v.h;
     v.x+=v.s-c.speed;
     v.y+=v.l-c.slip-c.speed*Math.sin(turn);
+    const impulse=Math.abs(v.s-c.speed)+Math.abs(v.l-c.slip-c.speed*Math.sin(turn));
+    if(c.cargoData&&impulse>dt*4.5)for(const obj of c.cargoData)
+      if(!obj.open&&['okhota','garage_lemon','baltika9','beer_crate'].includes(obj.item))
+        obj.shaken=Math.min(1,(obj.shaken||0)+.08*(impulse-4.5*dt));
     v.s=c.speed;v.h=c.heading;v.l=c.slip;
     const friction=Math.max(0,1-4.2*dt/Math.max(.001,Math.hypot(v.x,v.y)));
     v.x*=friction;v.y*=friction;

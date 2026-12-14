@@ -50,7 +50,8 @@
     if(site.kind==='banya'){
       const u=bathZone(s,site);
       if(!u.inside)return [option('bath-door','Вход под вывеской «БАНЯ»','Зайдите через открытый проём со стороны двора.')];
-      if(!u.hot)return [option('douse','Опрокинуть ведро холодной воды',s.bath.wet>1.3?'Ведро наполняется':'')];
+      if(!u.hot)return [option('douse','Опрокинуть ведро холодной воды',s.bath.wet>1.3?'Ведро наполняется':''),
+        option('bath-shoes',s.bath.bare?'Надеть ботинки':'Снять ботинки')];
       const steam=option('steam','Плеснуть из ковша на камни',s.bath.steam>9?'Подождите секунду':'');
       const seat=option('bath-sit','Сесть на полок');
       if(s.bath.seated)return [option('bath-up','Встать с полка'),steam];
@@ -257,6 +258,9 @@
     if(!opt?.enabled)return no(opt?.reason||'Действие недоступно.');
     const b=s.bath,p=s.player;
     switch(id){
+      case 'bath-shoes':
+        b.bare=!b.bare;
+        return ok(b.bare?'Ботинки у входа.':'Ботинки надеты.');
       case 'bath-sit':
         b.seated=true;
         Object.assign(p,{x:site.x-2.27,z:site.z-.42,heading:Math.PI/2,moving:false,sprinting:false});
@@ -397,6 +401,9 @@
     const site=find(w,'banya');
     const zone=site&&bathZone(s,site);
     b.inside=!!zone?.inside;b.hot=!!zone?.hot;
+    if(b.hot)b.warmth=Math.min(1,(b.warmth||0)+dt*.22);
+    else if(b.warmth)b.warmth=Math.max(0,b.warmth-dt*.063);
+    if(b.bare&&(s.drive.id||!site||Math.hypot(s.player.x-site.x,s.player.z-site.z)>14))delete b.bare;
     if(b.seated&&(!b.hot||s.drive?.id))b.seated=false;
     if(b.seated){s.player.moving=s.player.sprinting=false;return true;}
     const view=s.tennis;

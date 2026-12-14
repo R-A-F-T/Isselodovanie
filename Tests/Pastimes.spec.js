@@ -10,7 +10,7 @@
     const r=Life.interact(s,w,id);
     check(r.ok,id+' '+r.message);
   }
-  {
+  (()=>{
     const {s,w,site}=init('banya');
     check(!Life.interact(s,w,'steam').ok,'Steam cannot be triggered from outside.');
     check(!FleetRules.walkable(s,w,site.x+1.5,site.z+2.64),'Solid bath walls');
@@ -37,7 +37,7 @@
     check(!s.bath.wet&&s.bath.wetFeet>0,'Damp footprints persist after the spray');
     for(let i=0;i<17;i++)Life.step(s,w,{},.5);
     check(!s.bath.wetFeet&&!s.bath.steam,'Effects expire');
-  }
+  })();
   // With the same controls at different frame rates, a missed return scores
   // once and the ball waits for a new serve. No outcomes are randomized.
   for(const fps of [10,30,60,144]){
@@ -53,7 +53,7 @@
     act(s,w,'tennis-quit');
     check(!s.tennis.active&&FleetRules.walkable(s,w,s.player.x,s.player.z),'Unobstructed exit');
   }
-  {
+  (()=>{
     const {s,w}=init('tennis');
     act(s,w,'tennis-short');
     const t=s.tennis;
@@ -87,8 +87,8 @@
     check(s.tennis.best>=3&&!s.tennis.bot,'Wall rally with no opponent score');
     const loaded=Life.restore(JSON.stringify(s));
     check(!loaded.tennis.active&&loaded.tennis.best===s.tennis.best,'Save wall record without locking the next session');
-  }
-  {
+  })();
+  (()=>{
     const {s,w,site}=init('tennis'),guest=Life.create(478,'p1');
     act(s,w,'tennis-short');
     check(!Pastimes.pair(guest,s,w).ok,'Cannot join from across the map');
@@ -106,8 +106,8 @@
     check(s.tennis.bot===1&&guest.tennis.you===1,'Mirrored score');
     act(guest,w,'tennis-quit');
     check(!s.tennis.active&&!guest.tennis.active,'Both players released after exit');
-  }
-  {
+  })();
+  (()=>{
     // The host allocates distinct bench positions. Steam belongs to the room
     // while wet feet are local to the person who pulled the bucket.
     const {s,site}=init('banya');
@@ -128,8 +128,8 @@
     call('lifeLeave','p1');
     check(guest('p3','bath-sit').ok,'Freed seat can be reused');
     call('lifeLeave','p2');call('lifeLeave','p3');
-  }
-  {
+  })();
+  (()=>{
     // Bridge exercise: the second player joins from the radial spawn ring.
     const {s}=init('tennis');
     const call=(name,...args)=>JSON.parse(alderDispatch(name,JSON.stringify(args))).value;
@@ -140,8 +140,8 @@
     check(call('lifeSnapshot').state.tennis.mode==='duel','Server owns duel');
     call('lifeLeave','p1');
     check(!call('lifeSnapshot').state.tennis.active,'Disconnect clears the match');
-  }
-  {
+  })();
+  (()=>{
     function brush(x,y,fps=60){
       const {s,w}=init('tennis');
       act(s,w,'tennis-short');
@@ -161,7 +161,7 @@
     check(left.after.z<0&&right.after.z>0&&left.after.vz<left.initial.vz,'Sidespin curves through the air');
     check(brush(0,0).initial.vx<drive.initial.vx,'Racket speed adds power');
     check(Math.abs(brush(0,450,30).initial.top-brush(0,450,120).initial.top)<.01,'Frame independent mouse motion');
-  }
+  })();
   for(const kind of ['net','out','double','stall']){
     const {s,w}=init('tennis');
     act(s,w,'pingpong');act(s,w,'tennis-hit');

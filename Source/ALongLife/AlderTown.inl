@@ -1,5 +1,6 @@
 #include "AlderHabitat.inl"
 #include "AlderCity.inl"
+#include "AlderPosad.inl"
 #include "AlderQuarter.inl"
 // Service 7, Мостовая 7 and the old market square. Building shells have
 // genuine openings. Loose interior pieces share a short cull distance.
@@ -9,6 +10,7 @@ UProceduralMeshComponent *TownTractor=nullptr,*TownCattle[2]={},*TownBreakdown=n
 UPointLightComponent *FlatLight=nullptr,*ShopLight=nullptr,*HallLight=nullptr,*KitchenLight=nullptr;
 UProceduralMeshComponent *TownAxles[3][2]={},*TownHooves[2][4]={};
 void ResetTown(){
+    NewPosad=FNewPosad{};
     ClearCity();QuarterProps=FQuarterProps{};
     PorchDoor=nullptr;PorchBulb=nullptr;
     for(int I=0;I<2;I++){HouseMeshes[I]=nullptr;LookedUpHouse[I]=false;}
@@ -51,7 +53,7 @@ bool TownPaving(double X,double Y,double M)const{
         Blocked(190,40,90,25)||Blocked(168,-94,65,78)||Blocked(162,-52,65,11)||Blocked(23,61,64,5)||
         Blocked(-19,73,34,4)||Blocked(-14,62,31,5)||Blocked(79,43,82,9)||
         Blocked(-1589,269,8,216)||Blocked(-500,219,10,26)||Blocked(8,438,5,46)||
-        Blocked(-416,1010,98,12)||Blocked(216,-29,36,22);
+        Blocked(-360,990,36,26)||Blocked(-416,1010,98,12)||Blocked(216,-29,36,22);
 }
 UPointLightComponent* TownInteriorLight(FVector P,float Power=48.f,float Radius=650.f){
     auto* Light=Make<UPointLightComponent>();
@@ -264,6 +266,14 @@ void Apartment(FBatch& B,FBatch& Windows,FVector P){
     for(int I=0;I<5;I++){
         Cabinet(Glass,-4.36,.22,.12+I*.375,.61,.8,.034,0xC7DEDA);
         if(I==4)continue;
+        if(I==0||I==3){
+            const auto Tub=P+FVector(-4.295,.24,F+.152+I*.375);
+            Room.Box(Oxide,Tub+Lift(.079),{.477,.67,.15},Ink(I?0x71899B:0xA26645));
+            Room.Box(Oxide,Tub+Lift(.16),{.495,.695,.031},Ink(0xE0D9C6));
+            Room.Box(Paper,Tub+FVector(.244,0,.082),{.018,.454,.091},Ink(Trim));
+            StreetType(Room,I?TEXT("ПЕЛЬМЕНИ"):TEXT("КОТЛЕТЫ"),Tub+FVector(.259,0,.082),.427,.057,-1.,0x473431,Paper,true);
+            continue;
+        }
         for(double Y:{.02,.37}){
             const auto Q=P+FVector(-4.21,Y,F+.14+I*.375);
             Room.Rod(Glass,Q,Q+Lift(.24),.076,.071,9,Ink(Y<.2?0x699DAB:0x912E47));
@@ -348,12 +358,13 @@ void MarketHall(){
         for(double S:{-1.,1.})Inscription(I<0?TEXT("НАПИТКИ"):I?TEXT("КУЛИНАРИЯ"):TEXT("ХОЗТОВАРЫ"),
             P+FVector(X,S*.05,2.47),FRotator(0,S>0?180:0,0),19);
     }
+    MarketFridge(Stock,P);
     Emit(B)->SetCullDistance(46000.f);
     auto* Goods=Emit(Stock);Goods->SetCastShadow(false);Goods->SetCullDistance(9400.f);
     ShopLight=TownInteriorLight(P+Lift(3.21));
 }
 void BuildTown(){
-    BuildCity();NightStand();NightStand(true);HeatHatches();WorkshopBays();RoadsideDiner();
+    BuildCity();BuildPosad();NightStand();NightStand(true);HeatHatches();WorkshopBays();RoadsideDiner();
     SouthernInn();BreakersYard();CityLookout();
     MarketHall();
     // The market forecourt connects the crossing, bakery and arcade. Keep
@@ -653,7 +664,7 @@ void UpdateTown(const JPtr& State){
     auto Show=[](USceneComponent* Part,bool Visible){
         if(Part&&Part->IsVisible()!=Visible)Part->SetVisibility(Visible,true);
     };
-    UpdateCity(State);
+    UpdateCity(State);UpdatePosad(State);
     const double Now=Num(State,TEXT("elapsed"));
     const bool Supply=!DistrictOutage(Now);
     if(QuarterProps.Shutter){
@@ -667,7 +678,9 @@ void UpdateTown(const JPtr& State){
     const bool StoveOn=Flag(TownState,TEXT("garageHeat"));
     Show(QuarterProps.Fire,StoveOn&&Near(-109.,60.,54.));
     Show(QuarterProps.Heater,StoveOn&&Near(-109.,60.,18.));
+    Show(QuarterProps.TaskLamp,Supply&&Near(-106.4,59.86,14.));
     Show(QuarterProps.Tuner,Flag(TownState,TEXT("garageRadio"))&&Near(-104.,61.,34.));
+    if(Near(-106.,64.,101.))UpdateWorkshop(TownState,Now,Supply);
     Show(QuarterProps.Workshop,Supply&&Near(-107.,64.,22.));
     Show(QuarterProps.LiftBay,Supply&&Near(-97.,64.,22.));
     Show(QuarterProps.Inn,Supply&&Near(1632.,845.,27.));
@@ -680,7 +693,7 @@ void UpdateTown(const JPtr& State){
     Show(FlatLight,Powered&&Near(24.,54.,19.));Show(ShopLight,Supply&&Near(156.,-77.,22.));
     const auto Interior=Str(Avatar,TEXT("flat"));
     Show(KitchenLight,Powered&&Interior==TEXT("room"));Show(HallLight,Supply&&Interior==TEXT("hall"));
-    for(int J=0;J<2;J++)Show(FlatScreen[J],Supply&&Flag(TownState,TEXT("tv"))&&Num(TownState,TEXT("channel"))==J);
+    for(int J=0;J<2;J++)Show(FlatScreen[J],Supply&&Flag(TownState,TEXT("tv"))&&Num(TownState,TEXT("channel"))==J&&!(J==1&&Flag(Obj(State,TEXT("settings")),TEXT("newYear"))));
     if(FlatDoor)FlatDoor->SetRelativeRotation(FRotator(0,Flag(TownState,TEXT("fridge"))?-102:0,0));
     bool HasBus=false,HasExpress=false,HasTractor=false,HasCar=false;
     int Cattle=0;

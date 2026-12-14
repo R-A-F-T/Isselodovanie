@@ -124,7 +124,7 @@ void ShowCable(FRecoveryCable& Cable,USceneComponent* Parent,const FVector& A,co
 }
 
 struct FTreadView {
-    UProceduralMeshComponent* Wrap[4]={};
+    UProceduralMeshComponent* Wrap[6]={};
     UProceduralMeshComponent* Slush=nullptr;
     double Grains=0.;
     int Style=-1;
@@ -134,6 +134,7 @@ struct FTreadView {
 // vehicle, attached to the unarticulated rocker rather than a swinging door.
 void DirtySills(FTreadView& Treads,FVehicleRig& Rig,const JPtr& Car,double Dt,bool Nearby)
 {
+    if(Rig.Model==TEXT("izh"))return;
     const double Motion=FMath::Abs(Num(Car,TEXT("speed")))+FMath::Abs(Num(Car,TEXT("slip")));
     const double Loose=Num(Car,TEXT("snowDepth")),Bank=Num(Car,TEXT("snowBank"));
     if(!Winter||Num(Car,TEXT("washTime"))>0.)Treads.Grains=0.;
@@ -151,12 +152,18 @@ void DirtySills(FTreadView& Treads,FVehicleRig& Rig,const JPtr& Car,double Dt,bo
         static constexpr FSill Sills[]={
             {TEXT("uaz"),.907,.49},{TEXT("niva"),.705,.341},{TEXT("bmw"),.852,.241},
             {TEXT("priora"),.719,.249},{TEXT("skyline"),.877,.254},{TEXT("mark2"),.845,.265},
-            {TEXT("vaz2109"),.77,.249},{TEXT("vaz2114"),.838,.249},{TEXT("lada"),.772,.249}};
+            {TEXT("vaz2109"),.77,.249},{TEXT("vaz2114"),.838,.249},{TEXT("lada"),.772,.249},
+            {TEXT("vaz2106"),.797,.266},{TEXT("vaz2105"),.802,.266},{TEXT("oka"),.702,.266},
+            {TEXT("niva21213"),.833,.347},{TEXT("uaz469"),.892,.526},{TEXT("gaz24"),.889,.266},
+            {TEXT("e39"),.894,.252},{TEXT("chaser"),.869,.252},{TEXT("w140"),.939,.252},
+            {TEXT("impreza"),.864,.252},{TEXT("audi100"),.884,.252},{TEXT("paz"),1.223,.558},
+            {TEXT("gazelle"),.939,.806},{TEXT("zil130"),1.186,1.138},{TEXT("kamaz"),1.186,1.322}};
         double Width=.821,Height=.243;
         for(const auto& Sill:Sills)if(Rig.Model==Sill.Model){
             Width=Sill.HalfSpan;Height=Sill.Height;break;
         }
-        const double A=(Rear->X+Rear->Z+11.)*.01,B=(Front->X-Front->Z-11.)*.01;
+        const auto* Tandem=Rig.Pivots.Find(TEXT("wheel_ml"));
+        const double A=((Tandem?Tandem->X:Rear->X)+Rear->Z+11.)*.01,B=(Front->X-Front->Z-11.)*.01;
         if(B<=A)return;
         FBatch Salt;
         for(double Side:{-1.,1.}){
@@ -193,17 +200,21 @@ void FitTreads(FTreadView& Treads,FVehicleRig& Rig,const JPtr& Car,bool Nearby)
     const int Style=(Mud?3:Stud?2:Compound==TEXT("winter")?1:0)+(Chain?4:0);
     if(Style==Treads.Style)return;
     Treads.Style=Style;
-    const double Width=Rig.Model==TEXT("skyline")?.132:Rig.Model==TEXT("bmw")?.123:
+    const bool Tandem=Rig.Model==TEXT("kamaz");
+    const double Width=Tandem?.172:Rig.Model==TEXT("zil130")?.124:Rig.Model==TEXT("gazelle")?.099:
+        Rig.Model==TEXT("paz")?.118:Rig.Model==TEXT("izh")?.051:
+        Rig.Model==TEXT("skyline")?.132:Rig.Model==TEXT("bmw")?.123:
         Rig.Model==TEXT("lada")?.078:Rig.Model==TEXT("niva")?.108:Rig.Model==TEXT("uaz")?.11:
         Rig.Model==TEXT("vaz2109")||Rig.Model==TEXT("vaz2114")?.117:.094;
-    const TCHAR* WheelNames[]={TEXT("wheel_fl"),TEXT("wheel_fr"),TEXT("wheel_rl"),TEXT("wheel_rr")};
-    for(int WheelIndex=0;WheelIndex<4;WheelIndex++){
+    const TCHAR* WheelNames[]={TEXT("wheel_fl"),TEXT("wheel_fr"),TEXT("wheel_rl"),TEXT("wheel_rr"),
+        TEXT("wheel_ml"),TEXT("wheel_mr")};
+    for(int WheelIndex=0;WheelIndex<(Tandem?6:4);WheelIndex++){
         auto* Wheel=Rig.Parts.FindRef(WheelNames[WheelIndex]);
         if(!Wheel)continue;
         const double Radius=Rig.Pivots.FindChecked(WheelNames[WheelIndex]).Z*.01;
-        if(Radius<.18||Radius>.52)continue;
+        if(Radius<.18||Radius>(Tandem?.62:.52))continue;
         const int Count=Mud?23:Style%4==0?31:38;
-        const double Step=2.*PI/Count,Depth=Mud?.012:.005;
+        const double Step=2.*PI/Count,Depth=(Mud?.012:.005)+(Tandem?.019:0.);
         const FLinearColor Tread=Ink(Mud?0x29292A:0x26272B),Edge=Ink(0x16181B),Metal=Ink(0xADAFAA);
         FBatch Rubber;
         for(int J=0;J<Count;J++){

@@ -1,5 +1,41 @@
 #include "AlderLunch.inl"
     // Small hand props also appear on seats, at the grill and inside the open boot.
+    }else if(Item==TEXT("tea")){
+        // Cut-glass tumbler with a fluted nickel holder and rolled wire handle.
+        B.Rod(Zinc,Lift(.002),Lift(.009),.043,.044,16,Steel);
+        B.Rod(Glass,Lift(.006),Lift(.111),.031,.037,16,Ink(0xB4C7B5));
+        B.Rod(Canvas,Lift(.078),Lift(.098),.033,.035,16,Ink(0x8B421B));
+        B.Rod(Glass,Lift(.109),Lift(.114),.038,.038,16,Ink(0xDEDDCF));
+        B.Rod(Zinc,Lift(.012),Lift(.017),.037,.037,16,Steel);
+        B.Rod(Zinc,Lift(.057),Lift(.066),.038,.038,16,Steel);
+        for(int I=0;I<16;++I){
+            const auto Wall=[&](double K,double H){
+                return FVector(.036*FMath::Cos(.392699*K),.036*FMath::Sin(.392699*K),H);
+            };
+            B.Rod(Zinc,Wall(I,.016),Wall(I+.5,.057),.0014,.0016,5,Steel);
+            B.Rod(Zinc,Wall(I+.5,.057),Wall(I+1,.016),.0014,.0016,5,Steel);
+        }
+        B.Rod(Zinc,{.034,0,.056},{.071,0,.085},.005,.004,6,Steel);
+        B.Rod(Zinc,{.071,0,.085},{.069,0,.042},.004,.005,6,Steel);
+        B.Rod(Zinc,{.069,0,.042},{.035,0,.017},.005,.004,6,Steel);
+        B.Rod(Paper,{-.009,.005,.098},{-.009,.005,.103},.019,.02,11,Ink(0xE8CC45));
+        for(int I=0;I<7;++I)B.Rod(Paper,{-.009,.005,.104},
+            {-.009+.018*FMath::Cos(.8976*I),.005+.018*FMath::Sin(.8976*I),.104},.001,.001,4,Ivory);
+    }else if(Item==TEXT("noodles")){
+        // Rectangular packet, broken foil flap and a comb of fork tines.
+        B.Box(Paper,{0,0,.028},{.161,.112,.053},Ivory);
+        B.Box(Canvas,{0,0,.029},{.162,.113,.028},Ink(0xA32F20));
+        B.Box(Paper,{0,0,.056},{.177,.124,.006},Ivory);
+        B.Box(Canvas,{0,0,.059},{.155,.107,.005},Ink(0xCA8A38));
+        for(int I=-4;I<=4;++I)for(int J=-5;J<5;++J){
+            auto Curve=[&](int K){return FVector(.014*K,.010*I+.004*FMath::Cos(1.7*K+I),.063+.003*FMath::Sin(K+I));};
+            B.Rod(Paper,Curve(J),Curve(J+1),.0025,.0024,4,I%2?Ink(0xE5C47A):Ink(0xEACC92));
+        }
+        for(int I=0;I<19;++I)B.Box(Canvas,{.059*FMath::Sin(I*3.48),.042*FMath::Cos(I*6.92),.067},
+            {.005,.007,.004},Ink(I%3?0x466830:0xCA6523),I*.63);
+        B.Quad(Paper,{-.088,.062,.059},{.088,.062,.059},{.088,.083,.101},{-.088,.083,.101},{0,-1,1},Ink(0xC44324));
+        B.Rod(Paper,{.032,-.017,.07},{.107,-.048,.145},.006,.005,6,Ivory);
+        for(int I=0;I<4;++I)B.Rod(Paper,{.033,-.027+.006*I,.072},{.01,-.015+.006*I,.067},.0014,.0015,4,Ivory);
     }else if(Item==TEXT("shovel")){
         // Short car shovel. The curved pressed scoop has separate upper and
         // lower skins, a zinc wear strip, stamped ribs and a red D grip.

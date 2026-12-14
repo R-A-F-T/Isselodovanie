@@ -4,8 +4,10 @@ struct FCabinLayout
     FVector Eye, Hub;
     double HalfLength, HalfWidth, WindBase, WindHeight, WindRake, Roof;
     bool Van=false, Niva=false, Tractor=false;
-    double FloorHeight() const { return Tractor?96.:Van?58.:Niva?35.:Hub.Y>0.?22.:24.; }
-    double CargoHeight() const { return Van||Niva?FloorHeight()+2.:54.; }
+    double CustomFloor=0.,CustomCargo=0.,CabRear=0.;
+    double Cushion() const {return CustomFloor>0.?Eye.Z-64.:Van?102.5:Niva?69.5:52.;}
+    double FloorHeight() const { return CustomFloor>0.?CustomFloor:Tractor?96.:Van?58.:Niva?35.:Hub.Y>0.?22.:24.; }
+    double CargoHeight() const { return CustomCargo>0.?CustomCargo:Van||Niva?FloorHeight()+2.:54.; }
 };
 static FCabinLayout CabinLayout(const FString& Model)
 {
@@ -25,7 +27,7 @@ static FCabinLayout CabinLayout(const FString& Model)
 // Create a few reusable meshes per player. Gameplay never depends on a renderer object.
 struct FAvatarLimb
 {
-    UProceduralMeshComponent *Thigh=nullptr,*Calf=nullptr,*Shoe=nullptr,*Contact=nullptr;
+    UProceduralMeshComponent *Thigh=nullptr,*Calf=nullptr,*Shoe=nullptr,*Bare=nullptr,*Contact=nullptr;
     UProceduralMeshComponent *Upper=nullptr,*Sleeve=nullptr,*Hand=nullptr;
     UProceduralMeshComponent *OpenPalm=nullptr,*Pointer=nullptr;
 };
@@ -69,6 +71,7 @@ struct FAvatarPose
     bool bColdGear=false;
     UProceduralMeshComponent *Spark=nullptr,*Lighter=nullptr,*Ember=nullptr,*Ash=nullptr;
     UPointLightComponent* FlameLight=nullptr;
+    UProceduralMeshComponent *Foam=nullptr,*Dew=nullptr,*FabricAsh=nullptr;
     UProceduralMeshComponent* MouthRoll=nullptr;
     TArray<UProceduralMeshComponent*> Smoke;
     FString Item,Vehicle;
@@ -125,12 +128,15 @@ static void ContactPatch(FBatch& B,double Width,double Length)
 // Keep snowfall, indoor boot prints and frost on clothing in agreement.
 static bool UnderRoof(const JPtr& Person,double X,double Z)
 {
-    return !Str(Person,TEXT("flat")).IsEmpty()||Num(Person,TEXT("bus"))>0.
+    const auto Room=Str(Person,TEXT("flat"));
+    return (!Room.IsEmpty()&&Room!=TEXT("hill"))||Num(Person,TEXT("bus"))>0.
         ||(Flag(Person,TEXT("spa"))&&Num(Person,TEXT("lift"))<10.78&&FMath::Abs(X-577.)<18.&&FMath::Abs(Z-757.)<6.5)
         ||(X>10.&&X<19.&&Z>81.&&Z<90.)||(X>12.&&X<36.&&Z> -128.&&Z< -115.)
         ||(X>150.&&X<162.&&Z> -82.&&Z< -72.)||(X> -5.&&X<5.&&Z> -95.&&Z< -87.)
         ||(X>99.9&&X<110.3&&Z> -101.1&&Z< -96.3)||(X>91.&&X<97.&&Z> -108.&&Z< -103.)
-        ||(X>21.&&X<33.&&Z>337.&&Z<353.)
+        ||(X>21.&&X<33.&&Z>337.&&Z<353.)||(X>436.&&X<470.&&Z> -107.&&Z< -93.)
+        ||(X>480.&&X<490.&&Z> -104.&&Z< -96.)
+        ||(X> -1337.&&X< -1328.&&Z>29.&&Z<36.)||(X> -1311.&&X< -1305.&&Z>22.&&Z<28.)
         ||(X>1621.5&&X<1642.5&&Z>839.5&&Z<850.5)
         ||(((X>-112.&&X< -103.)||(X> -101.&&X< -93.))&&Z>59.&&Z<68.)
         ||(((X>325.8&&X<334.52)||(X>383.8&&X<392.52))&&Z> -115.65&&Z< -111.)
@@ -242,6 +248,14 @@ void BuildAvatar(FAvatarPose& Actor,bool bFirst,uint32 Variant)
         }
         for(int J=0;J<2;J++)Shoe.Rod(Canvas,{.053*Sign,-.021-.028*J,.012},{.054*Sign,-.065-.028*J,-.035},.005,.005,5,Trim);
         Limb.Shoe=Mesh(Shoe);
+        FBatch Bare;
+        const auto Tone=Ink(0xCCA184);
+        Bare.Blob(Canvas,{0,-.041,-.028},{.052,.101,.038},Tone,9,5,0);
+        Bare.Blob(Canvas,{0,-.12,-.047},{.054,.046,.023},Tone,9,4,0);
+        Bare.Rod(Canvas,{0,0,-.04},{0,0,.03},.041,.039,8,Tone);
+        for(int J=0;J<5;++J)Bare.Blob(Canvas,{Sign*(-.038+.019*J),-.165+.003*J,-.055},
+            {.011-.0009*J,.022-.0015*J,.012},Tone,6,4,0);
+        Limb.Bare=Mesh(Bare);
         if(auto* Mist=VapourMaterial()){
             FBatch Contact;ContactPatch(Contact,.109,.21);
             Limb.Contact=Mesh(Contact);Limb.Contact->SetMaterial(Canvas,Mist);
@@ -339,7 +353,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     if(Actor.Jacket&&(Actor.Outfit!=Outfit||Actor.bColdGear!=Winter))ReleaseAvatar(Actor);
     const FString Ride=Str(Drive,TEXT("id"));
     const auto* Rig=Rigs.Find(Ride);
-    const bool bRider=Rig&&(Rig->Model==TEXT("bike")||Rig->Model==TEXT("moped")||
+    const bool bRider=Rig&&((Rig->Model==TEXT("izh")&&Str(Drive,TEXT("seat"))==TEXT("driver"))||Rig->Model==TEXT("bike")||Rig->Model==TEXT("moped")||
                            Rig->Model==TEXT("quad")||Rig->Model==TEXT("sled"));
     const bool bInCar=Rig!=nullptr,bDriver=bInCar&&Str(Drive,TEXT("seat"))==TEXT("driver");
     const bool bBoot=bInCar&&Str(Drive,TEXT("seat"))==TEXT("boot");
@@ -354,7 +368,8 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     const bool bRelaxing=bTubing||!Str(Player,TEXT("relax")).IsEmpty()||!Str(Player,TEXT("leisureSeat")).IsEmpty()||!Str(Player,TEXT("perch")).IsEmpty()||Num(Player,TEXT("bus"))>0.,bSwimming=Flag(Player,TEXT("swimming"))||Activity==TEXT("dip");
     const bool bBoat=!Str(Player,TEXT("boat")).IsEmpty()||Flag(Player,TEXT("onLake"));
     const bool bPlaying=Flag(Tennis,TEXT("active")),bBench=Flag(Bath,TEXT("seated"))||bRelaxing||(bBoat&&!bTower);
-    const double FloorOffset=bInCar?0.:100.*Num(Player,TEXT("lift"));
+    const bool bNap=Str(Player,TEXT("leisureSeat"))==TEXT("nap");
+    const double FloorOffset=bInCar?0.:100.*(Num(Player,TEXT("lift"))-Num(Player,TEXT("snowSink")));
     const bool bCrouch=Flag(Person,TEXT("crouched"))&&!bBench&&!bInCar&&!bSwimming&&!Flag(Player,TEXT("upstairs"));
     JPtr Car;
     if(bInCar)for(const auto& V:Array(State,TEXT("vehicles"))){
@@ -376,7 +391,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     const FVector Front=Facing.GetForwardVector(),Right=Facing.GetRightVector(),Up=Facing.GetUpVector();
     const FCabinLayout Layout=CabinLayout(Rig?Rig->Model:FString());
     FVector Seat=Layout.Eye;
-    if(!bDriver)Seat.Y*=-1.;
+    if(!bDriver){Seat.Y*=-1.;if(Rig&&Rig->Model==TEXT("izh"))Seat.Z-=26.;}
     if(bBoot)Seat=FVector(40.-Layout.HalfLength,0.,Layout.CargoHeight()+62.);
     const double EyeHeight=bRelaxing?118.:bBench?123.:bCrouch?104.:bPlaying?153.:167.;
     const FVector Eyes=bFirst&&View?View->GetActorLocation():
@@ -444,15 +459,20 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     Actor.LookYaw+=(RequestedYaw-Actor.LookYaw)*(Snap?1.:Blend);
     Actor.LookPitch+=(RequestedPitch-Actor.LookPitch)*(Snap?1.:Blend);
     const double TurnShoulders=bInCar&&!bBoot?.25*Actor.LookYaw:0.;
-    const FQuat CoatAngle=Facing*FRotator(81.*Fall-12.*Rock-27.*Tuck-ForwardTilt-2.8*ReachLever,
+    // Use the same open-window threshold as the cockpit camera. The outer
+    // shoulder follows the gaze while the pelvis stays on the cushion.
+    const double WindowSide=Seat.Y>0.?1.:-1.;
+    const double WindowLean=bInCar&&!bBoot&&!bRider&&FMath::Abs(Seat.Y)>10.?
+        WindowSide*Num(Car,TEXT("windowOpen"))*FMath::Clamp((WindowSide*FMath::Sin(FMath::DegreesToRadians(Actor.LookYaw))-.59)*2.65,0.,1.):0.;
+    const FQuat CoatAngle=Facing*FRotator((bNap?79.:0.)+81.*Fall-12.*Rock-27.*Tuck-ForwardTilt-2.8*ReachLever,
         14.*Shuffle+4.4*Sway+TurnShoulders+2.9*ReachLever*CentreSide,
-        6.*Shuffle+7.*Rock+1.6*Sway+4.5*ReachLever*CentreSide).Quaternion();
+        6.*Shuffle+7.*Rock+1.6*Sway+4.5*ReachLever*CentreSide+(bDriver?16.:29.)*WindowLean).Quaternion();
     const FQuat HeadAngle=CoatAngle*FRotator(-6.*Groove*FMath::Cos(Beat*2.)-18.*Fall+
-        Actor.LookPitch+.70*ForwardTilt,Actor.LookYaw-TurnShoulders-3.1*Sway+(bWave?7.*BlendPose:0.),-5.*Shuffle).Quaternion();
+        Actor.LookPitch+.70*ForwardTilt,Actor.LookYaw-TurnShoulders-3.1*Sway+(bWave?7.*BlendPose:0.),-5.*Shuffle-13.*WindowLean).Quaternion();
     const FVector TorsoUp=CoatAngle.GetUpVector(),TorsoFront=CoatAngle.GetForwardVector(),TorsoRight=CoatAngle.GetRightVector();
     const FVector Centre=bInCar?Frame.TransformPosition(Seat):Actor.Origin+Up*(EyeHeight+Jump);
-    const FVector Hips=Centre-Up*Spine-Front*(bCrouch?23.:bInCar&&!bRider?4.:9.)
-        +Right*(Shuffle*10.+2.*Rock+1.72*Sway*ShiftWeight)-Front*(20.*Fall-13.*Tuck)
+    const FVector Hips=bNap?Actor.Origin+Up*102.:Centre-Up*Spine-Front*(bCrouch?23.:bInCar&&!bRider?4.:9.)
+        +Right*(Shuffle*10.+2.*Rock+1.72*Sway*ShiftWeight+6.*WindowLean)-Front*(20.*Fall-13.*Tuck)
         -Up*(73.*Fall+26.*Tuck+Groove*(7.+5.*FMath::Sin(2.*Beat))+(Actor.Walk*3.46+1.64*BobPhase)*ShiftWeight);
     const FVector Neck=Hips+TorsoUp*(Spine+BreathLift);
     const FVector Chest=Hips+TorsoUp*(Fit.Chest+BreathLift)-TorsoFront*(bFirst?4.5:0.);
@@ -464,7 +484,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         const bool Outside=!Inside&&(!bInCar||bRider)&&!bSwimming;
         const double Rate=bSwimming?-2.:Outside&&Weather==TEXT("blizzard")?.21:
             Outside&&Weather==TEXT("snow")?.078:Outside?-.018:-.12;
-        Actor.Dust=FMath::Clamp(Actor.Dust+Dt*Rate,0.,1.);
+        Actor.Dust=FMath::Clamp(FMath::Max(Num(Player,TEXT("splashedSnow")),Actor.Dust+Dt*Rate),0.,1.);
         Actor.Powder->SetHiddenInGame(Actor.Dust<.35);
         if(Actor.Dust>=.35)Actor.Powder->SetWorldTransform(CoatPose);
     }
@@ -483,7 +503,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     if(bMouth&&!Actor.Ember)BuildSmokeParts(Actor);
     const bool bSmoking=Item==TEXT("cigarette")&&bLit&&!bMouth;
     const bool bCrate=Item==TEXT("beer_crate")||Item==TEXT("spare")||Item==TEXT("folding_grill");
-    const bool bDrink=Item==TEXT("okhota")||Item==TEXT("garage_lemon")||Item==TEXT("baltika9")||
+    const bool bDrink=Item==TEXT("tea")||Item==TEXT("okhota")||Item==TEXT("garage_lemon")||Item==TEXT("baltika9")||
         Item==TEXT("russian_standard")||Item==TEXT("five_lakes")||Item==TEXT("nemiroff")||Item==TEXT("water")||Item==TEXT("tarkhun");
     const int32 Count=int32(Num(Hand,TEXT("left"),1));
     const bool bOpen=Flag(Hand,TEXT("open"));
@@ -580,6 +600,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
             FootPos+=Front*(49.*Reach)+Up*(29.*Reach);ToePitch-=12.*Reach;
         }
         if(bBench)FootPos=Centre+Front*40.+Right*(Side*14.)-Up*(bRelaxing?109.:115.);
+        if(bNap)FootPos=Hips+Front*78.+Right*(Side*13.)+Up*2.;
         if(bTubing)FootPos=Centre+Front*71.+Right*(Side*17.)-Up*65.;
         if(bJet)FootPos=Actor.Origin+Front*31.+Right*(Side*31.)+Up*17.;
         if(Activity==TEXT("raft"))FootPos=Actor.Origin+Front*72.+Right*(Side*16.)+Up*62.;
@@ -599,7 +620,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
                 const bool bBike=Rig->Model==TEXT("bike");
                 const double Crank=Num(Car,TEXT("wheelAngle"))+I*PI;
                 const double Run=bBike?15.:0.;
-                FootPos=Frame.TransformPosition({8.+Run*FMath::Cos(Crank),Side*(bBike?14.:18.),41.+Run*FMath::Sin(Crank)});
+                FootPos=Frame.TransformPosition({8.+Run*FMath::Cos(Crank),Layout.Eye.Y+Side*(bBike?14.:18.),41.+Run*FMath::Sin(Crank)});
                 ToePitch=bBike?6.*FMath::Cos(Crank):0.;
             }
         }
@@ -621,7 +642,9 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         PoseSegment(Limb.Thigh,Hip,Knee,Right);
         PoseSegment(Limb.Calf,Knee,FootPos,Right);
         const FQuat ShoeAngle=Facing*FRotator(ToePitch,Side*7.,0).Quaternion();
-        Limb.Shoe->SetWorldLocationAndRotation(FootPos,ShoeAngle);
+        const bool bBare=Flag(Bath,TEXT("bare"))&&!bInCar;
+        Limb.Shoe->SetHiddenInGame(bBare);Limb.Bare->SetHiddenInGame(!bBare);
+        (bBare?Limb.Bare:Limb.Shoe)->SetWorldLocationAndRotation(FootPos,ShoeAngle);
         if(Limb.Contact){
             Limb.Contact->SetHiddenInGame(bTower||bBench||bInCar||bSwimming||bPiggyback||Fall>.1);
             if(!bTower&&!bBench&&!bInCar&&!bSwimming&&!bPiggyback&&Fall<=.1){
@@ -652,6 +675,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
             }
         }
         if(bTubing)Palm=Centre+Right*(Side*38.)+Front*10.-Up*41.;
+        if(bNap)Palm=Hips+Right*(Side*18.)+Up*18.-Front*27.;
         if(bCrate&&!bInCar)Palm=Grip+Right*(Side*21.);
         else if(I&&Actor.Held&&!bCrate)Palm=Grip+Right*(bDrink?3.:1.8)-Up*(Item==TEXT("cigarette")?2.:0.);
         else if(!I&&bIgnite)Palm=Spark-Up*5.-Right*2.;
@@ -736,16 +760,53 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         const double HandPitch=bWheel?(-13.+ShiftGrip*8.):bInCar||Actor.Held?0.:-16.+Step*11.;
         Limb.Hand->SetWorldLocationAndRotation(Palm,Facing*FRotator(HandPitch,Side*(5.-ShiftGrip*27.),HandRoll).Quaternion());
     }
-    UpdateCigarette(Actor,Smoke,Car,Time,Flag(Obj(State,TEXT("smoke")),TEXT("visible")),bSmoking||(!bFirst&&bMouth),bIgnite,Tip,Spark,Mouth,Facing);
+    // Bottle effects are attached to the animated bottle, including the
+    // opening gesture. Only allocate them if this player actually needs them.
+    const double FoamTime=Num(Hand,TEXT("foamUntil"))-Time;
+    const bool bHead=bDrink&&FoamTime>0.,bDew=bDrink&&Num(Hand,TEXT("dewUntil"))>Time;
+    auto Prop=[&](const FBatch& Model){
+        auto* Part=Emit(Model);Part->SetCastShadow(false);Actor.Parts.Add(Part);return Part;
+    };
+    if(bHead&&!Actor.Foam){
+        FBatch B;
+        for(int J=0;J<12;++J)B.Blob(Canvas,{.012*FMath::Sin(2.4*J),.013*FMath::Cos(2.4*J),.014-.0045*J},
+            {.012,.009,.014},Ink(0xFFF2C8),7,4,.1);
+        Actor.Foam=Prop(B);
+    }
+    if(Actor.Foam){
+        Actor.Foam->SetHiddenInGame(!bHead);
+        if(bHead)Actor.Foam->SetWorldTransform(FTransform(ItemRotation,BasePos+ItemRotation.GetUpVector()*26.,FVector(FMath::Min(1.,FoamTime*1.5))));
+    }
+    if(bDew&&!Actor.Dew){
+        FBatch B;
+        for(int J=0;J<28;++J)B.Blob(Glass,{.034*FMath::Sin(2.4*J),.034*FMath::Cos(2.4*J),.025+.0052*J},
+            {.0016,.0016,.003},Ink(0xB6D7DD),5,3,0);
+        Actor.Dew=Prop(B);
+    }
+    if(Actor.Dew){
+        Actor.Dew->SetHiddenInGame(!bDew);
+        if(bDew)Actor.Dew->SetWorldLocationAndRotation(BasePos,ItemRotation);
+    }
+    if(Num(Smoke,TEXT("fabric"))>.1&&!Actor.FabricAsh){
+        FBatch B;
+        for(int J=0;J<16;++J)B.Box(Canvas,{.08+.037*FMath::Sin(J),-.142,-.08+.043*FMath::Cos(2.7*J)},
+            {.003,.006,.003},Ink(0xB8B8A7));
+        Actor.FabricAsh=Prop(B);
+    }
+    if(Actor.FabricAsh){
+        Actor.FabricAsh->SetHiddenInGame(Num(Smoke,TEXT("fabric"))<.1);
+        Actor.FabricAsh->SetWorldTransform(CoatPose);
+    }
+    UpdateCigarette(Actor,Smoke,Car,Time,Flag(Obj(State,TEXT("smoke")),TEXT("visible")),bSmoking||(!bFirst&&bMouth),bIgnite,Tip,Spark,Mouth,Facing,Winter&&!Inside&&!bInCar?Num(Bath,TEXT("warmth")):0.);
 }
 
 void UpdateCigarette(FAvatarPose& Actor,const JPtr& Smoke,const JPtr& Car,double Time,
-                     bool bVisible,bool bSmoking,bool bIgnite,FVector Tip,FVector Spark,FVector Mouth,FQuat Facing)
+                     bool bVisible,bool bSmoking,bool bIgnite,FVector Tip,FVector Spark,FVector Mouth,FQuat Facing,double BathMist)
 {
     const bool bLit=Flag(Smoke,TEXT("lit"));
     const double Exhale=Num(Smoke,TEXT("exhale")),Air=Num(Smoke,TEXT("air")),Puff=Num(Smoke,TEXT("puff"));
     if(!Actor.Ember){
-        if(!bLit&&Exhale<=0.&&Air<.02)return;
+        if(!bLit&&Exhale<=0.&&Air<.02&&BathMist<.02)return;
         BuildSmokeParts(Actor);
     }
     const FVector Up=Facing.GetUpVector(),Front=Facing.GetForwardVector(),Right=Facing.GetRightVector();
@@ -774,14 +835,14 @@ void UpdateCigarette(FAvatarPose& Actor,const JPtr& Smoke,const JPtr& Car,double
     for(int I=0;I<Actor.Smoke.Num();I++){
         auto* Cloud=Actor.Smoke[I];
         const bool bStream=I<5,bBreath=I>=5&&I<9;
-        const double Strength=bStream?(bLit?1.:0.):bBreath?Exhale:Air;
+        const double Strength=bStream?(bLit?1.:0.):bBreath?Exhale:FMath::Max(Air,BathMist);
         Cloud->SetHiddenInGame(!bVisible||Strength<.02);
         if(!bVisible||Strength<.02)continue;
         const double Age=FMath::Frac(Time*(bStream?.78:.62)+I*(bStream?.20:.25));
         const double Alpha=FMath::Sin(PI*Age);
         const double Width=Strength*Alpha*(bStream?(.55+1.9*Age):bBreath?(2.+4.*Age):9.);
         FVector Pos=bStream?Tip:Mouth+Front*(11.+Age*37.)-Right*7.;
-        if(!bStream&&!bBreath)Pos=Mouth+Front*31.+Right*25.;
+        if(!bStream&&!bBreath)Pos=BathMist>.02?Mouth-Up*35.+Right*(I%2?25.:-25.):Mouth+Front*31.+Right*25.;
         Pos+=Wind*Age+Up*(Age*(bStream?31.:18.))+Right*(FMath::Sin(4.*Time-6.*Age)*2.);
         Cloud->SetWorldTransform(FTransform(Facing,Pos,FVector(Width)));
     }

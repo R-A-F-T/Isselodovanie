@@ -3,6 +3,7 @@
 #include "Engine/TextureCube.h"
 #include "AlderGeometry.h"
 #include "AlderSnowSurface.h"
+#include "AlderKeepsakes.h"
 #include "MediaPlayer.h"
 #include "MediaTexture.h"
 #include "MediaSoundComponent.h"
@@ -110,6 +111,8 @@ double Upland(double X,double Y){
         Level=FMath::Lerp(Level,1.65,GradedSite(X-577.,Y-756.,23.,12.,32.)*Ease(1.,1.08,L));
     Level=FMath::Lerp(Level,8.,GradedSite(X+404.,Y-1046.,40.,35.,65.));
     Level=FMath::Lerp(Level,5.5,GradedSite(X+325.,Y+180.,35.,34.,47.));
+    Level=FMath::Lerp(Level,8.,GradedSite(X+360.,Y-990.,23.,18.,45.));
+    if(X< -1210.&&X> -1390.&&Y> -44.&&Y<140.)Level=FMath::Lerp(Level,1.58,GradedSite(X+1320.,Y-46.,25.,23.,44.)*Ease(1.,1.16,L));
     return GradeKamenka(X,Y,Level);
 }
 double Terrain(double X,double Y) {
@@ -385,6 +388,7 @@ public:
     void Reset(){
         for(int I=Owned.Num()-1;I>=0;--I)if(IsValid(Owned[I]))Owned[I]->DestroyComponent();
         Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Beasts.Reset();BirchGroves.Reset();
+        PhotoBoard=nullptr;PhotoLayout.Empty();for(auto& StopLight:WetStops)StopLight=nullptr;
         SnowFigures=FFigures{};SnowGames=FSnowGames{};ResetSky();ResetFleet();ResetTown();ResetLeisure();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
         Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();WinchTrees.Reset();
         Season.Empty();Weather.Empty();Lake=IceCap=MillWheel=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;WeatherTime=0.f;WheelAngle=0.f;
@@ -412,6 +416,7 @@ public:
         for(const auto& V:Array(World,TEXT("sites"))){JPtr J=V->AsObject();Sites.Add({Str(J,TEXT("id")),Str(J,TEXT("kind")),Str(J,TEXT("subtype")),{Num(J,TEXT("x")),Num(J,TEXT("z"))}});}
     }
     bool CanGrow(double X,double Y,double M,bool GroundCover=false)const{
+        if(ReserveTract(X,Y,M))return false;
         if((FMath::Abs(X+404.)<30.+M&&FMath::Abs(Y-1046.)<24.+M)||
            (FMath::Abs(X+325.)<25.+M&&FMath::Abs(Y+180.)<24.+M)||
            (FMath::Abs(X-312.)<18.+M&&FMath::Abs(Y+179.)<23.+M)||
@@ -466,7 +471,7 @@ public:
             auto N=[&](double X,double Y){return FVector(Terrain(X-.25,Y)-Terrain(X+.25,Y),Terrain(X,Y-.25)-Terrain(X,Y+.25),.5).GetSafeNormal();};
             for(int IX=0;IX<Cells;IX++)for(int IY=0;IY<Cells;IY++){
                 double X=SX+IX*Step,Y=SY+IY*Step;
-                if(LeisurePit(X,Y))continue;
+                if(LeisurePit(X,Y)||GarageVoid(Surface,X,Y,Step))continue;
                 FVector A=Foot(X,Y),B=Foot(X+Step,Y),C=Foot(X+Step,Y+Step),D=Foot(X,Y+Step);
                 double CX=X+Step*.5,CY=Y+Step*.5,Noise=Dune(CX*.08,CY*.08);
                 int Mat=LakeRadius(CX,CY)<1.09||Noise>.40?Rock:Soil;
@@ -738,7 +743,7 @@ public:
             Inscription(TEXT("ТРОИЦК   /   ЦЕНТР"),Sign+FVector(0,.075,3.35),FRotator(0,180,0),22);
             SolidTrees.Add(FVector(Sign.X-1.6,Sign.Y,.1));SolidTrees.Add(FVector(Sign.X+1.6,Sign.Y,.1));
         }else if(Kind==TEXT("vehicle")){
-            ImportVehicle(S,P);
+            if(P.X*P.X+P.Y*P.Y<180.*180.)ImportVehicle(S,P);
         }
     }
     // Both the editor baker and the playable valley call the same geometry builders.
@@ -835,6 +840,8 @@ public:
 #include "AlderWinterLife.inl"
 #include "AlderWinterStops.inl"
 #include "AlderSnowFort.inl"
+#include "AlderAlbum.inl"
+#include "AlderWetRoad.inl"
     FBeast MakeBeast(const FString& Kind);
     void Wildlife(const JPtr& State,float Dt);
     void Climate(const FString& Now,const FString& Front,double Hour,float DeltaSeconds);
@@ -882,10 +889,10 @@ void AAlderLandscape::SetIndieLook(bool bEnabled)
     Post.bOverride_ColorSaturation=true;
     Post.ColorSaturation=bEnabled?FVector4(.99,.986,1.,.88):FVector4(1.,.96,.98,.955);
     Post.bOverride_ColorContrast=true;Post.ColorContrast=FVector4(1.,1.,1.,bEnabled?1.045:1.035);
-    Post.bOverride_BloomIntensity=true;Post.BloomIntensity=bEnabled?.165f:.36f;
+    Post.bOverride_BloomIntensity=true;Post.BloomIntensity=bEnabled?.198f:.36f;
     Post.bOverride_BloomThreshold=true;Post.BloomThreshold=bEnabled?1.65f:1.15f;
     Post.bOverride_LensFlareIntensity=true;Post.LensFlareIntensity=bEnabled?0.f:.13f;
-    Post.bOverride_ScreenSpaceReflectionIntensity=true;Post.ScreenSpaceReflectionIntensity=bEnabled?24.f:64.f;
+    Post.bOverride_ScreenSpaceReflectionIntensity=true;Post.ScreenSpaceReflectionIntensity=bEnabled?36.f:64.f;
     Post.bOverride_ScreenSpaceReflectionQuality=true;Post.ScreenSpaceReflectionQuality=35.f;
     Post.bOverride_ScreenSpaceReflectionMaxRoughness=true;Post.ScreenSpaceReflectionMaxRoughness=.46f;
     Post.bOverride_VignetteIntensity=true;Post.VignetteIntensity=bEnabled?.18f:.16f;
@@ -912,7 +919,7 @@ void AAlderLandscape::Build(const TSharedPtr<FJsonObject>& World,int32 Seed)
     Scenery->Land();Scenery->Paths();Scenery->District();
     Scenery->Climate(TEXT("winter"),TEXT("snow"),17.7,0.f);
 }
-void AAlderLandscape::Sync(const TSharedPtr<FJsonObject>& State,float Dt){if(Scenery)Scenery->Update(State,FMath::Max(0.f,Dt));}
+void AAlderLandscape::Sync(const TSharedPtr<FJsonObject>& State,float Dt){if(Scenery){Scenery->Update(State,FMath::Max(0.f,Dt));Scenery->UpdatePrints(State);Scenery->WetReflections(State);}}
 float AAlderLandscape::GroundAt(float X,float Y)const{
     const double East=Y*.01,South=-X*.01;
     const double Top=Ground(East,South,Scenery&&Scenery->Winter);

@@ -18,7 +18,8 @@
     const use=(who,id)=>Life.interact(who,w,id,[who===s?peer:s]).ok;
     return {s,w,peer,sled,step,use};
   }
-  {
+  // Return each full world to QuickJS before constructing the next fixture.
+  (()=>{
     const {s,w,sled,step,use}=room();
     assert(sled&&sled.x===9.25&&sled.z===63,'snowmobile spawns without intersecting the garage or moped');
     Object.assign(s.player,{x:10.35,z:63});
@@ -32,7 +33,7 @@
     assert(use(s,'exit-car'),'can dismount safely');
     const restore=Life.restore(JSON.stringify(s)),copy=restore.vehicles.find(c=>c.id===sled.id);
     assert(copy&&copy.model==='sled'&&copy.z===sled.z,'model and location survive reload');
-  }
+  })();
   for(const direction of [-1,1]){
     const {s,w,peer,sled,step,use}=room();
     Object.assign(s.player,{x:10.35,z:63});
@@ -64,7 +65,7 @@
     assert(a.tow===b.id&&a.towEnd===-1&&a.targetEnd===-1,'rear to rear');
     return {...r,a,b};
   }
-  {
+  (()=>{
     const {s,a,b,step}=challenge();
     const pedal={forward:1};
     step(pedal,pedal,125);
@@ -73,18 +74,18 @@
     assert(a.tension>0&&b.tension===a.tension&&b.spin>0,'both sets of wheels pull against the rope');
     for(let i=0;i<320&&!s.winterLife.tug.result;i++)step(pedal,pedal);
     assert(s.winterLife.tug.result.includes(a.name)&&!a.tow&&!b.towReady,'winner releases both cars');
-  }
-  {
+  })();
+  (()=>{
     const {s,w,a,b}=challenge();
     WinterLife.tick(s,w,.02,[s]);
     assert(!a.tow&&!b.towReady&&s.winterLife.tug.result,'closing a peer session clears the challenge');
-  }
-  {
+  })();
+  (()=>{
     const {s,w,a,b,peer}=challenge();
     Life.setting(s,'summer');
     WinterLife.tick(s,w,.02,[s,peer]);
     assert(!s.winterLife.tug&&!a.tow&&!b.towReady,'no rope or countdown after thaw');
-  }
+  })();
   {
     // Drop a real peer during the countdown, before the next host tick.
     const call=(name,...args)=>JSON.parse(alderDispatch(name,JSON.stringify(args))).value;

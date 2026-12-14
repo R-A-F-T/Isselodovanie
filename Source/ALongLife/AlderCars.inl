@@ -2,21 +2,33 @@
 // aperture, hinge, window, axle and latch in the same frame as the cab.
 if(bDealer){
     const bool Nine=Site.Sub==TEXT("vaz2109"),Fourteen=Site.Sub==TEXT("vaz2114");
-    const bool Bavarian=Site.Sub==TEXT("bmw"),Sedan=Site.Sub==TEXT("volga"),Japan=Site.Sub==TEXT("mark2");
-    const bool Hatch=Nine||Fourteen;
-    const auto Paint=Ink(Nine?0x987C49:Fourteen?0x306C78:Sedan?0x4C6559:Bavarian?0x272D40:Japan?0xEEE9DD:0x883F44);
-    const auto Chrome=Ink(0xCAD1CA),Rubber=Ink(0x181B20),Upholstery=Ink(Sedan?0x746052:Japan?0x9A8B77:0x404552);
-    const double Radius=Nine?.283:Fourteen?.286:Sedan?.327:Bavarian?.319:Japan?.321:.29;
-    const double Track=Hatch?1.23:Sedan?1.40:Bavarian?1.38:Japan?1.365:1.245;
+    const bool Six=Site.Sub==TEXT("vaz2106"),Five=Site.Sub==TEXT("vaz2105");
+    const bool Oka=Site.Sub==TEXT("oka"),Classic4x4=Site.Sub==TEXT("niva21213"),Canvas4x4=Site.Sub==TEXT("uaz469");
+    const bool G24=Site.Sub==TEXT("gaz24"),E39=Site.Sub==TEXT("e39"),SClass=Site.Sub==TEXT("w140");
+    const bool Audi=Site.Sub==TEXT("audi100"),Chaser=Site.Sub==TEXT("chaser"),WRX=Site.Sub==TEXT("impreza");
+    const bool Bavarian=Site.Sub==TEXT("bmw")||E39,Sedan=Site.Sub==TEXT("volga"),Japan=Site.Sub==TEXT("mark2")||Chaser;
+    const bool TwoDoor=Oka||Classic4x4,Hatch=Nine||Fourteen||TwoDoor||Canvas4x4;
+    const bool BrightTrim=Six||G24||SClass||Sedan;
+    const auto Paint=Ink(Six?0xB67A47:Five?0x739595:Oka?0xAB3D2B:Classic4x4?0x50684D:
+        Canvas4x4?0x595F43:G24?0xCAD1B5:SClass?0x282E34:WRX?0x215795:Audi?0x74393F:E39?0x455664:
+        Nine?0x987C49:Fourteen?0x306C78:Sedan?0x4C6559:Bavarian?0x272D40:Japan?0xEEE9DD:0x883F44);
+    const auto Chrome=Ink(0xCAD1CA),Rubber=Ink(0x181B20),Upholstery=Ink(BrightTrim?0x746052:Japan?0x9A8B77:WRX?0x242C4D:0x404552);
+    const double Radius=Six||Five?.287:Oka?.252:Classic4x4?.344:Canvas4x4?.384:G24?.337:Chaser||WRX?.316:
+        E39?.328:SClass?.344:Audi?.314:Nine?.283:Fourteen?.286:Sedan?.327:Bavarian?.319:Japan?.321:.29;
+    const double Track=Six||Five?1.21:Oka?1.09:Classic4x4?1.10:Canvas4x4?1.19:WRX?1.265:E39?1.415:
+        SClass?1.57:Audi?1.345:Hatch?1.23:Sedan||G24?1.40:Bavarian?1.38:Japan?1.365:1.245;
     const double FrontHub=-Track-(Hatch?.008:.032),BackHub=FrontHub+2*Track;
-    const double WheelArch=Radius+.056,Floor=.268,Sill=Belt-.032;
+    const double WheelArch=Radius+.056,Floor=D.Niva?D.FloorHeight()*.01:.268,Sill=Belt-.032;
     const double A=-Front,ATop=A+D.WindRake*.01;
-    const double BPost=.167,CPost=Hatch?1.04:1.087;
-    const double CTop=Nine?1.21:Fourteen?1.30:Sedan?1.026:Japan?.852:Bavarian?1.036:.949;
-    const double Deck=Hatch?L-.112:L-(Sedan?.885:Bavarian?.84:Japan?.754:.737),RW=W-(Nine?.088:Sedan?.099:Japan?.147:.118);
-    const double Fold=Nine?.042:Fourteen?.084:Sedan?.061:Bavarian?.057:Japan?.09:.115;
-    const double Crown=Nine?.032:Fourteen?.049:Sedan?.056:Bavarian?.042:Japan?.055:.061;
-    FBatch Skin,Glasswork,Hood,Boot;
+    const double BPost=Oka?.43:Classic4x4?.402:SClass?.129:Canvas4x4?.152:.167;
+    const double CPost=Oka?.95:Classic4x4?1.12:Canvas4x4?1.05:Six||Five?.997:SClass?1.26:Hatch?1.04:1.087;
+    const double CTop=Six||Five?.897:Oka?1.204:Classic4x4?1.355:Canvas4x4?1.874:G24?.959:SClass?1.111:
+        WRX?.833:Audi?.947:Nine?1.21:Fourteen?1.30:Sedan?1.026:Japan?.852:Bavarian?1.036:.949;
+    const double Deck=Hatch?L-.112:L-(G24?.934:SClass?.87:Sedan?.885:Bavarian?.84:Japan?.754:.737);
+    const double RW=W-(Canvas4x4?.036:Classic4x4?.066:Six||Five?.093:Nine?.088:Sedan?.099:Japan?.147:.118);
+    const double Fold=Six||Five||Canvas4x4?.034:Oka?.059:Audi?.126:Nine?.042:Fourteen?.084:Sedan?.061:Bavarian?.057:Japan?.09:.115;
+    const double Crown=Six||Five?.035:Canvas4x4?.067:Nine?.032:Fourteen?.049:Sedan?.056:Bavarian?.042:Japan?.055:.061;
+    FBatch Skin,Glasswork,Hood,Boot,LiftGlass;
     Skin.Box(Rust,{0,0,Floor-.041},{2*W-.26,2*L-.105,.1},Rubber);
     Skin.Box(Rust,{0,0,Floor+.02},{2*W-.34,2*L-.23,.049},Trim);
     // Cambered panels have flat central lands and a tightly radiused shoulder.
@@ -30,7 +42,38 @@ if(bDealer){
                 Pnl(I+1,Stop,EndZ),Pnl(I,Stop,EndZ),FVector::UpVector,Paint);
         }
     };
-    DeckPanel(Skin,ATop,CTop,H-Crown,H-Crown,RW,Crown);
+    if(!Canvas4x4){
+        // Roll the roof down into the screen and rear glass. Maintain a
+        // straight drip rail along each operable window at the side.
+        const double Prominence=Six||Five?.012:Oka?.024:Chaser||WRX?.045:.032;
+        for(int Row=0;Row<7;Row++)for(int I=0;I<14;I++){
+            auto Top=[&](int J,int K){
+                const double T=J/7.,U=(K-7)/7.;
+                const double Fall=FMath::Square(2.*T-1.)*Prominence;
+                return FVector(RW*U,ATop+(CTop-ATop)*T,H-Crown*U*U*U*U-Fall*(1.-U*U));
+            };
+            Skin.Quad(Zinc,Top(Row,I),Top(Row,I+1),Top(Row+1,I+1),Top(Row+1,I),FVector::UpVector,Paint);
+        }
+        if(SClass||Chaser||E39){
+            const double Mid=.46*ATop+.54*CTop;
+            for(double Side:{-1.,1.})
+                Skin.Rod(Rust,{Side*.303,Mid-.245,H+.003},{Side*.303,Mid+.186,H+.003},.006,.006,5,Rubber);
+            for(double At:{Mid-.245,Mid+.186})
+                Skin.Rod(Rust,{-.301,At,H+.003},{.301,At,H+.003},.006,.006,5,Rubber);
+            Skin.Quad(Glass,{-.301,Mid-.244,H+.006},{.301,Mid-.244,H+.006},
+                {.301,Mid+.185,H+.006},{-.301,Mid+.185,H+.006},FVector::UpVector,Ink(0x34434B));
+        }
+        if(WRX||Audi||Chaser||Fourteen){
+            Skin.Box(Rust,{0.,CTop-.138,H-.004},{.067,.119,.047},Rubber);
+            Skin.Rod(Rust,{0.,CTop-.141,H+.008},{0.,CTop+.123,H+.176},.009,.004,6,Rubber);
+        }
+    }else for(int I=0;I<12;I++){
+        auto Top=[&](int K,double Y){
+            const double U=(K-6)/6.;
+            return FVector(RW*U,Y,H-Crown*U*U);
+        };
+        Skin.Quad(Canvas,Top(I,ATop),Top(I+1,ATop),Top(I+1,CTop),Top(I,CTop),FVector::UpVector,Ink(0x66614B));
+    }
     for(double TrimY:{ATop,CTop}){
         Skin.Box(Rust,{0.,TrimY,H-.048},{2.*RW,.049,.043},Rubber);
     }
@@ -48,6 +91,10 @@ if(bDealer){
         Skin.Box(Glass,{Sign*(W+.006),A-.127,Sill-.106},{.018,.091,.045},Ink(0xBD6D28));
         Skin.Box(Rust,{Sign*(W-.127),BackHub+WheelArch+.067,Floor-.064},{.168,.021,.206},Rubber);
         Skin.Rod(Zinc,{Sign*RW,ATop,H-.045},{Sign*RW,CTop,H-.048},.022,.028,7,Sedan?Chrome:Paint);
+        if(Six||Five||G24||Classic4x4){
+            Skin.Rod(Zinc,{Sign*(RW+.015),ATop,H-.056},{Sign*(RW+.015),CTop,H-.057},.011,.011,5,Chrome);
+            Skin.Rod(Zinc,{Sign*(W-.018),A+.009,Sill+.014},{Sign*(RW+.007),ATop,H-.046},.008,.009,5,Steel);
+        }
         Skin.Rod(Zinc,{Sign*(W-.029),A,Sill},{Sign*RW,ATop,H-.045},.043,.039,8,Paint);
         // Increasingly deep arch reveal, with a folded return inside the wheel well.
         for(int Axle=0;Axle<2;Axle++){
@@ -58,11 +105,23 @@ if(bDealer){
             Wheel.Rod(Rust,{Sign*.098,0,0},{Sign*.103,0,0},Radius*.902,Radius*.82,28,Rubber);
             Wheel.Rod(Zinc,{Sign*.104,0,0},{Sign*.112,0,0},Radius*.72,Radius*.68,22,Steel);
             Wheel.Rod(Rust,{Sign*.113,0,0},{Sign*.115,0,0},Radius*.576,Radius*.576,22,Trim);
-            const int Spokes=Sedan?14:Bavarian?8:Japan?5:6;
+            const int Spokes=BrightTrim?14:WRX?10:Bavarian?8:Japan?5:6;
             for(int I=0;I<Spokes;I++){
                 const double Phi=2.*PI*I/Spokes;
                 const FVector Spoke(Sign*.116,.138*FMath::Cos(Phi),.138*FMath::Sin(Phi));
-                Wheel.Rod(Zinc,{Sign*.122,0,0},Spoke,.036,.018,5,Chrome);
+                Wheel.Rod(Zinc,{Sign*.122,0,0},Spoke,.036,.018,5,WRX?Ink(0xB99A51):Chrome);
+            }
+            if(Six||Five||Classic4x4||Oka||G24||Canvas4x4){
+                // Punched steel wheels and convex polished centre caps.
+                const bool Dome=Six||G24;
+                Wheel.Rod(Zinc,{Sign*.119,0,0},{Sign*.128,0,0},.61*Radius,.578*Radius,22,Dome?Chrome:Steel);
+                const int Holes=Oka?6:G24?12:8;
+                for(int Hole=0;Hole<Holes;Hole++){
+                    const double T=2.*PI*Hole/Holes;
+                    const FVector Pinhole(Sign*.128,.47*Radius*FMath::Cos(T),.47*Radius*FMath::Sin(T));
+                    Wheel.Rod(Rust,Pinhole,Pinhole+FVector(Sign*.006,0.,0.),.021,.02,6,Trim);
+                }
+                if(Dome)Wheel.Blob(Zinc,{Sign*.135,0,0},{.031,.126,.126},Chrome,12,6,0.);
             }
             Wheel.Rod(Zinc,{Sign*.117,0,0},{Sign*.135,0,0},.081,.064,14,Steel);
             Wheel.Rod(Rust,{Sign*.135,0,0},{Sign*.138,0,0},.028,.028,12,Rubber);
@@ -126,9 +185,11 @@ if(bDealer){
             }
             Door.Box(Rust,Local((Hinge+Seam)*.5,Sill-.012,-.018),{.051,Width-.012,.022},Trim);
             Door.Box(Zinc,Local((Hinge+Seam)*.5,Sill-.086,.018),{.006,Width-.012,.011},Sedan?Chrome:Paint*1.13f);
-            Door.Box(Rust,Local(Seam-.142,Sill-.127,.018),{.011,.168,.044},Trim);
-            const auto Handle=Local(Seam-.148,Sill-.105,.034);
-            Door.Box(Zinc,Handle,{.035,.166,.029},Sedan?Chrome:Rubber);
+            if(!Axle||!TwoDoor){
+                Door.Box(Rust,Local(Seam-.142,Sill-.127,.018),{.011,.168,.044},Trim);
+                const auto Handle=Local(Seam-.148,Sill-.105,.034);
+                Door.Box(Zinc,Handle,{.035,.166,.029},BrightTrim?Chrome:Rubber);
+            }
             Door.Box(Rust,Local(Hinge+.32,Sill-.189,-.062),{.069,.36,.056},Trim);
             Door.Box(Zinc,Local(Hinge+.29,Sill-.151,-.061),{.031,.066,.015},Steel);
             const double BandA=Axle?0.:.09,BandB=Width-(Axle?.186:0.);
@@ -141,7 +202,7 @@ if(bDealer){
             Door.Rod(Rust,PaneB,PaneC,.021,.022,6,Rubber);
             Door.Rod(Zinc,PaneD,PaneC,.018,.018,6,Paint);
             Door.Rod(Rust,PaneD,PaneA,.018,.018,6,Rubber);
-            if(Sedan){
+            if(BrightTrim){
                 // The bright window surround, lock and velour door card follow
                 // the hinge. Only the glass descends when the window is opened.
                 const FVector Lip(Sign*.019,0.,0.);
@@ -154,12 +215,17 @@ if(bDealer){
                 for(int Stitch=1;Stitch<10;Stitch++)
                     Door.Box(Canvas,Local(Hinge+Width*Stitch*.10,Sill-.13,-.048),{.005,.005,.135},Ink(0x847361));
                 Door.Box(Zinc,Local(Hinge+Width*.5,Sill-.044,-.047),{.007,Width-.085,.009},Chrome);
-                if(!Axle){
-                    const auto Post=Local(Hinge+.19,Sill+.07,.102);
-                    Door.Rod(Rust,Local(Hinge+.061,Sill+.018),Post,.026,.021,7,Rubber);
-                    Door.Box(Zinc,Post,{.153,.069,.092},Paint);
-                    Door.Box(Glass,Post+FVector(0,.036,0),{.133,.008,.073},Steel);
+            }
+            if(Axle&&TwoDoor){
+                // The rear quarter on three-door bodies stays fixed when
+                // opening the front door or lowering the side glass.
+                auto* Fixed=Emit(Door,Rig.Root);
+                Fixed->SetRelativeLocation({-Hinge*100.,Delta*100.,Floor*100.});
+                if(auto* Mist=VapourMaterial()){
+                    auto* Pane=Emit(Window,Fixed);
+                    Pane->SetMaterial(Glass,Mist);
                 }
+                continue;
             }
             const FVector CentrePin(-Hinge*100.,Delta*100.,Floor*100.);
             const TCHAR* Code=Axle?(Sign<0?TEXT("rl"):TEXT("rr")):(Sign<0?TEXT("fl"):TEXT("fr"));
@@ -179,16 +245,17 @@ if(bDealer){
             Skin.Quad(Glass,C1+FVector(Sign*.018,.015,.037),C2+FVector(Sign*.019,-.14,.037),
                 C3+FVector(Sign*.02,.018,-.054),C4+FVector(Sign*.02,.015,-.054),{Sign,0,0},Ink(0x4A646E));
         }
-        for(double Row:{-.17,.65}){
-            const double Side=Sign*.325;
-            Skin.Box(Canvas,{Side,Row,.453},{.478,.487,.13},Upholstery);
-            Skin.Box(Canvas,{Side,Row+.233,.713},{.47,.094,.556},Upholstery);
+        for(double Row:{-DX,Oka?.565:SClass?.82:.65}){
+            const double Side=Sign*FMath::Abs(DY);
+            const double LiftSeat=D.Cushion()*.01-.52;
+            Skin.Box(Canvas,{Side,Row,.453+LiftSeat},{.478,.487,.13},Upholstery);
+            Skin.Box(Canvas,{Side,Row+.233,.713+LiftSeat},{.47,.094,.556},Upholstery);
             for(double Edge:{-.18,.18}){
-                Skin.Blob(Canvas,{Side+Edge,Row+.172,.712},{.057,.068,.269},Upholstery*.86f,8,5,.005);
-                Skin.Rod(Zinc,{Side+Edge*.5,Row+.23,.956},{Side+Edge*.5,Row+.23,1.08},.009,.009,6,Steel);
+                Skin.Blob(Canvas,{Side+Edge,Row+.172,.712+LiftSeat},{.057,.068,.269},Upholstery*.86f,8,5,.005);
+                Skin.Rod(Zinc,{Side+Edge*.5,Row+.23,.956+LiftSeat},{Side+Edge*.5,Row+.23,1.08+LiftSeat},.009,.009,6,Steel);
             }
-            Skin.Blob(Canvas,{Side,Row+.233,1.121},{.153,.076,.106},Upholstery,12,7,.01);
-            for(int Stitch=-3;Stitch<=3;Stitch++)Skin.Box(Canvas,{Side+Stitch*.038,Row+.182,.739},{.007,.006,.374},Upholstery*1.22f);
+            Skin.Blob(Canvas,{Side,Row+.233,1.121+LiftSeat},{.153,.076,.106},Upholstery,12,7,.01);
+            for(int Stitch=-3;Stitch<=3;Stitch++)Skin.Box(Canvas,{Side+Stitch*.038,Row+.182,.739+LiftSeat},{.007,.006,.374},Upholstery*1.22f);
         }
         Skin.Box(Rust,{Sign*(W-.137),L-.042,.622},{.24,.104,.229},Rubber);
         Skin.Box(Glass,{Sign*(W-.137),L+.014,.632},{.224,.022,.187},Ink(0x8B211B));
@@ -200,21 +267,22 @@ if(bDealer){
         if(Sedan)Skin.Box(Zinc,{Sign*W,L-.145,.802},{.028,.255,.018},Chrome);
         if(Bavarian||Japan)Boot.Box(Glass,{Sign*W*.473,L-Deck+.003,-.226},{.311,.018,.111},Ink(Japan?0xA13935:0x78221D));
         if(Fourteen||Japan){
-            Skin.Box(Zinc,{Sign*W*.6,L-.105,Belt+.056},{.035,.103,.134},Paint);
+            Boot.Box(Zinc,{Sign*W*.6,L-Deck-.105,.088},{.035,.103,.134},Paint);
         }
     }
     if(Hatch){
-        Skin.Rod(Rust,{.42,Deck+.019,Sill+.014},{-.126,Deck+.008,Sill+.096},.009,.01,6,Rubber);
-        Skin.Rod(Rust,{.151,Deck+.011,Sill+.089},{-.417,Deck+.011,Sill+.112},.009,.01,5,Rubber);
+        Boot.Rod(Rust,{.42,.019,.014},{-.126,.008,.096},.009,.01,6,Rubber);
+        Boot.Rod(Rust,{.151,.011,.089},{-.417,.011,.112},.009,.01,5,Rubber);
     }
-    if(Fourteen||Japan)Skin.Box(Zinc,{0,L-.105,Belt+.123},{W*1.88,.124,.035},Paint);
+    if(Fourteen||Japan)Boot.Box(Zinc,{0,L-Deck-.105,.155},{W*1.88,.124,.035},Paint);
     Glasswork.Quad(Glass,{-W+.04,A,Sill},{W-.04,A,Sill},{RW,ATop,H-.046},{-RW,ATop,H-.046},{0,-1,1},Ink(0x9CB7C0));
-    Glasswork.Quad(Glass,{-W+.04,Deck,Sill},{W-.04,Deck,Sill},{RW,CTop,H-.046},{-RW,CTop,H-.046},{0,1,1},Ink(0x9CB7C0));
+    (Hatch?LiftGlass:Glasswork).Quad(Glass,{-W+.04,Deck,Sill},{W-.04,Deck,Sill},{RW,CTop,H-.046},{-RW,CTop,H-.046},{0,1,1},Ink(0x9CB7C0));
     Skin.Box(Zinc,{0,-L+.046,(Floor+Sill-.076)*.5},{W*1.92,.092,Sill-.076-Floor},Paint);
     Skin.Box(Zinc,{0,L-.056,.387},{W*1.96,.11,.258},Paint);
     Skin.Box(Rust,{0,L-.11,.588},{W*1.34,.04,.151},Trim);
     Skin.Box(Rust,{0,-L-.009,Sill-.205},{W*1.84,.041,.197},Rubber);
-    if(Bavarian||Sedan){
+    #include "AlderBadges.inl"
+    else if(Bavarian||Sedan){
         const int Slats=Bavarian?5:19;
         for(int I=-Slats;I<=Slats;I++){
             const double X=I*(Bavarian?.027:.019);
@@ -302,6 +370,22 @@ if(bDealer){
     }
     PartAt(TEXT("body"),Skin,FVector::ZeroVector);
     PartAt(TEXT("hood"),Hood,{-A*100,0,Sill*100});
-    PartAt(TEXT("trunk"),Boot,{-Deck*100,0,Sill*100});
+    if(Hatch){
+        // Keep the rear glass, seal, wiper, wing and lower panel together.
+        // Shift the local origin to the actual roof hinge, preserving all UVs.
+        for(double K:{-1.,1.}){
+            Boot.Rod(Zinc,{K*(W-.079),.006,.002},{K*(RW-.043),CTop-Deck,H-.046-Sill},.028,.024,7,Paint);
+            Boot.Rod(Rust,{0.,.004,.003},{K*(W-.074),.004,.003},.017,.017,6,Rubber);
+        }
+        const FVector Hinge(-CTop*100,0.,(H-.046)*100.);
+        const FVector Correction=FVector(-Deck*100,0.,Sill*100)-Hinge;
+        for(auto& Section:Boot.Sections)for(auto& Vertex:Section.P)Vertex+=Correction;
+        auto* Tailgate=PartAt(TEXT("trunk"),Boot,Hinge);
+        if(auto* Mist=VapourMaterial()){
+            auto* Pane=Emit(LiftGlass,Tailgate);
+            Pane->SetRelativeLocation(-Hinge);
+            Pane->SetMaterial(Glass,Mist);
+        }
+    }else PartAt(TEXT("trunk"),Boot,{-Deck*100,0,Sill*100});
     if(auto* Mist=VapourMaterial())Emit(Glasswork,Rig.Root)->SetMaterial(Glass,Mist);
 }

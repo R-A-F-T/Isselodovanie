@@ -13,10 +13,11 @@ const TArray<int>& NearbyRoads(double X,double Y)const{
 void IndexRoads(){
     for(auto& Bucket:RoadGrid)Bucket.Reset();
     RoadStations.Reset();DualApproach.Reset();
-    double Run=0.;
+    double Run=0.,PassRun=0.;
     for(int I=0;I<Roads.Num();++I){
         const auto& R=Roads[I];
-        RoadStations.Add(Run);
+        RoadStations.Add(R.W==9.75?PassRun:Run);
+        if(R.W==9.75)PassRun+=(R.B-R.A).Size();
         DualApproach.Add(FVector2D(0.,0.));
         if(R.Ring)Run+=(R.B-R.A).Size();
         const int X0=RoadCell(FMath::Min(R.A.X,R.B.X)-16.),X1=RoadCell(FMath::Max(R.A.X,R.B.X)+16.);
@@ -66,7 +67,7 @@ static double RoadProfile(const FRoad& R,double S,double L,double X,double Y,dou
     const double Ripple=.009*FMath::Sin(X*.39+Y*.64)+.005*FMath::Cos(X*.72-Y*.38);
     const double Crown=(R.Ring?.17:.103)-.016*FMath::Min(D,3.6);
     const FRoadScar Fault=Scar(S);
-    const double Damage=R.Ring?Fault.Rise*FMath::Square(FMath::Max(0.,1.-Fault.Extent(S,L))):0.;
+    const double Damage=(R.Ring||R.W==9.75)?Fault.Rise*FMath::Square(FMath::Max(0.,1.-Fault.Extent(S,L))):0.;
     const bool BridgeDeck=R.A.X== -520.&&R.A.Y==740.;
     const double Deck=BridgeDeck?FMath::Max(0.,KamenkaDeck-SurfaceHeight(X,Y))*Ease(39.,23.,FMath::Abs(Y-804.)):0.;
     return (Crown+Ripple+Damage)*Ease(5.36+Extra,3.59+Extra,D)+Deck*Ease(5.36,4.24,D);
@@ -96,7 +97,7 @@ double RoadHeight(double X,double Y)const{
 bool AtJunction(const FVector2D& At,int Index)const{
     for(int I:NearbyRoads(At.X,At.Y)){
         const auto& Other=Roads[I];
-        if(I==Index||(Roads[Index].Ring&&Other.Ring))continue;
+        if(I==Index||(Roads[Index].Ring&&Other.Ring)||(Roads[Index].W==9.75&&Other.W==9.75))continue;
         if(SegDist(At,Other.A,Other.B)<Other.W*.43+.35)return true;
     }
     return false;
@@ -121,13 +122,18 @@ void RoadWater(bool Raining,double Elapsed){
 #include "AlderTractSigns.inl"
 void TractRoads(){
     BuildRail();Kamenka();Infirmary();RoadsideLakes();CountryGroves();RuralDistrict();BuildCrownPool();
+    BuildPassStops();
     FBatch Road,Verge,Wet,RoutedSnow;
     FRandomStream Random(Seed^0x3801CF20),Wear(Seed^0x18682);
     LastPylon=FVector::ZeroVector;
     const int First=Roads.IndexOfByPredicate([](const FRoad& R){return R.Ring;});
     int Last=Roads.Num()-1;
     while(Last>=0&&!Roads[Last].Ring)--Last;
+    const int Head=Roads.IndexOfByPredicate([](const FRoad& R){return R.W==9.75;});
+    int Tail=Roads.Num()-1;
+    while(Tail>=0&&Roads[Tail].W!=9.75)--Tail;
     int Marker=0,Section=0;
+    double PassKm=1000.,PassPost=49.,NextGuide=73.;
     double BatchLength=0,NextMarker=10.,NextKm=1000.;
     auto Flush=[&](){
         if(BatchLength<=0)return;
@@ -152,11 +158,13 @@ void TractRoads(){
         const FVector2D V=R.B-R.A,Side=TractSide(R);
         const double Length=V.Size();
         if(Length<.001)continue;
-        const FVector2D Left=R.Ring?Miter(TractSide(Roads[I==First?Last:I-1]),Side):Side;
-        const FVector2D Right=R.Ring?Miter(Side,TractSide(Roads[I==Last?First:I+1])):Side;
+        const bool RidgeRoute=R.W==9.75,OnRoute=R.Ring||RidgeRoute;
+        const int Beginning=RidgeRoute?Head:First,EndIndex=RidgeRoute?Tail:Last;
+        const FVector2D Left=OnRoute?Miter(TractSide(Roads[I==Beginning?EndIndex:I-1]),Side):Side;
+        const FVector2D Right=OnRoute?Miter(Side,TractSide(Roads[I==EndIndex?Beginning:I+1])):Side;
         const bool Village=FMath::Max(FMath::Abs(R.A.X),FMath::Abs(R.A.Y))<145.;
         const bool Paved=R.W>=9.;
-        const double Start=R.Ring?RoadStations[I]:0.;
+        const double Start=OnRoute?RoadStations[I]:0.;
         auto Place=[&](double D,double L){
             const double T=D/Length;
             return R.A+V*T+FMath::Lerp(Left,Right,T)*L;
@@ -167,15 +175,30 @@ void TractRoads(){
                     Ground(C.X,C.Y,false):SurfaceHeight(C.X,C.Y);
             return FVector(C.X,C.Y,Z+RoadProfile(R,Start+D,L,C.X,C.Y,ExtraLane(I,D,Length))+DZ);
         };
-        if(R.Ring){
-            const auto Following=TractSide(Roads[I==Last?First:I+1]);
+        if(RidgeRoute&&I==Head){
+            // Mile zero is on the road itself, clear of the market parking.
+            for(int K=-8;K<8;++K){
+                const double L=K*.4;
+                Road.Quad(Paper,Point(0.,L,.032),Point(.41,L,.032),
+                    Point(.41,L+.39,.032),Point(0.,L+.39,.032),FVector::UpVector,
+                    Ink(K%3==0?0xC4BEAB:0xF5EFE1));
+            }
+            for(double SideSign:{-1.,1.}){
+                const auto P=Point(.36,SideSign*5.25);
+                Verge.Rod(Concrete,P,P+Lift(2.49),.056,.049,6,Ink(0xACA59C));
+                Verge.Box(Zinc,P+Lift(2.13),{.08,1.4,.74},Ink(0x285174));
+                Inscription(TEXT("Р-17"),P+FVector(-.052,0,2.13),FRotator(0,-90,0),31.);
+            }
+        }
+        if(OnRoute){
+            const auto Following=TractSide(Roads[I==EndIndex?Beginning:I+1]);
             const double Bend=Side.X*Following.Y-Side.Y*Following.X;
             if(R.W==16.&&DualApproach[I].X==0.)SurveyMarker(Verge,Place(.1,0.),Side,9.95,0,0.,1);
             if(R.W==16.&&DualApproach[I].Y==0.)SurveyMarker(Verge,Place(Length-.1,0.),Side,9.95,0,0.,-1);
             if(FMath::Abs(Bend)>.217&&I%2&&FMath::Max(FMath::Abs(R.A.X),FMath::Abs(R.A.Y))>240.)
                 SurveyMarker(Verge,Place(Length*.6,0.),Side,R.W==16.?9.84:6.14,0,Bend,0);
         }
-        if(!R.Ring){
+        if(!OnRoute){
             // A rounded apron fills the outside wedge of a turn and
             // leaves both incident strips responsible for the wheel ruts.
             for(const auto& End:{R.A,R.B}){
@@ -196,9 +219,9 @@ void TractRoads(){
         for(double A=0.,D=0.;A<Length-.00001;A=D){
             const double S=Start+A;
             const auto Fault=Scar(S);
-            const bool Detail=R.Ring&&FMath::Abs(S-Fault.Along)<Fault.Length+.24;
-            double Step=Detail?.245:Village?1.08:R.Ring?2.96:1.78;
-            if(R.Ring&&S<Fault.Along-Fault.Length-.16)
+            const bool Detail=OnRoute&&FMath::Abs(S-Fault.Along)<Fault.Length+.24;
+            double Step=Detail?(RidgeRoute?.39:.245):Village?1.08:RidgeRoute?3.92:R.Ring?2.96:1.78;
+            if(OnRoute&&S<Fault.Along-Fault.Length-.16)
                 Step=FMath::Min(Step,Fault.Along-Fault.Length-.14-S);
             D=FMath::Min(Length,A+Step);
             const double M=.5*(A+D);
@@ -217,7 +240,59 @@ void TractRoads(){
                 for(int K=0;K<12;++K)
                     Wet.Face(Water,Centre,Rim(K),Rim(K+1),FVector::UpVector,Ink(0x53646B));
             };
-            if(Paved){
+            // The hilly road uses fewer bands outside damage zones. Share
+            // all six boundary heights instead of resampling across strips.
+            if(RidgeRoute&&!Detail){
+                const bool Crossing=AtJunction(Mid,I);
+                for(double Sign:{-1.,1.}){
+                    const auto A0=Point(A,0.),A1=Point(A,Sign*3.59),A2=Point(A,Sign*5.24,-.014);
+                    const auto B0=Point(D,0.),B1=Point(D,Sign*3.59),B2=Point(D,Sign*5.24,-.014);
+                    const float Fade=float(.92+.047*FMath::Cos(S*.14));
+                    Road.Quad(Rock,A1,A2,B2,B1,FVector::UpVector,Ink(0x877A67)*Fade);
+                    Road.Quad(Asphalt,A0,A1,B1,B0,FVector::UpVector,Ink(0x4F504F)*Fade);
+                    if(!Crossing&&Wear.FRand()>.058f){
+                        auto Mark=[&](double L,double H,uint32 Tint){
+                            Road.Quad(Paper,FMath::Lerp(A0,A1,L)+Lift(.012),FMath::Lerp(A0,A1,H)+Lift(.012),
+                                FMath::Lerp(B0,B1,H)+Lift(.012),FMath::Lerp(B0,B1,L)+Lift(.012),FVector::UpVector,
+                                Ink(Tint)*Wear.FRandRange(.65f,.91f));
+                        };
+                        Mark(.902,.936,0xC8C5B9);
+                        if(Sign>0&&FMath::Fmod(S,12.)<4.)Mark(-.017,.017,0xE2DFCF);
+                    }
+                }
+                if(Start+D>=PassKm){
+                    SurveyMarker(Verge,Mid,Side,6.35,FMath::FloorToInt(PassKm/1000.),0.,0);
+                    PassKm+=1000.;
+                }
+                // Small blue chevrons guide the optional clockwise loop.
+                // Snow can cover the paint, so repeat the shape on a post.
+                if(Start+D>=NextGuide&&!Crossing&&D-A>2.6){
+                    const auto Base=Place(M,5.97);
+                    if(CanGrow(Base.X,Base.Y,.19)){
+                        const auto P=Foot(Base.X,Base.Y);
+                        const FVector Axis(Side.Y,-Side.X,0.),Across(Side.X,Side.Y,0.);
+                        auto Arrow=[&](double X,double Y,double DZ){
+                            return P+Across*X+Lift(1.34+Y)-Axis*DZ;
+                        };
+                        Verge.Rod(Concrete,P,P+Lift(1.49),.046,.043,5,Ink(0x737576));
+                        Verge.Quad(Oxide,Arrow(-.32,-.32,.05),Arrow(.32,-.32,.05),Arrow(.32,.32,.05),
+                            Arrow(-.32,.32,.05),-Axis,Ink(0x255875));
+                        for(double Sgn:{-1.,1.}){
+                            Verge.Quad(Paper,Arrow(0.,.24,.058),Arrow(Sgn*.236,-.09,.058),
+                                Arrow(Sgn*.182,-.159,.058),Arrow(0.,.081,.058),-Axis,Ink(0xF9E8BF));
+                            Road.Quad(Paper,Point(M+1.23,1.56,.022),Point(M-.61,1.56+Sgn*.547,.022),
+                                Point(M-.86,1.56+Sgn*.456,.022),Point(M+.73,1.56,.022),
+                                FVector::UpVector,Ink(0x87B2BD));
+                        }
+                        SolidTrees.Add(FVector(P.X,P.Y,.057));
+                        NextGuide=Start+D+266.;
+                    }
+                }
+                if(Start+D>=PassPost){
+                    RoadEdge(Verge,Mid,Side,Marker++,Random,0.);
+                    PassPost+=88.;
+                }
+            }else if(Paved){
                 const double Age=.5+.3*FMath::Sin(S*.061)+.19*FMath::Sin(S*.37);
                 auto Paint=[&](double Offset,double EndShift=0.){
                     const double Width=Wear.FRandRange(.048f,.078f);

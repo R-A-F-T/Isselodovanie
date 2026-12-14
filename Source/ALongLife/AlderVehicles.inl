@@ -43,7 +43,7 @@ FVector AAlderLandscape::SeatPosition(const FString& Model,bool Boot,bool Passen
 {
     const auto D=FAlderScenery::CabinLayout(Model);
     if(Boot)return {40.-D.HalfLength,0.,D.CargoHeight()+62.};
-    return {D.Eye.X,Passenger?-D.Eye.Y:D.Eye.Y,D.Eye.Z};
+    return {D.Eye.X,Passenger?-D.Eye.Y:D.Eye.Y,D.Eye.Z-(Passenger&&Model==TEXT("izh")?26.:0.)};
 }
 
 bool FAlderScenery::ImportVehicle(const FSite& Site,const FVector& P)
@@ -55,7 +55,8 @@ bool FAlderScenery::ImportVehicle(const FSite& Site,const FVector& P)
     Rig.Model=Site.Sub;Rig.Root=Make<USceneComponent>();Rig.Root->SetRelativeLocation(Unreal(P)*100.);
     TArray<FImportedPanel> Panels;
     const bool bImported=ReadVehicleParts(Site.Sub,false,Panels);
-    const bool bDealer=!bImported&&!bLada&&!bSky&&!D.Niva&&!D.Van;
+    const bool bFreight=D.CabRear>0.||Site.Sub==TEXT("paz");
+    const bool bDealer=!bImported&&!bLada&&!bSky&&Site.Sub!=TEXT("niva")&&Site.Sub!=TEXT("uaz")&&!bFreight;
     if(bImported){
         for(const auto& Panel:Panels){
             auto* Mesh=MountVehiclePart(Rig.Root,Panel);
@@ -71,6 +72,10 @@ bool FAlderScenery::ImportVehicle(const FSite& Site,const FVector& P)
     auto PartAt=[&](const FString& Id,const FBatch& B,const FVector& Pivot){
         auto* Component=Emit(B,Rig.Root);
         Component->SetRelativeLocation(Pivot);Component->SetCastShadow(false);
+        if(Id==TEXT("console")||Id==TEXT("pedal_gas")||Id==TEXT("pedal_brake")||
+           Id==TEXT("pedal_clutch")||Id==TEXT("lever")||Id==TEXT("instruments")||Id==TEXT("glove")||
+           Id==TEXT("tray")||Id==TEXT("rpm")||Id==TEXT("kmh")||Id.StartsWith(TEXT("beads_"))||
+           Id.StartsWith(TEXT("stub_")))Component->SetCullDistance(2300.f);
         if(!bImported&&Extra.Paint&&(Id==TEXT("body")||Id.StartsWith(TEXT("door_"))||Id==TEXT("hood")||Id==TEXT("trunk"))){
             Component->SetMaterial(Zinc,Extra.Paint);
         }
@@ -83,8 +88,10 @@ bool FAlderScenery::ImportVehicle(const FSite& Site,const FVector& P)
     const bool bVan=D.Van;
 #include "AlderSnowmobile.inl"
 #include "AlderTwoWheels.inl"
+#include "AlderSidecar.inl"
+#include "AlderLorries.inl"
 #include "AlderCars.inl"
-    if(!bImported&&!bDealer){
+    if(!bImported&&!bDealer&&!bFreight){
         // A hollow shell, with genuine door apertures and separate wheels. The van
         // has a taller, forward cab. Avoid opaque material across the driver's eyes.
         FBatch Shell,Windows,Bonnet,Rear;
@@ -161,12 +168,12 @@ bool FAlderScenery::ImportVehicle(const FSite& Site,const FVector& P)
     FBatch Mat;
     Mat.Box(Rust,{0,(D.HalfLength-39.)*.01,(D.CargoHeight()-1.)*.01},{1.34,.49,.02},Tyre);
     Emit(Mat,Rig.Root)->SetCastShadow(false);
-    for(double Side:{-1.,1.}){
+    for(double Side:{-1.,0.,1.}){
         FBatch Pedal;
         Pedal.Box(Rust,{0,0,0},{.083,.112,.021},Tyre);
         for(int I=-2;I<=2;I++)Pedal.Box(Zinc,{0,.02*I,.011},{.074,.005,.003},Trim);
         Pedal.Rod(Zinc,{0,0,-.01},{0,-.11,-.04},.009,.009,7,Steel);
-        PartAt(Side<0?TEXT("pedal_brake"):TEXT("pedal_gas"),Pedal,
+        PartAt(Side<0?TEXT("pedal_clutch"):Side>0?TEXT("pedal_gas"):TEXT("pedal_brake"),Pedal,
                {D.Eye.X+71.,D.Eye.Y+Side*13.8,D.FloorHeight()+8.});
     }
     FBatch Glove;
@@ -176,7 +183,7 @@ bool FAlderScenery::ImportVehicle(const FSite& Site,const FVector& P)
     // A speedometer, tachometer, gear lever and independently sweeping blades.
     // Imported models include a strip of steel above the windscreen. The
     // UAZ has a tall rain gutter. Keep blade travel below the upper seal.
-    const double GlassHeader=!bImported?0.:D.Van?21.:D.Niva||Site.Sub==TEXT("mark2")?8.:
+    const double GlassHeader=bFreight?(Site.Sub==TEXT("paz")?25.:10.3):!bImported?0.:D.Van?21.:D.Niva||Site.Sub==TEXT("mark2")?8.:
         Site.Sub==TEXT("bmw")?2.:Site.Sub==TEXT("priora")||Site.Sub==TEXT("vaz2109")||Site.Sub==TEXT("vaz2114")?7.:0.;
     const double PaneRise=D.Roof-D.WindHeight;
     const double PaneLength=FMath::Sqrt(FMath::Square(PaneRise)+FMath::Square(D.WindRake));
@@ -271,7 +278,7 @@ bool FAlderScenery::ImportVehicle(const FSite& Site,const FVector& P)
     Rigs.Add(Site.Id,MoveTemp(Rig));return true;
 }
 
-void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
+void FAlderScenery::UpdateVehicles(const JPtr& State,float FrameDt)
 {
     const double Clock=Num(State,TEXT("elapsed"));
     const bool Wet=Weather==TEXT("rain")||Weather==TEXT("storm");
@@ -282,17 +289,42 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
     for(int K=0;K<34;K++)if(TyrePrints.Seg[K]&&(Winter||Wet||Clock-TyrePrints.Born[K]>19.))TyrePrints.Seg[K]->SetVisibility(false);
     for(const auto& V:Array(State,TEXT("vehicles"))){
         const auto Car=V->AsObject();const FString VehicleId=Str(Car,TEXT("id"));
-        auto* Rig=Rigs.Find(VehicleId);if(!Rig)continue;
         const double X=Num(Car,TEXT("x")),Z=Num(Car,TEXT("z")),Yaw=FMath::RadiansToDegrees(Num(Car,TEXT("heading")));
-        auto& Extra=Workshops.FindOrAdd(VehicleId);
         const double DistSq=FMath::Square(X-PX)+FMath::Square(Z-PZ);
+        auto* Rig=Rigs.Find(VehicleId);
+        // Only the simulation owns parking and collision. Distant assemblies
+        // cost no render components until approached, even when resuming in a
+        // vehicle or when a dealer transports it straight to the player.
+        if(!Rig){
+            if(DistSq>180.*180.&&Active!=VehicleId)continue;
+            const FSite Arriving{VehicleId,TEXT("vehicle"),Str(Car,TEXT("model")),{X,Z}};
+            ImportVehicle(Arriving,{X,Z,0.});
+            Rig=Rigs.Find(VehicleId);
+            if(!Rig)continue;
+        }
+        auto& Extra=Workshops.FindOrAdd(VehicleId);
         const bool Far=DistSq>FMath::Square(360.)&&Active!=VehicleId;
-        if(Far!=Extra.Hidden){Rig->Root->SetVisibility(!Far,true);Extra.Hidden=Far;}
+        if(Far!=Extra.Hidden){
+            Rig->Root->SetVisibility(!Far,true);
+            Extra.Hidden=Far;
+            Extra.DetailAt=-1.;
+        }
         if(Far)continue;
         const FRotator RotationBody(Num(Car,TEXT("pitch")),Yaw,Num(Car,TEXT("roll")));
-        Rig->Root->SetRelativeLocationAndRotation(FVector(-Z*100,X*100,Owner->GroundAt(-Z*100,X*100)+100*Num(Car,TEXT("bounce"))),RotationBody);
-        const FCabinLayout D=CabinLayout(Rig->Model);
+        Rig->Root->SetRelativeLocationAndRotation(FVector(-Z*100,X*100,Owner->GroundAt(-Z*100,X*100)+(Str(Car,TEXT("bedRide")).IsEmpty()?0.:94.)+100*(Num(Car,TEXT("bounce"))+Num(Car,TEXT("shopLift"))+Num(Car,TEXT("partyLift")))),RotationBody);
         const bool bActive=Active==VehicleId;
+        // Never throttle the world transform or physics. A parked rig at the
+        // far end of the street only needs periodic updates to its interior,
+        // tyre details, wipers and frost. Stagger them by world position.
+        const double SinceDetail=Clock-Extra.DetailAt;
+        if(!bActive&&DistSq>39.*39.&&Extra.DetailAt>=0.&&SinceDetail>=0.&&!Extra.LiveMirrors&&
+           FMath::Abs(Num(Car,TEXT("speed")))<.06&&FMath::Abs(Num(Car,TEXT("slip")))<.06){
+            const double Cadence=Wet||Flag(Car,TEXT("hazards"))?.11:.22+.12*FMath::Frac(FMath::Abs(X+Z)*.197);
+            if(SinceDetail<Cadence)continue;
+        }
+        const float Dt=Extra.DetailAt<0.?FrameDt:FMath::Max(FrameDt,float(FMath::Clamp(SinceDetail,0.,.35)));
+        Extra.DetailAt=Clock;
+        const FCabinLayout D=CabinLayout(Rig->Model);
         const bool CabinView=bActive&&!Flag(State,TEXT("thirdPerson"));
         const double Steering=Num(Car,TEXT("steer"));
         if(Extra.Plates[0]){
@@ -308,7 +340,13 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
                     .Replace(TEXT("Т"),TEXT("T")).Replace(TEXT("У"),TEXT("Y")).Replace(TEXT("Х"),TEXT("X"));
                 for(int I=0;I<4;I++)Extra.Plates[I]->SetText(FText::FromString(I<2?BodyCode:Number.Mid(6)));
             }
-            if(CabinView)RearMirrors(Extra,*Rig,Clock);
+            const double Frozen=Winter?FMath::Clamp(Num(Car,TEXT("mirrorIce")),0.,1.):0.;
+            for(int Side=0;Side<2;++Side)if(auto* FrostPanel=Extra.FrozenMirror[Side]){
+                const bool FrostVisible=Frozen>.012&&DistSq<34.*34.;
+                FrostPanel->SetVisibility(FrostVisible);
+                if(FrostVisible)FrostPanel->SetRelativeScale3D({1.,1.,Frozen});
+            }
+            if(CabinView)RearMirrors(Extra,*Rig,Clock,Car);
             else if(Extra.LiveMirrors){
                 for(auto* MirrorPanel:Extra.Mirrors)MirrorPanel->SetMaterial(Glass,Palette[Glass].M);
                 Extra.LiveMirrors=false;
@@ -316,6 +354,7 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
         }
         if(bActive&&D.HalfWidth>=60.&&!Winter&&!Wet)TreadMarks(Car,*Rig,Clock);
         if(DistSq<100.*100.)Paintwork(Extra,*Rig,Car,Clock);
+        if(DistSq<100.*100.||Extra.DrivingLamps)SyncTuning(Extra,*Rig,Car,DistSq);
         const int Wipers=int(Num(Car,TEXT("wipers")));
         const bool Wiping=Flag(Car,TEXT("ignition"))&&((Wet&&Wipers==0)||Wipers>1);
         const double Rate=Wipers==3||(Wipers==0&&Weather==TEXT("storm"))?8.2:Wipers==2?3.4:5.2;
@@ -340,6 +379,7 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
                 ImpactView(Extra.Crash,Rig->Root,Car,Clock,D.HalfLength,D.HalfWidth,
                     FMath::Clamp(DamageLevel*.02,0.,1.),DistSq<70.*70.);
         }
+        const int Unmounted=Flag(Car,TEXT("missingWheel"))?3:int(Num(Car,TEXT("shopMissing")));
         const int32 Stubs=bActive?int32(Num(Obj(State,TEXT("smoke")),TEXT("stubs"))):0;
         for(const auto& It:Rig->Parts){
             const FString& Id=It.Key;USceneComponent* Part=It.Value;FQuat Rotation=FQuat::Identity;
@@ -417,6 +457,10 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
                 Location.Z-=Bent*9.;Location.X+=(Front?-1.:1.)*Bent*5.;
                 Rotation=FRotator(-Bent*12.,Bent*5.,-Bent*6.).Quaternion();
             }else if(Id.StartsWith(TEXT("wheel_"))||Id.StartsWith(TEXT("alloy_"))){
+                const int ServiceCorner=Id.StartsWith(TEXT("wheel_m"))?-1:(Id.StartsWith(TEXT("wheel_f"))||Id.StartsWith(TEXT("alloy_f"))?1:3)+(Id.EndsWith(TEXT("r"))?1:0);
+                const bool Removed=Unmounted==ServiceCorner;
+                if(Removed){Part->SetVisibility(false,true);continue;}
+                if(Extra.MissingWheel==ServiceCorner&&Id.StartsWith(TEXT("wheel_")))Part->SetVisibility(true,true);
                 if(Id.StartsWith(TEXT("alloy_"))){
                     Part->SetVisibility(Flag(Car,TEXT("alloys")));
                     if(!Flag(Car,TEXT("alloys")))continue;
@@ -424,7 +468,7 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
                 // Keep each tread on the sampled surface while the chassis pitches/rolls.
                 const FVector Centre=Rig->Root->GetComponentTransform().TransformPosition(Location);
                 const double LiftCm=Owner->GroundAt(Centre.X,Centre.Y)+Location.Z-Centre.Z;
-                if(!Flag(Car,TEXT("flipped")))Location.Z+=FMath::Clamp(LiftCm,-14.,14.);
+                if(!Flag(Car,TEXT("flipped"))&&Str(Car,TEXT("bedRide")).IsEmpty()&&Num(Car,TEXT("shopLift"))<=0.&&Num(Car,TEXT("partyLift"))<=0.)Location.Z+=FMath::Clamp(LiftCm,-14.,14.);
                 const bool Front=Id.StartsWith(TEXT("wheel_f"))||Id.StartsWith(TEXT("alloy_f"));
                 const double Turn=Front?FMath::RadiansToDegrees(Num(Car,TEXT("steerAngle"),FMath::DegreesToRadians(Steering*28.))):0.;
                 Rotation=FRotator(0,Turn,0).Quaternion()*FQuat(FVector::RightVector,Num(Car,TEXT("wheelAngle"))+
@@ -442,7 +486,8 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
             }else if(Id==TEXT("steering")){
                 const FVector Vertical=D.Tractor?FVector::UpVector:GripAxis(Rig->Model);
                 const FVector Axis(Vertical.Z,0.,-Vertical.X);
-                Rotation=FQuat(Axis,FMath::DegreesToRadians(-270*Steering));
+                Rotation=FQuat(Axis,FMath::DegreesToRadians(-270*Steering+Num(Car,TEXT("winterShake"))));
+                Location.Z+=.18*Num(Car,TEXT("winterShake"));
             }else if(Id.StartsWith(TEXT("door_"))||Id.StartsWith(TEXT("window_"))){
                 const FString Door=Id.Replace(TEXT("window_"),TEXT("door_"));
                 const bool Left=Id.EndsWith(TEXT("l"));
@@ -461,7 +506,7 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
             }else if(Id==TEXT("trunk")||Id==TEXT("hood")){
                 const bool Hood=Id==TEXT("hood");
                 const double Fold=Hood?FrontFold:RearFold;
-                const double Raise=Flag(Car,*Id)?(Hood?64.:-100.):Fold*(Hood?9.:-11.);
+                const double Raise=Flag(Car,*Id)?(Hood?64.:D.CabRear>0.?105.:-100.):Fold*(Hood?9.:-11.);
                 Rotation=FMath::QInterpTo(Part->GetRelativeRotation().Quaternion(),
                     FRotator(Raise,Fold*ImpactSide*2.1,Fold*ImpactSide*4.).Quaternion(),Dt,6.f);
                 Location.X+=(Hood?-1.:1.)*Fold*4.;
@@ -484,18 +529,22 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
             }else if(Id.StartsWith(TEXT("stub_"))){
                 Part->SetVisibility(Stubs>Id[5]-'0');continue;
             }else if(Id==TEXT("shade")){
-                Location.Z-=100.*Num(Car,TEXT("bounce"));
+                Location.Z-=100.*(Num(Car,TEXT("bounce"))+Num(Car,TEXT("shopLift"))+Num(Car,TEXT("partyLift")));
                 Rotation=FRotator(-Num(Car,TEXT("pitch")),0,-Num(Car,TEXT("roll"))).Quaternion();
             }else if(Id.StartsWith(TEXT("pedal_"))){
-                const double Press=Num(Car,Id==TEXT("pedal_gas")?TEXT("throttle"):TEXT("brake"));
+                const bool Clutch=Id==TEXT("pedal_clutch");
+                if(Clutch)Part->SetVisibility(Flag(Car,TEXT("manual")));
+                if(Id==TEXT("pedal_brake")&&!Flag(Car,TEXT("manual")))Location.Y-=13.8;
+                const double Press=Clutch?(Flag(Car,TEXT("clutch"))?1.:0.):Num(Car,Id==TEXT("pedal_gas")?TEXT("throttle"):TEXT("brake"));
                 Location.X+=3.*Press;Location.Z-=5.5*Press;
                 Rotation=FRotator(27.-Press*23.,0,0).Quaternion();
             }else if(Id==TEXT("lever")){
                 Rotation=ShiftAngle(Car,Clock);
-            }else if(Id==TEXT("subwoofer")){
+            }else if(Id==TEXT("subwoofer")||Id==TEXT("woofer_cone")){
                 Part->SetVisibility(Flag(Car,TEXT("subwoofer")));
                 if(!Flag(Car,TEXT("subwoofer")))continue;
-                Location.X+=.24*FMath::Sin(Clock*29.);
+                if(Id==TEXT("woofer_cone")&&Flag(Car,TEXT("station")))
+                    Location.X-=.77*FMath::Sin(Clock*69.)*(.54+.46*FMath::Sin(Clock*9.67));
             }else if(Id==TEXT("sunroof")){
                 const bool Open=Flag(Car,TEXT("sunroof"));
                 const double Travel=FMath::FInterpTo(Location.X-Part->GetRelativeLocation().X,Open?47.:0.,Dt,5.);
@@ -507,6 +556,7 @@ void FAlderScenery::UpdateVehicles(const JPtr& State,float Dt)
             }else continue;
             Part->SetRelativeLocationAndRotation(Location,Rotation);
         }
+        Extra.MissingWheel=Unmounted;
         int SideLight=0;
         for(auto* Headlight:Rig->Lamps){
             const bool Broken=Flag(Car,SideLight==0?TEXT("brokenL"):TEXT("brokenR"));
@@ -550,7 +600,32 @@ UProceduralMeshComponent* FAlderScenery::ItemMesh(const FString& Item,int32 Coun
 {
     FBatch B;
     const auto Ivory=Ink(0xEFE8D8),Steel=Ink(0x9B9B91),Amber=Ink(0xBE7840);
-    if(Item==TEXT("beer_crate")){
+    if(Item==TEXT("cross_wrench")){
+        // Flat, palm-centred version doubles as a loose table prop.
+        const auto Hub=Lift(.025);
+        for(double K:{-1.,1.})for(int I=0;I<2;++I){
+            const auto Axis=I?FVector(0,K,0):FVector(K,0,0);
+            B.Rod(Zinc,Hub,Hub+Axis*.163,.011,.011,7,Steel);
+            B.Rod(Zinc,Hub+Axis*.149,Hub+Axis*.181,.011,.02,6,Steel);
+            B.Rod(Oxide,Hub+Axis*.181,Hub+Axis*.207,.02,.02,6,Ink(0x697176));
+            B.Rod(Rust,Hub+Axis*.207,Hub+Axis*.209,.015,.015,6,Ink(0x232226));
+        }
+        B.Rod(Zinc,Hub-Lift(.021),Hub+Lift(.021),.024,.023,7,Steel);
+    }else if(Item==TEXT("spanner17")){
+        B.Box(Zinc,{0,0,.014},{.033,.23,.017},Steel);
+        B.Box(Oxide,{0,0,.023},{.022,.161,.004},Ink(0x656765));
+        B.Rod(Zinc,{0,.114,.003},{0,.114,.025},.034,.034,9,Steel);
+        B.Rod(Rust,{0,.114,.024},{0,.114,.026},.021,.021,6,Ink(0x2F3438));
+        for(double K:{-1.,1.}){
+            B.Rod(Zinc,{0,-.093,.014},{K*.036,-.122,.014},.021,.012,6,Steel);
+            B.Rod(Zinc,{K*.036,-.122,.014},{K*.034,-.149,.014},.012,.009,6,Steel);
+        }
+    }else if(Item==TEXT("mallet")){
+        B.Rod(Board,{0,.169,.028},{0,-.151,.04},.018,.012,8,Ink(0xB88950));
+        B.Rod(Canvas,{0,.183,.027},{0,.063,.032},.021,.019,9,Ink(0x983B2F));
+        B.Rod(Rust,{-.075,-.132,.042},{.075,-.132,.042},.042,.042,10,Ink(0x3E4041));
+        B.Rod(Zinc,{0,-.157,.041},{0,-.176,.041},.016,.016,7,Steel);
+    }else if(Item==TEXT("beer_crate")){
         const auto Olive=Ink(0x31582B);
         B.Box(Canvas,{0,0,.012},{.415,.31,.024},Olive);
         for(double Side:{-1.,1.}){
@@ -661,13 +736,14 @@ void FAlderScenery::UpdateItems(const JPtr& State)
         const auto Layout=CabinLayout(Rig->Model);
         const FTransform& Frame=Rig->Root->GetComponentTransform();
         const auto& Cargo=Array(Car,TEXT("cargoData"));
-        for(int I=0;I<6&&I<Cargo.Num();I++){
+        const bool SideBox=Rig->Model==TEXT("izh");
+        for(int I=0;I<(SideBox?2:6)&&I<Cargo.Num();I++){
             const auto D=Cargo[Cargo.Num()-1-I]->AsObject();
             auto* Mesh=Visual(Str(D,TEXT("uid")),D);
             const bool Rod=Str(D,TEXT("item"))==TEXT("rod");
             const double Side=I%3==0?0.:I%3==1?-43.:43.;
             const double ForwardShift=Num(Car,TEXT("cargoX"))*100.,SideShift=Num(Car,TEXT("cargoY"))*100.;
-            const FVector Local(39.-Layout.HalfLength+(Rod?20.:I<3?-8.:12.)+ForwardShift,
+            const FVector Local=SideBox?FVector(-58.,42.+(I?9.:-9.),59.):FVector(39.-Layout.HalfLength+(Rod?20.:I<3?-8.:12.)+ForwardShift,
                 (Rod?-57.:Side)+SideShift,Layout.CargoHeight()+(Rod?I*3.:0.));
             const FQuat Rotation=Frame.GetRotation()*FRotator(0,Rod?90.:SideShift*(I%2?1.2:-1.),0).Quaternion();
             Mesh->SetWorldTransform(FTransform(Rotation,Frame.TransformPosition(Local),FVector(Rod?.75:1.,1.,1.)));
@@ -687,7 +763,7 @@ void FAlderScenery::UpdateItems(const JPtr& State)
             const bool Bottle=Item==TEXT("okhota")||Item==TEXT("garage_lemon")||Item==TEXT("baltika9")||
                 Item==TEXT("russian_standard")||Item==TEXT("five_lakes")||Item==TEXT("nemiroff")||Item==TEXT("water");
             const double Floor=Layout.FloorHeight();
-            const double Seat=Layout.Van?102.5:Layout.Niva?69.5:Inside->Model==TEXT("skyline")?53.:52.;
+            const double Seat=Inside->Model==TEXT("skyline")?53.:Layout.Cushion();
             const FString Shelf=Str(D,TEXT("shelf"));
             FVector Local(Num(D,TEXT("along"))*100.,Num(D,TEXT("across"))*100.,OnFloor?Floor:Seat);
             if(Shelf==TEXT("cup"))Local.Z=Seat-3.;
@@ -783,6 +859,14 @@ TSharedPtr<FJsonObject> AAlderLandscape::UseTarget(const FVector& Eye,const FVec
             }
             continue;
         }
+        if(Rig->Model==TEXT("izh")){
+            if(Driving||!Occupied(TEXT("driver")))C(TEXT("seat"),Driving?TEXT("Слезть"):TEXT("Сесть за руль"),{-8,-42,81});
+            if(!Driving&&!Occupied(TEXT("passenger")))C(TEXT("passenger"),TEXT("Сесть в коляску"),{-7,42,71});
+            if(Driving)C(TEXT("ignition"),Flag(Car,TEXT("ignition"))?TEXT("Заглушить"):TEXT("Завести"),D.Hub);
+            C(TEXT("trunk"),Flag(Car,TEXT("trunk"))?TEXT("Закрыть ящик"):TEXT("Открыть ящик"),{-78,42,72});
+            if(!Driving&&Flag(Car,TEXT("trunk")))C(TEXT("cargo"),TEXT("Ящик коляски"),{-64,42,59});
+            continue;
+        }
         if(Rig->Model==TEXT("bike")||Rig->Model==TEXT("moped")||Rig->Model==TEXT("quad")||Rig->Model==TEXT("sled")){
             if(Driving||!Occupied(TEXT("driver")))C(TEXT("seat"),Driving?TEXT("Слезть"):TEXT("Сесть"),{-10,0,81});
             if(Driving&&Rig->Model!=TEXT("bike"))
@@ -833,7 +917,7 @@ TSharedPtr<FJsonObject> AAlderLandscape::UseTarget(const FVector& Eye,const FVec
             C(TEXT("door_rr"),TEXT("Открыть / закрыть заднюю дверь"),{-58,80,95});
         }
         if(!Driving){
-            C(TEXT("trunk"),Flag(Car,TEXT("trunk"))?TEXT("Закрыть багажник"):TEXT("Открыть багажник"),{-D.HalfLength,0,92});
+            C(TEXT("trunk"),Flag(Car,TEXT("trunk"))?TEXT("Закрыть багажник"):TEXT("Открыть багажник"),{-D.HalfLength,0,D.CabRear>0.?D.CargoHeight()+24.:92.});
             if(Scenery->Winter&&Str(State,TEXT("held"))==TEXT("brush")){
                 for(double Side:{-.56,0.,.56})
                     C(TEXT("brush"),TEXT("Смести снег и очистить стёкла"),{D.WindBase-D.WindRake*.35,D.HalfWidth*Side,D.WindHeight+(D.Roof-D.WindHeight)*.35});
@@ -853,7 +937,7 @@ TSharedPtr<FJsonObject> AAlderLandscape::UseTarget(const FVector& Eye,const FVec
             };
             const double Inward=D.Hub.Y>0.?-1.:1.;
             const bool Driver=Str(Obj(State,TEXT("drive")),TEXT("seat"))!=TEXT("passenger");
-            const double SeatHeight=D.Van?102.5:D.Niva?69.5:Rig->Model==TEXT("skyline")?53.:52.;
+            const double SeatHeight=Rig->Model==TEXT("skyline")?53.:D.Cushion();
             if(!Str(State,TEXT("held")).IsEmpty()){
                 Button(TEXT("place-cup"),TEXT("Поставить в подстаканник"),{D.Eye.X+3.7,0.,SeatHeight});
                 const double LiftCm=D.Van||D.Niva||Rig->Model==TEXT("skyline")?40.7:37.;

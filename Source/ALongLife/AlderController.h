@@ -12,6 +12,7 @@ class AAlderLandscape;
 class UAlderSoundscape;
 class FAlderSimulation;
 struct FAlderCameraClip;
+struct FAlderDashcam;
 
 UCLASS()
 class ALONGLIFE_API UAlderSave : public USaveGame
@@ -45,6 +46,12 @@ public:
     void WheelSelect(int32 Index);
     FString HandHint()const;
     void StartGroupPhoto();
+    bool bRecorder=false,bFilm=true;
+    int32 VignetteLevel=2;
+    float EyeAdapt=0.f;
+    bool bWasInside=false;
+    void SnapPrint();
+    void ApplyFilm();
     FName Panel = TEXT("Title");
     int32 Revision = 0;
     TSharedPtr<FJsonObject> State, WorldData, Definitions, Objective, Nearest;
@@ -58,9 +65,18 @@ public:
     int32 StationLevel=100, MotorLevel=100, AmbienceLevel=100;
     int32 CabinFov=94, SeatOffset=0;
     bool bCabinHints=true;
-    TArray<FVector2D> CabinMarks;
+    TArray<FVector2D> CabinMarks, GlassPoints;
+    FVector2D DialPosition=FVector2D::ZeroVector;
+    float DialReflection=0.f,DialSpeed=0.f,GlassGlare=0.f;
+    void GlassLights(const TSharedPtr<FJsonObject>& Ride);
     void CyclePreference(FName Option);
     void CentreLook();
+    void ClutchPressed();
+    void ClutchReleased();
+    void GearUp();
+    void GearDown();
+    void GearInput(const TCHAR* Command);
+    bool bClutchHeld=false;
     void CycleStationLevel();
     void SetWaypoint(FString Id);
     TSharedPtr<FJsonObject> Perform(FString Kind, FString Id);
@@ -156,6 +172,10 @@ private:
     void PhoneKey();
     void PhotoKey();
     TSharedPtr<FAlderCameraClip> CameraClip;
+    TSharedPtr<FAlderDashcam> Dashcam;
+    double PrintAt=-1.;
+    void RecorderTick(double Now,const TSharedPtr<FJsonObject>& Car);
+    void CapturePrint();
     void RecordKey();
     void ClipTick(double Now);
     void StopClip(bool bNotify=true,bool bInterrupted=false);

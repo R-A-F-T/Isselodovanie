@@ -1,15 +1,16 @@
 // The glass, parabolic reflector, illuminated face, damage insert and
 // light source all share the same centre. Geometry is in authoring metres.
 {
-    const bool DoubleRound=Site.Sub==TEXT("bmw"),Round=DoubleRound||D.Niva||D.Van;
-    const bool Classic=Site.Sub==TEXT("lada"),Modern=Site.Sub==TEXT("priora")||Site.Sub==TEXT("mark2")||bSky;
+    const bool DoubleRound=Site.Sub==TEXT("bmw")||Site.Sub==TEXT("e39")||Site.Sub==TEXT("vaz2106");
+    const bool Round=DoubleRound||D.Niva||Site.Sub==TEXT("gaz24")||(D.Van&&Site.Sub!=TEXT("gazelle")&&Site.Sub!=TEXT("kamaz"));
+    const bool Classic=Site.Sub==TEXT("lada"),Modern=Site.Sub==TEXT("priora")||Site.Sub==TEXT("mark2")||bSky||Site.Sub==TEXT("chaser")||Site.Sub==TEXT("audi100")||Site.Sub==TEXT("impreza");
     const auto* Socket=bImported?VehicleLenses(Site.Sub):nullptr;
-    const double LampHeight=Socket?Socket->Height:D.Van?1.13:D.Niva?.79:Classic?.657:bSky?.639:Belt-.234;
-    const double LampAxis=D.Van||D.Niva?.713:Classic?.721:.697;
+    const double LampHeight=Socket?Socket->Height:Site.Sub==TEXT("uaz469")?.92:Site.Sub==TEXT("gazelle")?.855:Site.Sub==TEXT("kamaz")?.864:Site.Sub==TEXT("zil130")?1.03:D.Van?1.13:D.Niva?.79:Classic?.657:bSky?.639:Belt-.234;
+    const double LampAxis=DoubleRound?.702:D.Van||D.Niva?.713:Classic?.721:.697;
     // Imported models already include reflectors, lens covers and bumpers.
     // The projected lens is 5 cm in front of this backing plane.
-    const double Nose=Socket?Socket->Front-.046:L+(bDealer?.046:.014);
-    const double TailFace=Socket?Socket->Rear+.015:L+.048;
+    const double Nose=Socket?Socket->Front-.046:L+(Site.Sub==TEXT("kamaz")?.159:bDealer?.046:.014);
+    const double TailFace=Socket?Socket->Rear+.015:L+(D.CabRear>0.?.119:.048);
     auto* Hot=LampGlass(HeadGlow,FLinearColor(10.f,8.5f,6.45f,1.f));
     auto* SignalGlass=LampGlass(AmberGlow,FLinearColor(5.f,3.2f,1.3f,1.f));
     auto* TailGlass=LampGlass(TailGlow,FLinearColor(4.5f,1.8f,1.2f,1.f));
@@ -82,12 +83,7 @@
     for(int End=0;End<2;End++){
         const double Side=End?1.:-1.;
         FBatch Bar;
-        const auto Tone=Classic?Steel:Trim;
-        if(!Socket){
-            Bar.Box(Rust,{0,0,0},{W*1.912,.125,.134},Tone);
-            Bar.Box(Zinc,{0,Side*.068,.025},{W*1.83,.014,.026},Classic?Tyre:Steel);
-            for(double K:{-1.,1.})Bar.Box(Rust,{K*W*.932,-.086*Side,0},{.097,.268,.127},Tone);
-        }
+#include "AlderApron.inl"
         // A 520 x 112 mm plate, a 7 mm frame, embossed border and two screws.
         // On the fallback coachwork only, offset from the solid bar's face.
         const double Face=bImported?0.:.076;

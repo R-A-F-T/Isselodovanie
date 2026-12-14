@@ -37,7 +37,7 @@
     init(s);
     w.outing={start:null,finish:null,marks:[],ranking:[],speakers:[]};
   }
-  const outdoors=q=>!q.drive.id&&!q.tennis.active&&!q.bath.seated&&!q.fishing?.active&&
+  const outdoors=q=>!q.player.party&&!q.drive.id&&!q.tennis.active&&!q.bath.seated&&!q.fishing?.active&&
     !q.player.tube&&!q.player.flat&&!q.player.bus&&!q.player.leisure&&!q.player.perch&&!q.player.onLake&&!q.club?.active&&
     !q.player.boat&&!q.player.transit&&!q.player.relax&&!q.player.upstairs&&!q.player.swimming;
   const gestures={wave:'Помахать',point:'Показать рукой',dance:'Станцевать',clap:'Похлопать',cheers:'Поднять тост',slip:'Шлёпнуться'};
@@ -90,6 +90,7 @@
   function phone(s,w,others){
     const rows=[],put=(id,label,enabled=true)=>rows.push({id,label,enabled});
     const ctx=s.social,r=w.outing;
+    globalThis.Party?.phone(s,w,others,put);
     const sub=['День '+s.day,Life.weatherNames[s.weather],'В сети '+(others.length+1)];
     if(others.length)put('sos',s.player.sos>s.elapsed?'Отменить вызов SOS':'Я застрял · отправить SOS');
     else if(s.drive.id&&s.drive.seat==='driver')put('truck','Вызвать эвакуатор · на дорогу');
@@ -157,6 +158,7 @@
     if(q)q.social.follow=q.social.carry='';
   }
   function leave(s,others,w){
+    globalThis.Party?.leave(s);
     hang(s,others);down(s,others,w);
     for(const q of others)if(q.social.offer===s.player.id)q.social.offer='';
   }
@@ -169,6 +171,7 @@
       return ok('Все в кадр!');
     }
     if(!phone(s,w,others).rows.some(row=>row.id===id&&row.enabled))return no('Действие недоступно.');
+    if(id.startsWith('play-'))return Party.phoneAction(s,w,id.slice(5),others);
     if(id==='truck'||id==='sos')return Rescue.servicePhone(s,w,id,others);
     if(id==='vhs'){s.vhs=!s.vhs;return ok(s.vhs?'MiniDV · N для снимка':'Камера убрана.');}
     if(id.startsWith('sculpt-'))return Rescue.sculpt(s,w,id.slice(7),others);
@@ -325,7 +328,22 @@
     const distance=Math.min(25,...placed.concat(owners,singers).map(p=>dist(p,s.player)));
     const chorus=singers.some(p=>dist(p,s.player)<12)?lines[Math.floor(s.elapsed/2.5)%lines.length]:'';
     const source=placed.concat(owners,singers).find(p=>dist(p,s.player)===distance);
-    return {phone:phone(s,w,others),chorus,...broadcast(s),speakerGain:Math.max(0,1-distance/22),
+    let acoustic=1;
+    if(source&&distance<=22){
+      const p=s.player;
+      // Thin walls can lie entirely between two samples. Intersect the
+      // source-listener segment with each wall in the horizontal plane.
+      for(const b of w.boxes){
+        if(b.top<1.46||Math.max(b.w,b.d)<.75||Math.abs(b.x-p.x)>22+b.w*.5||Math.abs(b.z-p.z)>22+b.d*.5)continue;
+        let lo=0,hi=1;
+        for(const [a,d] of [['x','w'],['z','d']]){
+          const v=source[a]-p[a]||1e-8,u=(b[a]-b[d]/2-p[a])/v,z=(b[a]+b[d]/2-p[a])/v;
+          lo=Math.max(lo,Math.min(u,z));hi=Math.min(hi,Math.max(u,z));
+        }
+        if(lo<hi){acoustic*=.54;if(acoustic<.18)break;}
+      }
+    }
+    return {phone:phone(s,w,others),chorus,...broadcast(s),speakerGain:acoustic*Math.max(0,1-distance/22),
       speakerAt:source?{x:source.x,z:source.z}:null,
       race:s.social.racing?(s.social.launched?r.finish:r.start):null};
   }

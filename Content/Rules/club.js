@@ -7,10 +7,18 @@
   const option=(id,label,enabled=true)=>({id:'club-'+id,label,enabled,reason:''});
   const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
   const names={pool:'Бильярд',cards:'Подкидной дурак',bones:'Домино'};
-  const byTable=(p,x,w,d)=>Math.hypot(Math.max(0,Math.abs(p.x-x)-w),Math.max(0,Math.abs(p.z+98.72)-d))<1.09;
+  const byTable=(p,x,w,d,z=-98.72)=>Math.hypot(Math.max(0,Math.abs(p.x-x)-w),Math.max(0,Math.abs(p.z-z)-d))<1.09;
+  const parlor=p=>!p.upstairs&&p.x>458.64&&p.x<469.9&&p.z>-106.84&&p.z<-95.35?(p.z<-101?1:2):0;
   function choices(s){
     const p=s.player;
-    if(!p.upstairs||p.transit||p.relax||s.drive?.id||s.tennis?.active)return [];
+    const room=parlor(p);
+    if((!room&&!p.upstairs)||p.transit||p.relax||s.drive?.id||s.tennis?.active)return [];
+    if(room){
+      const z=room===1?-104:-98;
+      if(byTable(p,463,1.4,.725,z))return [option('pool',names.pool+' · зал '+room)];
+      if(byTable(p,466.45,.60,.5,z))return [option('cards',names.cards),option('bones',names.bones)];
+      return [];
+    }
     const result=[];
     if(byTable(p,105,1.4,.725))result.push(option('pool',names.pool));
     if(byTable(p,108.45,.6,.5))result.push(option('cards',names.cards),option('bones',names.bones));
@@ -33,7 +41,7 @@
   function deal(g){
     g.turn=0;g.end=false;g.win=-1;g.note='';g.idle=0;g.go=.6;
     if(g.kind==='pool'){
-      g.table=rack();
+      g.table=rack();g.table.parlor=g.parlor;
       return;
     }
     g.hands=[[],[]];g.stock=[];
@@ -214,7 +222,7 @@
   function publish(g){
     for(const [i,p] of g.players.entries()){
       if(!p)continue;
-      p.club={active:true,kind:g.kind,hint:summary(g,i),table:g.kind==='pool'?g.table:undefined};
+      p.club={active:true,kind:g.kind,parlor:g.parlor,hint:summary(g,i),table:g.kind==='pool'?g.table:undefined};
     }
   }
   function actions(s){
@@ -260,16 +268,17 @@
     }
   }
   function interact(s,w,id,others=[]){
-    if(!s.player.upstairs||!actions(s).some(a=>a.id===id&&a.enabled))return no('Этот ход недоступен.');
+    if((!s.player.upstairs&&!parlor(s.player))||!actions(s).some(a=>a.id===id&&a.enabled))return no('Этот ход недоступен.');
     const key=id.slice(5);
     let g=rooms.get(s);
     if(!g){
-      const occupied=(others||[]).map(p=>rooms.get(p)).find(r=>r&&(r.kind==='pool')===(key==='pool'));
+      const location=parlor(s.player);
+      const occupied=(others||[]).map(p=>rooms.get(p)).find(r=>r&&r.parlor===location&&(r.kind==='pool')===(key==='pool'));
       if(occupied){
         if(occupied.kind!==key||occupied.players.every(Boolean))return no('Этот стол уже занят.');
         g=occupied;g.players[g.players.indexOf(null)]=s;rooms.set(s,g);
       }else{
-        g={players:[s,null],kind:key,leader:s};rooms.set(s,g);deal(g);
+        g={players:[s,null],kind:key,leader:s,parlor:location};rooms.set(s,g);deal(g);
       }
       respond(g);publish(g);
       return ok(names[key]+(occupied?' · вдвоём':' · за второй стул может сесть друг'));

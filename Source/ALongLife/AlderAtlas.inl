@@ -35,6 +35,7 @@ FAtlasPlace ReadPlace(const J& Site)
     auto Set=[&](EPlace Group,EArt Art,const TCHAR* Hint){P.Group=Group;P.Art=Art;P.Hint=Hint;};
     if(!Str(Site,TEXT("model")).IsEmpty())
         Set(EPlace::Ride,EArt::Auto,TEXT("E на двери — открыть, ещё раз E — сесть. Удерживайте E для других действий."));
+    else if(Id==TEXT("out-ice-hole"))Set(EPlace::Lake,EArt::Drift,TEXT("Тонкий лёд над ключом. При треске уезжайте к берегу."));
     else if(Id==TEXT("out-pad")||Id==TEXT("out-ford"))Set(EPlace::Fun,EArt::Drift,TEXT("Зимний маршрут"));
     else if(Id==TEXT("out-logging")||Id==TEXT("out-camp"))Set(EPlace::Fun,EArt::Trail,TEXT("В Еловом логу"));
     else if(Id==TEXT("winter-rink"))
@@ -79,6 +80,33 @@ FAtlasPlace ReadPlace(const J& Site)
         Set(EPlace::Service,EArt::Shop,TEXT("Зайдите за фотоаппаратом или колонкой. Удерживайте E для выбора товаров."));
     else if(Id==TEXT("fasol")||Id==TEXT("camp")||Kind==TEXT("store"))
         Set(EPlace::Service,EArt::Shop,TEXT("У прилавка удерживайте E для выбора товаров."));
+    else if(Id==TEXT("tract-log")||Id==TEXT("tract-meet"))
+        Set(EPlace::Fun,Id==TEXT("tract-meet")?EArt::Auto:EArt::Race,TEXT("Подойдите к стенду и нажмите E."));
+    else if(Id.StartsWith(TEXT("tract-hill-"))||Id==TEXT("tract-work-pass"))
+        Set(EPlace::Ride,EArt::Race,TEXT("Перевальный маршрут Р-17."));
+    else if(Id==TEXT("tract-home")||Id==TEXT("tract-steam"))
+        Set(EPlace::Fun,Id==TEXT("tract-home")?EArt::Home:EArt::Bath,TEXT("Внутри удерживайте E."));
+    else if(Id==TEXT("tract-dock")||Id==TEXT("night-hole"))
+        Set(EPlace::Lake,EArt::Shore,TEXT("Подойдите к воде и нажмите E."));
+    else if(Id==TEXT("tract-farm")||Id==TEXT("tract-weekend")||Id==TEXT("tract-canteen"))
+        Set(EPlace::Service,EArt::Shop,TEXT("Удерживайте E у прилавка."));
+    else if(Id==TEXT("tract-hide")||Id==TEXT("tract-pump")||Id==TEXT("tract-keys"))
+        Set(EPlace::Sights,EArt::Trail,TEXT("Сверните на просёлок."));
+    else if(Id==TEXT("night-spray")||Id==TEXT("town-tyres")||Id==TEXT("town-bay")||Id==TEXT("town-breakers"))
+        Set(EPlace::Service,EArt::Service,TEXT("Удерживайте E у оборудования."));
+    else if(Id.StartsWith(TEXT("night-")))
+        Set(EPlace::Fun,Id==TEXT("night-pins")?EArt::Bowling:EArt::Table,TEXT("Подойдите и нажмите E для игры."));
+    else if(Id==TEXT("town-used")||Id==TEXT("town-barn")||Id==TEXT("town-trains")||Id.StartsWith(TEXT("town-express")))
+        Set(EPlace::Ride,EArt::Auto,TEXT("На месте нажмите E."));
+    else if(Id==TEXT("town-sledhill")||Id==TEXT("town-poolside"))
+        Set(EPlace::Fun,Id==TEXT("town-sledhill")?EArt::Tube:EArt::Rink,TEXT("Зимняя площадка у клуба."));
+    else if(Id==TEXT("town-orbit")||Id==TEXT("town-lan")||Id==TEXT("town-cinema")||Id==TEXT("town-billiards"))
+        Set(EPlace::Fun,Id==TEXT("town-billiards")?EArt::Table:EArt::Town,TEXT("Зайдите в клуб и нажмите E."));
+    else if(Id.StartsWith(TEXT("town-swing"))||Id==TEXT("town-miniball"))
+        Set(EPlace::Fun,Id==TEXT("town-miniball")?EArt::Football:EArt::Court,TEXT("Подойдите к площадке и нажмите E."));
+    else if(Id==TEXT("town-plantview")||Id==TEXT("town-shopfloor")||Id==TEXT("town-subway")||
+            Id==TEXT("town-lookout")||Id==TEXT("town-billboard")||Id.StartsWith(TEXT("town-lift")))
+        Set(EPlace::Sights,EArt::Town,TEXT("Городские прогулки."));
     else if(Id.StartsWith(TEXT("tract-truck-")))
         Set(EPlace::Service,EArt::Auto,TEXT("Сверните на стоянку у трассы. Здесь можно сделать остановку."));
     else if(Id==TEXT("tract-fuel")||Id==TEXT("tract-wash"))
@@ -91,7 +119,7 @@ FAtlasPlace ReadPlace(const J& Site)
     else if(Id.StartsWith(TEXT("town-")))
         Set(EPlace::Service,Id==TEXT("town-home")?EArt::Home:EArt::Shop,TEXT("Подойдите ко входу и нажмите E."));
     else if(Id==TEXT("tract-cross"))
-        Set(EPlace::Sights,EArt::Town,TEXT("С перрона виден товарный поезд. Для фотографии нажмите N."));
+        Set(EPlace::Sights,EArt::Town,TEXT("Товарный поезд и электричка ходят по очереди. Для фотографии нажмите N."));
     else if(Id==TEXT("tract-ruin")||Id==TEXT("tract-mill"))
         Set(EPlace::Sights,EArt::Trail,TEXT("Прогулка у старых построек. Нажмите N, чтобы снять панораму."));
     else if(Id==TEXT("highway")||Id==TEXT("motherland"))
@@ -111,6 +139,8 @@ FString AtlasLabel(const FAtlasPlace& Place)
 {
     if(Place.Id==TEXT("out-pad"))return TEXT("За цехами");
     if(Place.Id==TEXT("out-ford"))return TEXT("Зимник");
+    if(Place.Id==TEXT("town-poolside"))return TEXT("Каток у клуба");
+    if(Place.Id==TEXT("town-sledhill"))return TEXT("Ледяной городок");
     if(Place.Art==EArt::Rink)return TEXT("Хоккей");
     if(Place.Art==EArt::Tube)return TEXT("Ватрушка");
     if(Place.Art==EArt::Drift)return TEXT("Ледовый круг");

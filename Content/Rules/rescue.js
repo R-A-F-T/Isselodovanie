@@ -4,15 +4,19 @@
   'use strict';
   const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
   const still=c=>Math.hypot(c.speed,c.slip)<.35;
-  const car=c=>c&&!['bike','moped','quad','camper','tractor','sled'].includes(c.model);
+  const car=c=>c&&!['bike','moped','quad','camper','tractor','sled','izh'].includes(c.model);
   const wheels={summer:'Летние',winter:'Зимние',studded:'Шипованные',offroad:'Внедорожные'};
-  const kit={dig:'shovel',boards:'planks',jump:'jump_leads'};
+  const kit={digWheel:'shovel',dig:'shovel',boards:'planks',jump:'jump_leads'};
   const tool=(s,c,k)=>s.bag.find(o=>o.item===k)||(c.trunk&&c.cargoData?.find(o=>o.item===k));
   const ok=message=>({ok:true,message}),fail=message=>({ok:false,message});
   function hint(s,w){
     if(!s.drive.id||s.drive.seat!=='driver')return '';
     const c=s.vehicles.find(v=>v.id===s.drive.id);
     if(!car(c)||c.flipped)return '';
+    if(c.submersion)return 'Лёд проломился   ·   K — помощь или P — вернуть на дорогу';
+    if(c.lakeStress>.025)return 'Трещины! Уезжайте к берегу   ·   '+Math.round(c.lakeStress*100)+'%';
+    if(c.starter>0)return 'Холодный пуск   ·   стартер';
+    if(c.copilotBrake>0)return 'Пассажир дёрнул ручник!';
     if(c.anchor)return 'Лебёдка   ·   Пробел — остановить';
     if(c.tow||s.vehicles.some(v=>v.tow===c.id)){
       const strain=Math.round(100*c.tension);
@@ -20,34 +24,48 @@
     }
     if(!c.ignition&&c.battery<=0)return 'Сел аккумулятор   ·   провода от соседней машины или помощь по K';
     if(c.stuck)return 'Увязли   ·   W / S в раскачку, лопата снаружи или помощь по K';
+    if(c.manual)return (c.ignition?'МКПП':'Заглохли')+'   ·   '+(c.shifter<0?'R':c.shifter||'N')+'   ·   Shift — сцепление, «,» и «.» — передачи';
     if(still(c)&&FleetRules.atService(w,c))return (wheels[c.tyres]||wheels.summer)+' шины'+(c.chains?' с цепями':'')+'   ·   удерживайте E для смены';
     return '';
   }
   const waiting=(s,c)=>car(c)&&!c.flipped&&dist(s.player,c)<4.4&&still(c);
   function options(s,w,c){
-    if(!car(c)||s.drive.id&&s.drive.id!==c.id||s.drive.seat==='boot'&&s.drive.id)return [];
+    if(!car(c)||c.shopRaise>0||c.shopLift>0||c.bedRide||s.drive.id&&s.drive.id!==c.id||s.drive.seat==='boot'&&s.drive.id)return [];
     const rows=[],add=(id,label,reason='')=>rows.push({id:'rescue-'+id,label,enabled:!reason,reason});
     const driver=s.drive.id===c.id&&s.drive.seat==='driver',walk=!s.drive.id;
     if(!walk&&c.model==='bmw')add('sunroof',c.sunroof?'Закрыть люк':'Открыть люк');
+    if(s.drive.id===c.id&&s.drive.seat==='passenger')add('copilot','Дёрнуть ручник',c.copilotUntil>s.elapsed?'Дайте водителю выровнять машину.':'');
     if(driver&&c.anchor)add('winch','Отцепить лебёдку');
     if(!waiting(s,c)||!driver&&!walk)return rows;
     if(walk&&!FleetRules.passage(s,w,c,s.player,c))return rows;
+    if(c.dents?.length)add('inspect','Осмотреть кузов · '+Math.round(c.health)+'%');
     if(s.season==='winter'||c.chains)add('chains',c.chains?'Снять цепи':'Надеть цепи');
     if(driver){
       if(FleetRules.atService(w,c)){
         for(const [type,title] of Object.entries(wheels))
           add('tyres-'+type,title+' шины'+(type===c.tyres?'   ✓':''),type===c.tyres?'Уже стоят':'');
       }
-      if(!c.anchor&&['niva','uaz'].includes(c.model))add('winch','Лебёдка · за дерево впереди');
+      if(!c.anchor&&['niva','uaz','niva21213','uaz469','kamaz'].includes(c.model))add('winch','Лебёдка · за дерево впереди');
+      add('manual',c.manual?'Включить автомат':'Включить механическую коробку');
+      add('mirror-left','Зеркала · повернуть влево');
+      add('mirror-right','Зеркала · повернуть вправо');
+      add('mirror-up','Зеркала · поднять');
+      add('mirror-down','Зеркала · опустить');
+      add('mirror-reset','Зеркала · заводское положение');
       add('bass',c.subwoofer?'Выключить сабвуфер':'Включить сабвуфер');
     }else{
       const missing=id=>tool(s,c,kit[id])?'':'Возьмите в гараже или откройте багажник с инструментом.';
       if(s.season==='winter'){
+        const near=FleetRules.wheelTarget(s,c);
+        if(dist(s.player,near.at)<=2.1){
+          add('digWheel','Лопата · '+near.name+' колесо',missing('digWheel'));
+          add('kick-ice','Сбить наледь ногой · '+near.name+' колесо');
+        }
         add('dig','Лопата · расчистить выезд',missing('dig'));
         add('boards','Подложить доски под колёса',missing('boards'));
       }
       add('push','Толкнуть с этой стороны');
-      if(!c.ignition)add('jump','Прикурить от соседней машины',missing('jump'));
+      if(!c.ignition&&!c.barnFind&&!c.submersion)add('jump','Прикурить от соседней машины',missing('jump'));
     }
     return rows;
   }
@@ -68,10 +86,34 @@
     return ok('Лебёдка тянет · пробел для остановки.');
   }
   function action(s,w,c,id){
+    if(['rescue-clutch','rescue-unclutch','rescue-up','rescue-down'].includes(id)){
+      if(!car(c)||s.drive.id!==c.id||s.drive.seat!=='driver'||c.flipped||c.shopRaise>0||c.shopLift>0)return fail('Нужно быть за рулём.');
+      return FleetRules.shift(c,id.slice(7));
+    }
     const row=options(s,w,c).find(r=>r.id===id);
     if(!row?.enabled)return fail(row?.reason||'Действие сейчас недоступно.');
     const key=id.slice(7);
     if(key.startsWith('tyres-'))return FleetRules.changeTyres(s,w,c,key.slice(6));
+    if(key==='manual')return FleetRules.shift(c,key);
+    if(key==='copilot'){c.copilotBrake=.91;c.copilotUntil=s.elapsed+5;return ok('Ручник схвачен на секунду!');}
+    if(key==='inspect'){
+      const [end,side,,at]=c.dents[c.dents.length-1];
+      const where=[end>0?'спереди':end<0?'сзади':'',side>0?'справа':side<0?'слева':''].filter(Boolean).join(' ');
+      const report='Удар '+where+' · '+Math.max(0,Math.round(c.odometer-at*.1))+' м назад';
+      return ok(report+' · повреждения '+c.frontDamage+'% спереди, '+c.rearDamage+'% сзади, '+c.leftDamage+'% слева, '+c.rightDamage+'% справа.');
+    }
+    if(key.startsWith('mirror-')){
+      if(key==='mirror-reset')c.mirrorYaw=c.mirrorPitch=0;
+      else if(key==='mirror-up'||key==='mirror-down')c.mirrorPitch=Math.max(-.21,Math.min(.21,c.mirrorPitch+(key==='mirror-up'?.0525:-.0525)));
+      else c.mirrorYaw=Math.max(-.32,Math.min(.32,c.mirrorYaw+(key==='mirror-left'?.053:-.053)));
+      return ok('Зеркала · по горизонтали '+Math.round(c.mirrorYaw*57.2958)+'°, по вертикали '+Math.round(c.mirrorPitch*57.2958)+'°');
+    }
+    if(key==='kick-ice'){
+      const q=FleetRules.wheelTarget(s,c),i=(q.end<0?2:0)+(q.side>0?1:0);
+      if(!c.glass?.arches?.[i])return fail('Арка уже чистая.');
+      c.glass.arches[i]=0;c.glass.kick=i;c.glass.kickTime=s.elapsed;
+      return ok('Сбили лёд · '+q.name+' колесо.');
+    }
     if(key==='winch')return toggleWinch(s,w,c);
     if(key==='bass'){c.subwoofer=!c.subwoofer;return ok(c.subwoofer?'Сабвуфер включён.':'Сабвуфер выключен.');}
     if(key==='sunroof'){c.sunroof=!c.sunroof;return ok(c.sunroof?'Люк открыт.':'Люк закрыт.');}

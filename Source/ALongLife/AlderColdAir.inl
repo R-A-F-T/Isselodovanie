@@ -5,7 +5,7 @@ struct FColdPuff {
     FSkyBank Cloud;
     FVector Origin=FVector::ZeroVector,Velocity=FVector::ZeroVector;
     double Born=-9.,Life=.9;
-    bool Mouth=false;
+    bool Mouth=false;double Load=1.;
 };
 static constexpr int ColdPuffCount=16;
 FColdPuff ColdPuffs[ColdPuffCount];
@@ -16,7 +16,7 @@ void ResetColdAir(){
     for(auto& Stack:StreetSteam)Stack=FSteamStack{};
     for(auto& Puff:ColdPuffs)Puff=FColdPuff{};
 }
-void ColdCloud(const FVector& Origin,const FVector& Velocity,bool Mouth){
+void ColdCloud(const FVector& Origin,const FVector& Velocity,bool Mouth,double Vapor=1.){
     auto& Puff=ColdPuffs[ColdHead];
     ColdHead=(ColdHead+1)%ColdPuffCount;
     if(!IsValid(Puff.Cloud.Mesh)){
@@ -31,7 +31,7 @@ void ColdCloud(const FVector& Origin,const FVector& Velocity,bool Mouth){
         Puff.Cloud.Mesh->SetCullDistance(4800.f);
     }
     Puff.Origin=Origin;Puff.Velocity=Velocity;Puff.Mouth=Mouth;
-    Puff.Life=Mouth?.89:1.55;Puff.Born=SkyAge;
+    Puff.Load=Vapor;Puff.Life=Mouth?.89:1.32+.35*Vapor;Puff.Born=SkyAge;
     Puff.Cloud.Mesh->SetVisibility(true);
 }
 void ColdAir(const JPtr& State,const FVector& Eye,bool Sheltered){
@@ -52,10 +52,10 @@ void ColdAir(const JPtr& State,const FVector& Eye,bool Sheltered){
         NextBreath=SkyAge+(Sprint?1.17:Flag(Person,TEXT("moving"))?2.36:3.72);
     }
     if(Cold&&SkyAge>=NextPipe){
-        NextPipe=SkyAge+.19;
+        NextPipe=SkyAge+.145;
         for(const auto& V:Array(State,TEXT("vehicles"))){
             const auto Car=V->AsObject();
-            if(!Flag(Car,TEXT("ignition")))continue;
+            if(!Flag(Car,TEXT("ignition"))||Num(Car,TEXT("starter"))>.16)continue;
             const auto Id=Str(Car,TEXT("id")),Model=Str(Car,TEXT("model"));
             if(Model==TEXT("bike")||Model==TEXT("camper")||Flag(Car,TEXT("flipped")))continue;
             const double Speed=Num(Car,TEXT("speed")),Heading=Num(Car,TEXT("heading"));
@@ -75,7 +75,11 @@ void ColdAir(const JPtr& State,const FVector& Eye,bool Sheltered){
             const FVector Rear=FVector(-100.*Z,100.*X,0.)-Facing*(D.HalfLength+3.)-Side*(D.HalfWidth*.61);
             const FVector Pipe=Rear+Lift(Owner->GroundAt(Rear.X,Rear.Y)+(D.Van||D.Niva?43.:26.));
             const double SpeedOut=53.+FMath::Clamp(Num(Car,TEXT("rpm"))*.01,0.,65.);
-            ColdCloud(Pipe,Facing*(Speed*27.-SpeedOut)+FVector(4.,3.,21.),false);
+            const double FogLoad=.92+.57*(1.-Num(Car,TEXT("engineHeat")))+.2*Num(Car,TEXT("throttle"));
+            const double Pulse=1.+.081*FMath::Sin(SkyAge*19.);
+            ColdCloud(Pipe,Facing*(Speed*27.-SpeedOut*Pulse)+FVector(4.,3.,21.),false,FogLoad);
+            if((Model==TEXT("e39")||Model==TEXT("w140")||Model==TEXT("bmw"))&&Ride==Id)
+                ColdCloud(Pipe+Side*11.,Facing*(Speed*27.-SpeedOut)+FVector(1.,9.,24.),false,FogLoad*.76);
         }
     }
     for(auto& Puff:ColdPuffs){
@@ -84,11 +88,11 @@ void ColdAir(const JPtr& State,const FVector& Eye,bool Sheltered){
         const double Age=SkyAge-Puff.Born,T=Age/Puff.Life;
         if(!Cold||T>=1.||(Puff.Mouth&&(Sheltered||!Ride.IsEmpty()))){Mark->SetVisibility(false);continue;}
         const double Gust=Weather==TEXT("blizzard")?97.:20.;
-        const double Scale=(Puff.Mouth?.56:1.)*(.25+2.45*T);
+        const double Scale=(Puff.Mouth?.56:Puff.Load)*(.25+2.45*T);
         Mark->SetWorldLocation(Puff.Origin+Puff.Velocity*Age+FVector(-4.,Gust,6.)*(Age*Age));
         Mark->SetWorldScale3D(FVector(Scale,Scale,Scale*.81));
         const double Fade=Ease(0.,.11,T)*(1.-Ease(.26,1.,T));
         const double Density=FMath::Clamp((2.-Temp)*.061,.12,1.);
-        Puff.Cloud.Tint->SetScalarParameterValue(TEXT("Opacity"),float(Fade*Density*(Puff.Mouth?.068:.13)));
+        Puff.Cloud.Tint->SetScalarParameterValue(TEXT("Opacity"),float(Fade*Density*(Puff.Mouth?.068:.145*Puff.Load)));
     }
 }

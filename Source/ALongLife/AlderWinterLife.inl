@@ -8,6 +8,14 @@ struct FSnowGames {
     FVector Stamp[MaxTrail]={};
     bool Drawn[MaxTrail]={};
     UPointLightComponent* Flood[2]={};
+    struct FNightToys {
+        M *Club=nullptr,*Games=nullptr,*Screen=nullptr,*Rod=nullptr,*Wash=nullptr,*Arrow=nullptr,*Ball=nullptr;
+        M *Target=nullptr,*Ramp=nullptr,*Paddles[3]={},*Bottle[10]={},*Hole[8]={},*Arch[16]={};
+        M *HoodArt[8]={},*Ash[4]={},*Delivery[4]={};
+        int Contents[4]={};
+        int LastHead=-2,Picture[8]={};
+    } Toys;
+    M *Couch[4]={};
     int Used=0;
 } SnowGames;
 void MakeIceCourt(){
@@ -155,6 +163,7 @@ UProceduralMeshComponent* BuildBonnetSled(){
     B.Rod(Canvas,{-.32,.443,.169},{.32,.443,.169},.074,.074,10,Ink(0x605239));
     return LeisureMesh(B);
 }
+#include "AlderNightGames.inl"
 void UpdateSnowGames(const JPtr& State){
     auto& G=SnowGames;
     const auto Data=Obj(State,TEXT("winterLife")),P=Obj(State,TEXT("player"));
@@ -197,6 +206,7 @@ void UpdateSnowGames(const JPtr& State){
         return FVector(-S*100.,E*100.,Owner->GroundAt(-100.*S,100.*E)+H*100.);
     };
     if(!Data)return;
+    NightPlay(State,Data,X,Z,Time);
     const auto& Balls=Array(Data,TEXT("snowballs"));
     for(int I=0;I<12;++I){
         auto*& M=G.Ball[I];
@@ -210,22 +220,24 @@ void UpdateSnowGames(const JPtr& State){
         auto*& Rope=G.Rope[I];
         if(!Winter||I>=Tubes.Num()){
             if(G.Ring[I])G.Ring[I]->SetHiddenInGame(true);
+            if(G.Couch[I])G.Couch[I]->SetHiddenInGame(true);
             if(G.HoodSled[I])G.HoodSled[I]->SetHiddenInGame(true);
             if(Rope)Rope->SetHiddenInGame(true);
             continue;
         }
         const auto Tube=Tubes[I]->AsObject();
         const bool bHood=Flag(Tube,TEXT("hood"));
-        auto*& Ring=bHood?G.HoodSled[I]:G.Ring[I];
-        if(auto* Inactive=bHood?G.Ring[I]:G.HoodSled[I])Inactive->SetHiddenInGame(true);
-        if(!Ring)Ring=bHood?BuildBonnetSled():InflateTube(I);
+        const bool bCouch=Flag(Tube,TEXT("sofa"));
+        auto*& Ring=bCouch?G.Couch[I]:bHood?G.HoodSled[I]:G.Ring[I];
+        for(auto* M:{G.Couch[I],G.HoodSled[I],G.Ring[I]})if(M&&M!=Ring)M->SetHiddenInGame(true);
+        if(!Ring)Ring=bCouch?BuildSofaSled():bHood?BuildBonnetSled():InflateTube(I);
         if(!Rope){
             FBatch B;B.Rod(Canvas,FVector::ZeroVector,{0,-1.,0.},.014,.014,6,Ink(0xE29A32));Rope=LeisureMesh(B);
         }
         const auto* Rig=Rigs.Find(Str(Tube,TEXT("car")));
         if(!Rig){Ring->SetHiddenInGame(true);Rope->SetHiddenInGame(true);continue;}
         const auto Centre=Pos(Num(Tube,TEXT("x")),Num(Tube,TEXT("z")),Num(Tube,TEXT("h")));
-        const auto Hook=Rig->Root->GetComponentTransform().TransformPosition({-100.*Num(Tube,TEXT("hook"),2.08),0.,39.});
+        const auto Hook=Num(Tube,TEXT("chain"))>0.?Pos(Num(Tube,TEXT("ax")),Num(Tube,TEXT("az")),.11):Rig->Root->GetComponentTransform().TransformPosition({-100.*Num(Tube,TEXT("hook"),2.08),0.,39.});
         const FVector TowVector=Hook-Centre;
         const double TowYaw=FMath::RadiansToDegrees(FMath::Atan2(TowVector.Y,TowVector.X));
         const double Lean=bHood?Num(Tube,TEXT("lean")):0.;

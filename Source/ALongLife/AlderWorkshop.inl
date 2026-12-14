@@ -5,6 +5,8 @@ struct FWindscreen {
     // windscreen receives vertex updates, never a topology/collision rebuild.
     UProceduralMeshComponent *Film=nullptr,*Bonnet=nullptr,*Roof=nullptr;
     UProceduralMeshComponent* Side[4]={};
+    UProceduralMeshComponent *Arch[4]={},*Shed=nullptr,*SillSnow=nullptr,*Skirt=nullptr,*Avalanche=nullptr;
+    UProceduralMeshComponent *Fissures=nullptr,*Polynya=nullptr;
     UMaterialInstanceDynamic *Frost=nullptr,*Flakes=nullptr;
     FPart Pane;
     TArray<FVector> Field;
@@ -23,16 +25,22 @@ struct FWindscreen {
 };
 #include "AlderRoadKit.inl"
 struct FCoachExtras {
+    UProceduralMeshComponent *Rack=nullptr,*Bands=nullptr,*DrivingLamps=nullptr,*LampFaces=nullptr,*WindscreenStrip=nullptr;
+    USpotLightComponent* FogBeams[2]={};
+    int MissingWheel=0;
     FCrashView Crash;
     FRecoveryCable Cable;
     FTreadView Treads;
     FWindscreen Glasswork;
     UProceduralMeshComponent* Mirrors[3]={};
+    UProceduralMeshComponent* FrozenMirror[2]={};
     UTextRenderComponent* Plates[4]={};
     UMaterialInstanceDynamic *Paint=nullptr,*Dew=nullptr;
     TArray<UStaticMeshComponent*> Imported;
     FString Plate;
+    int CoatVariant=-1;
     double ClearAt[7]={};
+    double DetailAt=-1.;
     bool Coated=false,Hidden=false,LiveMirrors=false;
 };
 struct FMirrorPool {
@@ -109,8 +117,8 @@ void Showroom(FBatch& B,const FVector& P){
     }
     Inscription(TEXT("ВЫДАЧА КЛЮЧЕЙ"),P+FVector(0,1.78,.57),FRotator(0,180,0),18.f);
 }
-void RearMirrors(FCoachExtras& Extra,FVehicleRig& Rig,double Clock){
-    if(!Extra.Mirrors[0])return;
+void RearMirrors(FCoachExtras& Extra,FVehicleRig& Rig,double Clock,const JPtr& Car){
+    if(!Extra.Mirrors[0]||!Extra.Mirrors[1]||!Extra.Mirrors[2])return;
     if(!RearView.Tried){
         RearView.Tried=true;
         for(int I=0;I<3;I++){
@@ -146,7 +154,11 @@ void RearMirrors(FCoachExtras& Extra,FVehicleRig& Rig,double Clock){
     const double Sign=I==1?-1.:I==2?1.:0.;
     const auto& Frame=Rig.Root->GetComponentTransform();
     const FVector Origin=Frame.TransformPosition({-Layout.HalfLength-12.,Sign*(Layout.HalfWidth+11.),Layout.Eye.Z});
-    Camera->SetWorldLocationAndRotation(Origin,Frame.GetRotation()*FRotator(-5.,180.-Sign*23.,0.).Quaternion());
+    const double Shake=Num(Car,TEXT("winterShake"));
+    const double AimX=I?FMath::RadiansToDegrees(Num(Car,TEXT("mirrorYaw"))):0.;
+    const double AimY=I?FMath::RadiansToDegrees(Num(Car,TEXT("mirrorPitch"))):0.;
+    Camera->SetWorldLocationAndRotation(Origin,Frame.GetRotation()*
+        FRotator(-5.+AimY+Shake*.21,180.-Sign*23.+AimX,Shake*.14).Quaternion());
     Camera->FOVAngle=I?53.f:73.f;Camera->TextureTarget=RearView.Image[I];
     Camera->CaptureScene();
 }
@@ -188,7 +200,17 @@ void Paintwork(FCoachExtras& Extra,const FVehicleRig& Rig,const JPtr& Car,double
     const auto& Frame=Rig.Root->GetComponentTransform();
     const auto Layout=CabinLayout(Rig.Model);
     const double Grime=Num(Car,TEXT("mud")),Wetness=Num(Car,TEXT("wetBody")),Wash=Num(Car,TEXT("washTime"));
-    const bool Dirty=Grime>.001||Wetness>.001;
+    const int Tone=FMath::Clamp(int(Num(Car,TEXT("shopPaint"))),0,6);
+    const bool Corroded=Flag(Car,TEXT("shopRust"));
+    const bool Dirty=Grime>.001||Wetness>.001||Corroded||Tone!=0;
+    const int Variant=Tone+(Corroded?8:0);
+    if(Extra.CoatVariant!=Variant){
+        Extra.CoatVariant=Variant;
+        const uint32 Sprays[]={0x656861,0x235176,0x8B2030,0xE2D299,0x2F654E,0x592C54,0x515565};
+        Paint->SetVectorParameterValue(TEXT("Lacquer"),Ink(Sprays[Tone]));
+        Paint->SetScalarParameterValue(TEXT("Corrosion"),Corroded?1.f:0.f);
+        Paint->SetScalarParameterValue(TEXT("Coat"),Tone?.94f:0.f);
+    }
     if(Extra.Coated!=Dirty){
         for(auto* Part:Extra.Imported)Part->SetOverlayMaterial(Dirty?Paint:nullptr);
         Extra.Coated=Dirty;
@@ -204,3 +226,5 @@ void Paintwork(FCoachExtras& Extra,const FVehicleRig& Rig,const JPtr& Car,double
     Paint->SetScalarParameterValue(TEXT("Flow"),FMath::Frac(Clock*.26));
     Paint->SetScalarParameterValue(TEXT("FoamLevel"),Ease(.42,2.8,Wash));
 }
+
+#include "AlderModShop.inl"

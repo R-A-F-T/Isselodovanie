@@ -3,6 +3,7 @@
 // independent, distance-culled tiles and short sections along the road.
 #include "AlderTraffic.inl"
 #include "AlderRail.inl"
+#include "AlderPass.inl"
 #include "AlderResidents.inl"
 TArray<UPointLightComponent*> StreetLamps;
 TArray<UProceduralMeshComponent*> WindowGlow;
@@ -10,7 +11,7 @@ TArray<UProceduralMeshComponent*> WindowGlow;
 void ResetTract(){
     CrownSpots.Reset();CrownPool[0].Reset();CrownPool[1].Reset();LastGroveView=FVector(1.e6,1.e6,0);
     Residents.Reset();Checkpoint=nullptr;
-    ResetRail();
+    ResetRail();ResetPass();
     RiverSheet[0]=RiverSheet[1]=nullptr;IceFringe.Reset();
     Vans.Reset();ActiveRoster=0;StreetLamps.Reset();
     WindowGlow.Reset();LastRain=-1000.;
@@ -431,6 +432,7 @@ void TownWeather(const FBatch (&Windows)[3]){
             Glow->SetVectorParameterValue(TEXT("Color"),FLinearColor(1.7f,1.3f,.9f,1.f));
         }
     }
+    if(Glow&&PassExtras[3])PassExtras[3]->SetMaterial(Glass,Glow);
     for(const FBatch& Area:Windows){
         if(Area.Sections[Glass].I.IsEmpty())continue;
         FBatch Rooms[6];
@@ -557,4 +559,5 @@ void UpdateTract(const JPtr& State){
     TownLife(State,Position,Num(State,TEXT("elapsed")));
     UpdateRail(Num(State,TEXT("elapsed")),Position);
     UpdateTrafficFleet(State,Position,Lit);
+    UpdatePass(State,Position,Lit&&!Outage);
 }

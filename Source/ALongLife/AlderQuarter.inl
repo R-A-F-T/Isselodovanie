@@ -4,6 +4,13 @@ struct FQuarterProps {
     UProceduralMeshComponent *Shutter=nullptr,*Fire=nullptr,*Tuner=nullptr;
     UPointLightComponent *Workshop=nullptr,*Heater=nullptr,*LiftBay=nullptr,*Inn=nullptr;
     UPointLightComponent* Dining[2]={};
+    UProceduralMeshComponent *Cover=nullptr,*LiftArms=nullptr,*Jack=nullptr,*Piston=nullptr,*Biryusa=nullptr,*Scan=nullptr;
+    UProceduralMeshComponent *Tools[3]={},*Tapes[3]={},*Spare[2]={},*Furniture[3]={},*Program[3]={};
+    UProceduralMeshComponent *Plates[6]={},*Digits[2][10]={};
+    UPointLightComponent *BasinLight=nullptr,*TaskLamp=nullptr;
+    UProceduralMeshComponent* TVCar=nullptr;
+    double NextDecor=-1.;
+    int Current=0,Number=17;
 } QuarterProps;
 
 static void BoothSeat(FBatch& B,FVector P,double Yaw,uint32 Fabric){
@@ -36,8 +43,10 @@ static void WorkshopWheel(FBatch& B,FVector P,bool Rim){
     }
 }
 
+#include "AlderMotorClub.inl"
+
 void WorkshopBays(){
-    FBatch Shell,Trim,RoofSnow;
+    FBatch Shell,Trim,RoofSnow,MovingLift;
     const auto P=Foot(-109.,68.);
     auto Box=[&](int Mat,double X,double Y,double Z,double A,double L,double C,uint32 Tint){
         Shell.Box(Mat,P+FVector(X,Y,Z),{A,L,C},Ink(Tint));
@@ -48,7 +57,8 @@ void WorkshopBays(){
     for(int I=0;I<2;I++){
         const double X=I?12.:1.5,W=I?8.:9.;
         const uint32 Body=I?0x9E9D8F:0xAE6849,Paint=I?0x804437:0x3D605D;
-        Box(Concrete,X,-4.5,-.206,W+.18,9.3,.532,0x777571);
+        if(I)Box(Concrete,X,-4.5,-.206,W+.18,9.3,.532,0x777571);
+        else MotorPit(Shell,Trim,P);
         Box(Concrete,X,-9,1.77,W,.23,4.14,Body);
         Box(Oxide,X,-8.873,.844,W-.11,.037,1.563,Paint);
         Box(Concrete,X,0,3.349,W,.23,.965,Body);
@@ -77,7 +87,7 @@ void WorkshopBays(){
             for(int J=0;J<3;J++)Part(Paper,X+K*(W*.5-.091),.224,.39+.32*J,.211,.024,.149,0xD2C78C);
         }
         Box(Oxide,X,.155,3.337,I?6.79:4.513,.135,.657,Paint);
-        StreetType(Shell,I?TEXT("ШИНОМОНТАЖ"):TEXT("ВОСХОД  17"),P+FVector(X,.232,3.337),
+        if(I)StreetType(Shell,TEXT("ШИНОМОНТАЖ"),P+FVector(X,.232,3.337),
             I?6.47:4.23,.416,1.,0xF5E9CE);
     }
     for(int I=0;I<8;I++)for(int J=0;J<3;J++){
@@ -107,7 +117,7 @@ void WorkshopBays(){
     Slats.Box(Rust,{0,.01,.063},{4.024,.118,.115},Ink(0x283334));
     QuarterProps.Shutter=Emit(Slats,nullptr,P);QuarterProps.Shutter->SetCullDistance(24300.f);
     Box(Oxide,0,-.013,3.01,4.207,.49,.28,0x374846);
-    StreetType(Trim,TEXT("17"),P+FVector(4.244,.151,1.71),1.241,1.013,1.,0xE5DAC4);
+    WorkshopBench(Trim,P);GarageEvening(Trim,P);GarageProps(P);
     // Bench, reels, speaker grilles, tuner pointer and folding aerial.
     BoothSeat(Trim,P+FVector(5.2,-3.5,.064),double(PI)*.5,0x7F4136);
     Part(Board,5,-7,.526,1.223,.712,.901,0x7F5D43);
@@ -149,11 +159,11 @@ void WorkshopBays(){
         const double X=12.+1.84*K;
         Box(Oxide,X,-4,1.712,.28,.46,3.43,0x315A78);
         Part(Zinc,X-.147*K,-4,1.727,.05,.145,3.211,0x899BA3);
-        Part(Oxide,X-.216*K,-4,.516,.191,.482,.827,0xC59A36);
+        MovingLift.Box(Oxide,P+FVector(X-.216*K,-4,.516),{.191,.482,.827},Ink(0xC59A36));
         for(double Side:{-1.,1.}){
             const auto Arm=P+FVector(12.+.833*K,-4.+Side*1.19,.137);
-            Trim.Rod(Oxide,P+FVector(X-.212*K,-4,.147),Arm,.083,.061,4,Ink(0xBD923B));
-            Trim.Rod(Rust,Arm,Arm+Lift(.055),.122,.122,8,Ink(0x373432));
+            MovingLift.Rod(Oxide,P+FVector(X-.212*K,-4,.147),Arm,.083,.061,4,Ink(0xBD923B));
+            MovingLift.Rod(Rust,Arm,Arm+Lift(.055),.122,.122,8,Ink(0x373432));
         }
         Part(Paper,X,-3.759,1.64,.199,.032,.279,0xE6DCC1);
         for(int I=0;I<2;I++)Part(Oxide,X,-3.723,1.591+.123*I,.076,.044,.063,I?0x84904E:0xAD392F);
@@ -165,9 +175,12 @@ void WorkshopBays(){
     for(int I=0;I<6;I++)Part(Zinc,15,-7.377,.246+I*.2,1.313,.061,.061,0xABADA6);
     Part(Zinc,15,-7.9,1.438,1.529,1.137,.091,0xCBC6A9);
     WorkshopWheel(Trim,P+FVector(15.,-7.92,1.48),true);
+    QuarterProps.LiftArms=Emit(MovingLift);QuarterProps.LiftArms->SetCullDistance(3500.f);
     Emit(Shell)->SetCullDistance(31600.f);Emit(Trim)->SetCullDistance(8690.f);
     auto* Caps=Emit(RoofSnow);Caps->SetCastShadow(false);Caps->SetCullDistance(18200.f);Icicles.Add(Caps);
     QuarterProps.Workshop=TownInteriorLight(P+FVector(.991,-4.54,3.009),68.f,671.f);
+    QuarterProps.TaskLamp=TownInteriorLight(P+FVector(2.6,-8.22,1.8),6.2f,157.f);
+    QuarterProps.TaskLamp->SetLightColor(Ink(0xDBEEFF),false);
     QuarterProps.Heater=TownInteriorLight(Stove+FVector(0,.721,.763),13.f,281.f);
     QuarterProps.Heater->SetLightColor(Ink(0xFF803B),false);
     QuarterProps.LiftBay=TownInteriorLight(P+FVector(12,-5.22,2.989),63.f,741.f);

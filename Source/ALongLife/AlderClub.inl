@@ -5,16 +5,17 @@ struct FClubRig{
     UProceduralMeshComponent *Balls[11]={};
     FVector Centre=FVector::ZeroVector;
     bool Viewing=false,Playing=false;
-} ClubRig;
+} ClubRooms[3];
 
-void ResetClub(){ClubRig=FClubRig{};}
+void ResetClub(){for(auto& Hall:ClubRooms)Hall=FClubRig{};}
 
-void BuildClub(){
-    auto& Club=ClubRig;
-    const FVector Origin(105.,-98.72,SurfaceHeight(103.,-99.)+2.72);
+void BuildClub(int Parlor){
+    auto& Club=ClubRooms[Parlor];
+    const FVector Origin=Parlor?Foot(463.,Parlor==1?-104.:-98.,.03):
+        FVector(105.,-98.72,SurfaceHeight(103.,-99.)+2.72);
     Club.Centre=Origin+Lift(.817);
     FBatch Room;
-    const auto Finish=Ink(0x592F22),Velvet=Ink(0x146657),Brass=Ink(0xDBB97A);
+    const auto Finish=Ink(0x592F22),Velvet=Ink(Parlor==2?0x285A7D:0x146657),Brass=Ink(0xDBB97A);
     const auto Ebony=Ink(0x251919),Ivory=Ink(0xEBDEBC),Velour=Ink(0x195143);
     Room.Box(Board,Origin+Lift(.641),FVector(2.69,1.35,.20),Finish);
     Room.Box(Board,Origin+Lift(.575),FVector(2.711,1.37,.024),Ebony);
@@ -102,17 +103,23 @@ void BuildClub(){
 }
 
 void UpdateClub(const JPtr& State,float /*Dt*/){
-    auto& Club=ClubRig;
+    for(int I=0;I<3;++I)UpdateClubRoom(State,I);
+}
+void UpdateClubRoom(const JPtr& State,int Parlor){
+    auto& Club=ClubRooms[Parlor];
     const auto PlayerData=Obj(State,TEXT("player"));
-    const bool Close=FMath::Square(Num(PlayerData,TEXT("x"))-105.)+FMath::Square(Num(PlayerData,TEXT("z"))+98.72)<1600.;
+    const double CX=Parlor?463.:105.,CY=Parlor?(Parlor==1?-104.:-98.):-98.72;
+    const bool Close=FMath::Square(Num(PlayerData,TEXT("x"))-CX)+FMath::Square(Num(PlayerData,TEXT("z"))-CY)<1600.;
     if(!Close&&!Club.Viewing)return;
-    if(!Club.Tables)BuildClub();
+    if(!Club.Tables)BuildClub(Parlor);
     Club.Viewing=Close;
     auto Game=Obj(Obj(State,TEXT("club")),TEXT("table"));
+    if(Game&&int(Num(Game,TEXT("parlor")))!=Parlor)Game=nullptr;
     const bool Local=Game.IsValid();
     if(!Game)for(const auto& Entry:Array(State,TEXT("friends"))){
         Game=Obj(Entry->AsObject(),TEXT("pool"));
-        if(Game)break;
+        if(Game&&int(Num(Game,TEXT("parlor")))==Parlor)break;
+        Game=nullptr;
     }
     const auto& Balls=Array(Game,TEXT("balls"));
     const bool During=Game&&Balls.Num()==11;

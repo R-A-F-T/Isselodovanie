@@ -65,6 +65,7 @@
         Add(List,Banner,2);
         const auto Summary=Str(Screen,TEXT("sub"));
         Add(List,Label(C->InRoom()?Summary:Summary.Replace(TEXT("В сети 1"),TEXT("Автономно")),12,Muted),4);
+        Applications(C,List);
         auto Travel=SNew(SHorizontalBox);
         Append(Travel,Button(TEXT("Куда поехать"),[this,C]{ShowDirectory(C,EPlace::Fun);},true),true);
         Append(Travel,Button(TEXT("Мои места"),[this,C]{ShowDirectory(C,EPlace::Saved);}),true);
@@ -86,13 +87,14 @@
         // Sort by purpose while preserving server order and availability within each group.
         auto Group=[](const FString& Id){
             if(Id==TEXT("answer")||Id==TEXT("hang")||Id.StartsWith(TEXT("call-")))return 0;
-            if(Id==TEXT("start")||Id==TEXT("finish")||Id==TEXT("join"))return 2;
+            if(Id.StartsWith(TEXT("play-")))return 1;
+            if(Id==TEXT("start")||Id==TEXT("finish")||Id==TEXT("join"))return 3;
             if(Id==TEXT("wave")||Id==TEXT("point")||Id==TEXT("dance")||Id==TEXT("clap")||
-               Id==TEXT("cheers")||Id==TEXT("slip"))return 3;
-            return 1;
+               Id==TEXT("cheers")||Id==TEXT("slip"))return 4;
+            return 2;
         };
-        const TCHAR* Groups[]={TEXT("Звонки"),TEXT("Чем заняться"),TEXT("Заезд"),TEXT("Жесты")};
-        for(int32 I=0;I<4;++I){
+        const TCHAR* Groups[]={TEXT("Звонки"),TEXT("Игры и испытания"),TEXT("Чем заняться"),TEXT("Заезд"),TEXT("Жесты")};
+        for(int32 I=0;I<5;++I){
             bool First=true;
             for(const auto& V:Array(Screen,TEXT("rows"))){
                 const auto Action=Obj(V);

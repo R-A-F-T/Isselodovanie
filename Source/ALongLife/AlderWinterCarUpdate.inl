@@ -12,6 +12,7 @@
     };
     Deposit(Layer.Roof,Flag(Car,TEXT("sunroof"))?0.:Pack,D.Roof-1.);
     Deposit(Layer.Bonnet,HoodSnow,2.1);
+#include "AlderPackedArches.inl"
     const double EdgeIce=Cold?Num(IceState,TEXT("side")):0.;
     const bool NearGlass=Cold&&DistSq<55.*55.;
     const double Fog=DistSq<55.*55.&&!Flag(Car,TEXT("flipped"))?Num(Car,TEXT("fog")):0.;

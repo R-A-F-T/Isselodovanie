@@ -168,7 +168,10 @@ void SnowDepthFX(const JPtr& State,const FVector& Eye,float Dt,bool Roof,bool Ca
     ExposureToWind+=((1.-ShelterAttenuation)-ExposureToWind)*FMath::Clamp(double(Dt)*1.48,0.,1.);
     const double Gale=.53+.31*FMath::Sin(Time*.47)+.16*FMath::Sin(Time*1.71+2.42);
     const double Day=Ease(.25,.84,FMath::Cos((Num(State,TEXT("hour"))-12.)*PI/12.));
-    const double Visibility=(.52+.48*Day)*(Whiteout?.57+.43*Gale:.61)*ExposureToWind;
+    // A front can pass two observers at different times. Use world-space
+    // phase, not camera yaw, so looking over a shoulder doesn't reset it.
+    const double FrontStrength=Whiteout?Ease(.61,.96,FMath::Sin(Time*.224-Here.X*.016+Here.Y*.004)):0.;
+    const double Visibility=(.52+.48*Day)*(Whiteout?.57+.43*Gale:.61)*ExposureToWind*(1.+.46*FrontStrength);
     // 72 m cells repeat every 288 m. Switch copies outside the fade radius.
     // The drift is driven by the host clock so guests see the same gusts.
     auto Wrap=[](double A,double Span){return A-Span*FMath::FloorToDouble(A/Span+.5);};
@@ -194,19 +197,21 @@ void SnowDepthFX(const JPtr& State,const FVector& Eye,float Dt,bool Roof,bool Ca
     for(int I=0;I<6;I++){
         auto& Swirl=GroundSpindrift[I];
         if(!Snow||Roof){SnowOpacity(Swirl,0.);continue;}
-        const double DX=Wrap(Time*7.7-Here.X+I*6.79,37.);
-        const double DZ=Wrap(Time*.46-Here.Y+I*11.37,38.);
+        const double Spiral=Time*(1.9+.3*(I%3))+I*2.35;
+        const double Twist=(Whiteout?1.8:.37)*FMath::Cos(Spiral);
+        const double DX=Wrap(Time*7.7-Here.X+I*6.79+Twist,37.);
+        const double DZ=Wrap(Time*.46-Here.Y+I*11.37+1.23*FMath::Sin(Spiral),38.);
         // A gust wrapping to the other side of a moving car should be
         // invisible at both edges of the local patch.
         const double Fade=(1.-Ease(14.,18.5,FMath::Abs(DX)))*(1.-Ease(14.,19.,FMath::Abs(DZ)));
         const double Phase=FMath::Fmod(Time*(.35+(I%3)*.035)+I*.394,1.);
         const double Gust=FMath::Sin(PI*Phase);
-        const double Alpha=Fade*Visibility*Gust*(Whiteout?.51:.093)*(.58+.42*Gale);
+        const double Alpha=Fade*Visibility*Gust*(Whiteout?.59:.093)*(.58+.42*Gale);
         if(!SnowOpacity(Swirl,Alpha))continue;
         const double X=Here.X+DX,Z=Here.Y+DZ;
         const double Height=Owner->GroundAt(-100.*Z,100.*X);
-        Swirl.Mesh->SetWorldLocationAndRotation(FVector(-Z*100.,X*100.,Height+6.*Gale),
-            FRotator(0.,2.+8.*FMath::Sin(Time*.43),0.));
+        Swirl.Mesh->SetWorldLocationAndRotation(FVector(-Z*100.,X*100.,Height+6.*Gale+16.*FrontStrength*Gust),
+            FRotator(0.,2.+8.*FMath::Sin(Time*.43)+Twist*18.,0.));
     }
     for(auto& Slide:Shedding){
         const double Age=SkyAge-Slide.Born;

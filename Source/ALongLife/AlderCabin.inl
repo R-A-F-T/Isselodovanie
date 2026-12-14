@@ -80,6 +80,24 @@
         PanelMesh->SetRelativeLocationAndRotation(Pivot,FRotator(0.,Angle,0.));
         PanelMesh->SetCastShadow(false);PanelMesh->SetCullDistance(2200.f);
         Extra.Mirrors[Index]=PanelMesh;
+        if(Index){
+            // Jagged frost grows upwards from the lower gasket. Scaling the
+            // strip leaves the UVs and the live image on the glass unchanged.
+            FBatch Rime;
+            for(int I=0;I<19;++I){
+                auto Point=[&](int J,bool Top){
+                    const double U=J/19.;
+                    const double Cap=1.48+.38*FMath::Square(2.*U-1.)+.11*FMath::Cos(3.43*J);
+                    return FVector((2.*U-1.)*HalfW,.0012,Top?Cap*HalfH:0.);
+                };
+                Rime.Quad(Canvas,Point(I,false),Point(I+1,false),Point(I+1,true),Point(I,true),{0,1,0},
+                    Ink(I%3?0xB8CCD7:0xDAE2E5));
+            }
+            auto* FrostPanel=Emit(Rime,PanelMesh);
+            FrostPanel->SetRelativeLocation({0.,0.,-HalfH*100.});
+            FrostPanel->SetCastShadow(false);FrostPanel->SetCullDistance(2200.f);
+            FrostPanel->SetVisibility(false);Extra.FrozenMirror[Index-1]=FrostPanel;
+        }
     };
     FaceMirror(0,Rig.Root,Mount+FVector(-2.01,0,0),.1055,.0275,0.);
     // Fit a live face directly to the imported mirror rather than adding
@@ -111,15 +129,24 @@
         }
         FBatch Casing;
         const double Width=D.Van?.11:.099,Height=D.Van?.117:.064;
-        const FVector Centre(D.WindBase-19.,Side*(D.HalfWidth+13.),D.WindHeight+10.);
-        Casing.Rod(Rust,{-.15*Side,0,-.071},{0,0,-.036},.024,.018,6,Trim);
+        FVector Centre(D.WindBase-19.,Side*(D.HalfWidth+13.),D.WindHeight+10.);
+        auto* MountParent=Rig.Root;
+        if(auto* FrontDoor=Rig.Parts.FindRef(Side<0.?TEXT("door_fl"):TEXT("door_fr"))){
+            Centre-=FrontDoor->GetRelativeLocation();
+            MountParent=FrontDoor;
+        }
+        Casing.Rod(Rust,{(D.Van?-.29:-.21)*Side,0,-.129},{0,0,-.036},.024,.018,6,Trim);
+        if(D.Van){
+            Casing.Rod(Zinc,{-.29*Side,-.012,.269},{0,0,.19},.012,.012,6,Steel);
+            Casing.Rod(Rust,{0,0,.19},{0,0,.063},.015,.015,6,Trim);
+        }
         Casing.Blob(Rust,{0,-.023,0},{Width+.016,.052,Height+.012},Tyre,12,7,.009);
         Casing.Box(Rust,{0,.015,0},{Width*2+.018,.025,Height*2+.013},Trim);
-        auto* Cover=Emit(Casing,Rig.Root);
+        auto* Cover=Emit(Casing,MountParent);
         Cover->SetRelativeLocationAndRotation(Centre,FRotator(0.,Side*18.,0.));Cover->SetCastShadow(false);
-        FaceMirror(Side<0.?1:2,Rig.Root,Centre+FRotator(0.,Side*18.,0.).Quaternion().RotateVector({-3.1,0,0}),Width,Height,Side*18.);
+        FaceMirror(Side<0.?1:2,MountParent,Centre+FRotator(0.,Side*18.,0.).Quaternion().RotateVector({-3.1,0,0}),Width,Height,Side*18.);
     }
-    const double SeatLevel=D.Van?1.025:D.Niva?.695:bSky?.53:.52;
+    const double SeatLevel=bSky?.53:D.Cushion()*.01;
     const double PadLift=D.Van||D.Niva||bSky?.407:.37;
     const FVector Cup(0.,-DX-.037,SeatLevel-.03),Pad(-DY,-DX-.62,SeatLevel+PadLift);
     FBatch Storage;
@@ -151,7 +178,7 @@
     Hooks.Box(Paper,{0,.008,-.132},{.053,.004,.012},Ivory);
     PartAt(TEXT("fir"),Hooks,Mount);
     FBatch Fracture;
-    if(!bImported){
+    if(!bImported&&!D.Van){
         FBatch Accent;
         for(double Side:{-1.,1.})
             Accent.Box(Rust,{Side*(W+.008),.04,.297},{.021,L*.72,.033},Trim);
@@ -172,7 +199,7 @@
     for(int J=1;J<=3;J++){
         FBatch Colour;
         const auto Tone=Ink(J==1?0xF5EFE1:J==2?0xBA321D:0x171C21);
-        const double Start=-Front+D.WindRake*.01+.095,End=bSky?.795:bVan?L-.24:1.;
+        const double Start=-Front+D.WindRake*.01+.095,End=D.CabRear>0.?-.01*D.CabRear-.06:bSky?.795:bVan?L-.24:1.;
         if(auto* Lid=Rig.Parts.FindRef(TEXT("sunroof"))){
             // Stripes on the E34 move with the lid and never cross the hole.
             FBatch LidColour;
@@ -195,7 +222,7 @@
     }
     if(auto* Mist=VapourMaterial()){
         FBatch DarkGlass;
-        for(double Side:{-1.,1.})DarkGlass.Box(Glass,{Side*(W-.077),-.05,(Belt+H)*.5},{.004,1.42,H-Belt-.117},Ink(0x09161E));
+        for(double Side:{-1.,1.})DarkGlass.Box(Glass,{Side*(W-.077),D.Van?-DX:-.05,(Belt+H)*.5},{.004,1.42,H-Belt-.117},Ink(0x09161E));
         PartAt(TEXT("tint"),DarkGlass,FVector::ZeroVector)->SetMaterial(Glass,Mist);
         Extra.Dew=VehicleMaterial(TEXT("/Game/Alder/Surfaces/M_Alder_Vapour.M_Alder_Vapour"));
         if(Extra.Dew){

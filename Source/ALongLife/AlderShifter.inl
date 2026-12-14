@@ -2,6 +2,10 @@
 // these coordinates in both seats and on a remote driver's avatar.
 static double GripRadius(const FString& Model)
 {
+    if(Model==TEXT("kamaz")||Model==TEXT("zil130")||Model==TEXT("paz"))return 22.5;
+    if(Model==TEXT("gazelle")||Model==TEXT("uaz469"))return 20.5;
+    if(Model==TEXT("niva21213")||Model==TEXT("gaz24"))return 19.;
+    if(Model==TEXT("oka")||Model==TEXT("impreza"))return 16.7;
     return Model==TEXT("uaz")?20.5:Model==TEXT("niva")?19.:
            Model==TEXT("bmw")||Model==TEXT("skyline")?17.2:17.5;
 }
@@ -9,7 +13,9 @@ static FVector GripAxis(const FString& Model)
 {
     if(Model==TEXT("lada"))return FVector(.343741,0,.939064).GetSafeNormal();
     if(Model==TEXT("skyline"))return FVector(.39163,0,.92012).GetSafeNormal();
-    const double Incline=Model==TEXT("uaz")?.53:Model==TEXT("niva")?.39:.30;
+    const bool HighColumn=Model==TEXT("kamaz")||Model==TEXT("zil130")||Model==TEXT("paz");
+    const double Incline=HighColumn?.91:Model==TEXT("uaz")||Model==TEXT("gazelle")?.53:
+        Model==TEXT("niva")||Model==TEXT("uaz469")||Model==TEXT("niva21213")?.39:.30;
     return FVector(Incline,0.,1.).GetSafeNormal();
 }
 static FQuat ShiftAngle(const JPtr& Car,double Clock)

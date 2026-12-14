@@ -12,7 +12,7 @@
     };
     return {s,w,g,at,use,wait};
   }
-  {
+  (()=>{
     const {s,w,g,at,use,wait}=session();
     assert.equal(w.sites.filter(t=>t.kind==='leisure').length,7);
     at(11.66,82.08);use('fridge');assert(g.fridge);use('mors');assert.equal(s.inventory.mors,1);use('fridge');
@@ -32,8 +32,8 @@
     const copy=Life.restore(JSON.stringify(s));Life.world(copy);
     assert(copy.leisure.shared.decor===1&&!copy.leisure.shared.flowers&&!copy.leisure.shared.lights);
     assert(!copy.player.leisure&&copy.player.x===1.95);
-  }
-  {
+  })();
+  (()=>{
     const {s,w,g,at,use,wait}=session();
     const before=w.boxes.length;at(1067,417);
     assert(Outing.view(s,w,[]).phone.rows.some(q=>q.id==='camp'&&q.enabled));
@@ -55,8 +55,8 @@
     assert.equal(g.camps.length,1);
     at(g.camps[0].x+.7,g.camps[0].z+.88);use('pack');assert(!g.camps.length);
     at(-48,15);assert(!Leisure.interact(s,w,'le-camp').ok);
-  }
-  {
+  })();
+  (()=>{
     const {s,w,g,at,use,wait}=session();
     at(-42,39.6);use('jet');wait(.8,{forward:1});
     assert(s.player.z<30&&s.player.jetSpeed>5&&s.player.onLake);
@@ -68,8 +68,8 @@
     Life.setting(s,'summer');at(-48,39.96);use('climb');wait(2.6);
     assert.equal(s.player.leisure,'top');use('jump');wait(.23);assert(s.player.lift>5);
     wait(1.5);assert(g.splash>0&&s.player.leisure==='dip');use('leave');assert.equal(s.player.z,39.96);
-  }
-  {
+  })();
+  (()=>{
     const {s,w,g,at,use,wait}=session();
     at(39.3,71,Math.PI/2);use('kick');wait(.23);assert(g.foot.x>43&&g.foot.h>.3);
     wait(.76);assert.deepEqual(g.goals,[1,0]);wait(2);assert.equal(g.foot.x,40);
@@ -78,8 +78,8 @@
     use('throw');wait(1.55);assert.equal(g.points,2);
     wait(4);at(g.basket.x,g.basket.z);use('grab');at(35,86,Math.PI/2);use('throw');wait(1.6);
     assert.equal(g.points,5);assert(!Life.interact(s,w,'le-throw').ok);
-  }
-  {
+  })();
+  (()=>{
     const {s,w,g,at,use,wait}=session();
     at(15,-116.4);use('bowl');use('roll');wait(1.35);
     assert(g.alley.rack.some(k=>k.tilt>0));wait(1.4);assert(g.alley.last>0&&g.alley.last<10);
@@ -96,8 +96,8 @@
     const rejoined=Life.create(17,'p1');Life.share(s,rejoined);
     Object.assign(rejoined.player,{x:20,z:-126});assert(Life.interact(rejoined,w,'le-arc',[s]).ok);
     wait(.1);assert(!g.machine);
-  }
-  {
+  })();
+  (()=>{
     // At 30 and 60 Hz a shot which hits the upright must stay outside the net.
     for(const hz of [30,60]){
       const {s,w,g,at,use}=session();
@@ -105,8 +105,8 @@
       for(let j=0;j<hz;j++)Life.step(s,w,{},1/hz);
       assert(g.foot.vx<0&&g.goals[0]===0);
     }
-  }
-  {
+  })();
+  (()=>{
     const {s,w,g,at,use,wait}=session();
     const car=s.vehicles.find(v=>v.model==='skyline');s.drive.id=car.id;
     Object.assign(car,{x:173,z:-145.4,heading:Math.PI/2});at(car.x,car.z,car.heading);
@@ -126,5 +126,5 @@
     assert(Life.actions(s,w)[0].label.includes('Победа'));
     assert(Life.interact(guest,w,'le-cancel',[s]).ok);
     use('cancel');assert(!g.race.runners.length);
-  }
+  })();
 })();

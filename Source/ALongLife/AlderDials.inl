@@ -409,3 +409,48 @@ public:
 private:
     TWeakObjectPtr<AAlderController> Source;
 };
+
+// One small atlas batch under the prompts. The reflection belongs to the
+// windscreen and remains visible when the driver hides their HUD.
+class SWindscreenLight : public SLeafWidget
+{
+    TWeakObjectPtr<AAlderController> Owner;
+public:
+    SLATE_BEGIN_ARGS(SWindscreenLight) {}
+        SLATE_ARGUMENT(AAlderController*, Controller)
+    SLATE_END_ARGS()
+    void Construct(const FArguments& Args){Owner=Args._Controller;SetCanTick(true);}
+    virtual FVector2D ComputeDesiredSize(float) const override{return FVector2D(1.,1.);}
+    virtual void Tick(const FGeometry& G,const double T,const float Delta) override{
+        SLeafWidget::Tick(G,T,Delta);Invalidate(EInvalidateWidgetReason::Paint);
+    }
+    virtual int32 OnPaint(const FPaintArgs&,const FGeometry& G,const FSlateRect&,
+        FSlateWindowElementList& Out,int32 Layer,const FWidgetStyle&,bool) const override
+    {
+        const auto* C=Owner.Get();if(!C)return Layer;
+        FAtlasPaint D(G,Out,Layer);
+        for(const auto& Spot:C->GlassPoints){
+            const auto At=FVector2f(float(Spot.X*D.Size.X),float(Spot.Y*D.Size.Y));
+            const float Power=FMath::Min(1.f,C->GlassGlare);
+            for(int I=1;I<=4;++I){
+                const auto Ray=FVector2f(18.f*I*Power,1.3f*I);
+                D.Stroke(At-Ray,At+Ray,1.65f,RGB(248,216,178,uint8(Power*(46-9*I))));
+                D.Disc(At,(4.f+I*6.f)*Power,RGB(255,215,155,uint8(Power*(26-5*I))),16);
+            }
+            const auto Smear=FVector2f(4.f,-13.f)*Power;
+            D.Stroke(At-Smear,At+Smear,2.f,RGB(255,238,216,uint8(Power*49)));
+        }
+        if(C->DialReflection>.01f){
+            const auto Centre=FVector2f(float(C->DialPosition.X*D.Size.X),float(C->DialPosition.Y*D.Size.Y));
+            const float Radius=D.Size.X*.043f;
+            const auto TickInk=RGB(247,188,119,uint8(27*C->DialReflection));
+            auto Face=[&](float T){return FVector2f(-FMath::Sin(T)*Radius,FMath::Cos(T)*Radius*.38f);};
+            for(int I=-8;I<=8;++I){
+                const auto N=Face(I*.154f);
+                D.Stroke(Centre+N,Centre+N*(I%2?.91f:.8f),1.7f,TickInk);
+            }
+            D.Stroke(Centre,Centre+Face(C->DialSpeed*2.52f-1.26f)*.84f,1.85f,RGB(238,108,69,uint8(38*C->DialReflection)));
+        }
+        D.Flush();return D.Layer;
+    }
+};

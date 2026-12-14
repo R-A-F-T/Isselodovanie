@@ -390,19 +390,22 @@ void UpdateTrafficFleet(const JPtr& State,const FVector& Position,bool Lit)
             for(auto* Axle:Rig.Axle)if(Axle)Axle->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(FMath::Fmod(Angle,2.*PI)),0,0));
         }
         const bool LampFailure=ImpactEnd>0.&&Dent>.31;
-        Rig.Headlights->SetVisibility(Lit&&!LampFailure);
+        const bool Flashing=Num(Car,TEXT("flash"))>Time;
+        Rig.Headlights->SetVisibility((Lit||Flashing)&&!LampFailure);
         Rig.Brake->SetVisibility(Braking&&(ImpactEnd>=0.||Dent<.46));
         Rig.Frost->SetVisibility(Winter);
         const double Signal=Num(Car,TEXT("signal"));
-        const bool Hazard=Num(Car,TEXT("shock"))>.05||Num(Car,TEXT("waiting"))>.01;
+        const bool Hazard=Num(Car,TEXT("shock"))>.05||Num(Car,TEXT("waiting"))>.01||
+            Num(Car,TEXT("thank"))>Time||Flag(Car,TEXT("assist"))||Flag(Car,TEXT("helper"));
         const bool Blink=FMath::Frac(Time*1.41+Index*.23)<.52;
         Rig.Amber[0]->SetVisibility(Blink&&(Hazard||Signal<0));
         Rig.Amber[1]->SetVisibility(Blink&&(Hazard||Signal>0));
         if(Rig.Beacon)Rig.Beacon->SetVisibility(FMath::Frac(Time*2.7+Index*.13)<.61);
-        const bool On=Lit&&Distance2<FMath::Square(85.)&&Beams<3;
+        const bool On=(Lit||Flashing)&&Distance2<FMath::Square(85.)&&Beams<3;
         if(On)Beams++;
         for(int I=0;I<2;I++){
             const bool Damaged=LampFailure&&(Dent>.63||(I==0?ImpactSide<=0.:ImpactSide>=0.));
+            if(On)Rig.Beam[I]->SetIntensity(Flashing?12800.f:3200.f);
             Rig.Beam[I]->SetVisibility(On&&!Damaged);
         }
     }

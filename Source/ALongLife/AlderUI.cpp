@@ -1,5 +1,6 @@
 #include "AlderUI.h"
 #include "AlderController.h"
+#include "AlderKeepsakes.h"
 #include "AlderLandscape.h"
 #include "Kismet/GameplayStatics.h"
 #include "ProceduralMeshComponent.h"
@@ -617,6 +618,15 @@ public:
             }
             return FReply::Handled();
         }
+        if(C->Panel==TEXT("Messages"))return FReply::Unhandled();
+        if(C->Panel==TEXT("Snake")){
+            if(K==EKeys::Left)Worm.turn(-1);
+            if(K==EKeys::Right)Worm.turn(1);
+            if(K==EKeys::Up)Worm.turn(-21);
+            if(K==EKeys::Down)Worm.turn(21);
+            if(K==EKeys::Enter&&!Event.IsRepeat())SnakePause();
+            return FReply::Handled();
+        }
         if(!C->bPlayingSession||C->Panel==TEXT("Restart")||C->Panel==TEXT("Title")||C->Panel==TEXT("Guide"))
             return FReply::Unhandled();
         if(C->Panel==TEXT("Lesson")&&(K==EKeys::E||K==EKeys::Enter||K==EKeys::F1)){
@@ -661,9 +671,23 @@ public:
         SCompoundWidget::Tick(G,Time,Delta);
         auto* C=Owner.Get();if(!C||!Host)return;
         const bool Changed=LastPanel!=C->Panel;
+        if(!Changed&&!Dirty&&C->Panel==TEXT("Messages")){
+            // Preserve focus and the draft while typing. A guest receives
+            // the authoritative message on a later room snapshot.
+            if(!SMSBody.IsEmpty())return;
+            if(LastMessages==int32(Num(Child(C->State,TEXT("pager")),TEXT("revision")))&&
+                LastContacts==Array(C->State,TEXT("friends")).Num())return;
+            Dirty=true;
+        }
+        if(C->Panel==TEXT("Snake")&&!Worm.paused&&!Worm.lost&&Time>=NextSnakeFrame){
+            Worm.step();SnakeBest=FMath::Max(SnakeBest,Worm.count-3);
+            NextSnakeFrame=Time+FMath::Max(.08,.205-.004*Worm.count);Dirty=true;
+        }
         if(C->Panel==TEXT("Bag")&&BagChanged(C,Time))Dirty=true;
         if(!Changed&&!Dirty&&(LastPanel==TEXT("Play")||SeenRevision==C->Revision))return;
         if(Changed){
+            if(LastPanel==TEXT("Snake"))Worm.paused=true;
+            if(C->Panel==TEXT("Title")){SMSBody.Reset();Recipient.Reset();}
             LastPanel=C->Panel;
             bLan=false;BagTab=0;PauseTab=0;BagMenu.Reset();
             if(LastPanel!=TEXT("Phone")&&Atlas->AlbumOpen)Atlas->CloseAlbum();
@@ -921,7 +945,11 @@ private:
             [SNew(SBox).Visibility_Lambda([C,Show]{return Show(Tennis(C));})
                 [Ribbon(Label(TEXT("F1   Как играть    ·    Удерживайте E для выхода"),11,Paper),FMargin(14,7))]];
         O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0,0,0,24)[Prompt];
-        return FieldLayer;
+        auto WithGlass=SNew(SOverlay).Visibility(EVisibility::HitTestInvisible);
+        WithGlass->AddSlot()[SNew(SWindscreenLight).Controller(C).Visibility_Lambda([Show,C]{
+            return Show(C->DialReflection>.01f||!C->GlassPoints.IsEmpty());})];
+        WithGlass->AddSlot()[FieldLayer];
+        return WithGlass;
     }
     FString PanelTitle(AAlderController* C) const
     {
@@ -929,6 +957,9 @@ private:
         if(P==TEXT("Actions"))return Str(C->Nearest,TEXT("name"));
         if(P==TEXT("Bag"))return TEXT("Карманы");
         if(P==TEXT("Inspect"))return TEXT("Осмотр");
+        if(P==TEXT("Messages"))return TEXT("Сообщения");
+        if(P==TEXT("Snake"))return TEXT("Змейка");
+        if(P==TEXT("Prints"))return TEXT("Общий альбом");
         if(P==TEXT("Phone"))return TEXT("Телефон");
         if(P==TEXT("Map"))return TEXT("Куда поехать");
         if(P==TEXT("Guide"))return TEXT("Управление");
@@ -954,6 +985,9 @@ private:
         Frame->AddSlot().FillHeight(1)[SAssignNew(Scroll,SScrollBox)+SScrollBox::Slot()[Body]];
         if(P==TEXT("Inspect"))Inspect(C,Body);
         else if(P==TEXT("Phone"))Phone(C,Body);
+        else if(P==TEXT("Messages"))Messages(C,Body);
+        else if(P==TEXT("Snake"))SnakePanel(Body);
+        else if(P==TEXT("Prints"))Prints(C,Body);
         else if(P==TEXT("Map"))Map(C,Body);
         else if(P==TEXT("Actions"))Actions(C,Body);
         else if(P==TEXT("Guide"))Guide(C,Body);
@@ -968,7 +1002,7 @@ private:
         auto O=SNew(SOverlay);
         if(P==TEXT("Inspect"))
             O->AddSlot()[SNew(SBackgroundBlur).BlurStrength(3.f).Visibility(EVisibility::HitTestInvisible)[SNullWidget::NullWidget]];
-        if(P==TEXT("Phone")){
+        if(P==TEXT("Phone")||P==TEXT("Messages")||P==TEXT("Snake")||P==TEXT("Prints")){
             // A handset lives to the right of the road, clear of the world centre.
             static const FSlateRoundedBoxBrush Case(RGB(12,18,24,252),34.f,RGB(89,101,110),2.f);
             auto Device=SNew(SVerticalBox);
@@ -1001,6 +1035,7 @@ private:
         Append(Hint,Label(TitleText,13,Primary?Copper:Paper,true));
         return PocketButton(Hint,MoveTemp(Invoke),Primary,true,FMargin(4,4));
     }
+#include "AlderPager.inl"
 #include "AlderPockets.inl"
 #include "AlderMapPanel.inl"
     void Actions(AAlderController* C,const Column& List)
@@ -1045,6 +1080,10 @@ private:
         Row(List,TEXT("Инвентарь"),TEXT("I или Tab открывает вещи. ЛКМ берёт предмет в руку, E использует, ПКМ показывает действия. Вверх и вниз выбирают вещь, вправо и влево меняют вкладку. Перетяните предмет в карман, рюкзак, багажник или на цифру 1–5. ПКМ по цифре освобождает слот."));
         Row(List,TEXT("В дороге"),TEXT("Откройте багажник или бардачок и нажмите I. B предлагает вещь другу рядом или принимает её. В игре ПКМ открывает осмотр, T ставит вещь, G бросает. M открывает карту."));
         Row(List,TEXT("В салоне"),TEXT("Мышью можно посмотреть назад. Alt возвращает взгляд на дорогу. T кладёт небольшую вещь на пассажирское место. Опустите стекло клавишей V, чтобы выбросить её через окно клавишей G. Чтобы подобрать вещь с пола, нажмите I и выберите «Поднять»."));
+        Row(List,TEXT("Зимний выезд"),TEXT("M → Досуг → Р-17. У стенда на перевале возьмите путевой лист и пересеките белую черту на восток. Для дерби берите одну Оку в гаражах «Восход», вторую у площадки."));
+        Row(List,TEXT("Игры и испытания"),TEXT("K за рулём открывает дерби, дрифт, парковку и доставку. Пешком можно расставить ворота для своей трассы. В «Орбите» вас ждут бильярд и караоке."));
+        Row(List,TEXT("Механика"),TEXT("Для смены коробки остановитесь и удерживайте E. Сцепление — левый Shift. Точка повышает передачу, запятая понижает. На автомате достаточно W и S."));
+        Row(List,TEXT("Снимки"),TEXT("K → Снимки. На подготовку есть 1,25 секунды. Четыре общие фотографии можно повесить в гараже. Запись аварий включается отдельно в настройках."));
         Row(List,TEXT("Радио"),TEXT("Удержание E в машине — включить «Радио двора». Снаружи лучше слышно с открытыми окнами. R включает личные MP3 в салоне или на колонке. В телефоне K можно включить караоке и выбрать колонку."));
         Row(List,TEXT("За столом"),TEXT("ЛКМ и взмах мышью — удар. Вверх — накат, вниз — подрезка. A / D меняют направление. Чтобы выйти, удерживайте E и выберите «Закончить игру»."));
         Row(List,TEXT("В бане"),TEXT("Пройдите в парилку. E у камней — поддать пару, E у полка — сесть или встать. В предбаннике можно опрокинуть ведро воды. Дополнительные действия доступны через удержание E."));
@@ -1131,6 +1170,11 @@ private:
             const TCHAR* Sizes[]={TEXT("Сглаживание"),TEXT("Мелкий пиксель"),TEXT("Крупный пиксель")};
             for(int32 I=0;I<3;++I)Append(Pixels,Button(Sizes[I],[C,I]{C->ApplyLook(C->bIndieLook,I);},C->PixelMode==I),true);
             Add(List,Pixels,4);
+            auto FilmTools=SNew(SHorizontalBox);
+            Append(FilmTools,Button(C->bFilm?TEXT("Зерно вкл."):TEXT("Зерно выкл."),[C]{C->CyclePreference(TEXT("Film"));},C->bFilm),true);
+            Append(FilmTools,Button(FString::Printf(TEXT("Виньетка   %d"),C->VignetteLevel),[C]{C->CyclePreference(TEXT("Vignette"));}),true);
+            Append(FilmTools,Button(C->bRecorder?TEXT("Регистратор вкл."):TEXT("Регистратор выкл."),[C]{C->CyclePreference(TEXT("DVR"));},C->bRecorder),true);
+            Add(List,FilmTools,4);
             Section(TEXT("Качество на этом устройстве"));
             auto Presets=SNew(SHorizontalBox);
             const TCHAR* Profiles[]={TEXT("Экономия"),TEXT("Баланс"),TEXT("Качество")};

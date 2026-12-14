@@ -162,7 +162,9 @@ public:
         const float R=V.Radius;
         auto Project=[&](FVector2f Pt){return V.Project(Pt);};
         const bool Winter=Str(C->State,TEXT("season"))==TEXT("winter");
-        const auto Ground=RGB(30,40,50),Deep=RGB(12,18,24),Gold=Copper,Sea=Winter?RGB(81,118,144):RGB(45,90,116);
+        const bool Navigator=!Mini&&Str(Child(C->State,TEXT("drive")),TEXT("seat"))==TEXT("passenger");
+        const auto Ground=Navigator?RGB(151,144,116):RGB(30,40,50),Deep=RGB(12,18,24),
+                   Gold=Navigator?RGB(140,46,15):Copper,Sea=Winter?RGB(81,118,144):RGB(45,90,116);
         if(Mini){
             D.Disc(Mid,R+7,RGB(6,10,16,220),64);
             D.Disc(Mid,R+5,Paper,64);
@@ -292,7 +294,7 @@ public:
             if(Mini&&(Mark-Mid).SizeSquared()>(R-17)*(R-17))Mark=Mid+(Mark-Mid)*((R-17)/(Mark-Mid).Size());
             Reserve(Mark-FVector2f(0,5),13);
         }
-        for(const auto& Friend:Array(C->State,TEXT("friends"))){
+        if(!Flag(C->State,TEXT("partyHidden")))for(const auto& Friend:Array(C->State,TEXT("friends"))){
             const auto Peer=Child(Obj(Friend),TEXT("player"));
             if(!Peer||Str(Peer,TEXT("id"))==Str(Player,TEXT("id")))continue;
             const auto At=Project(AtlasPosition(Peer));
