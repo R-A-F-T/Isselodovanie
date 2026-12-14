@@ -1,7 +1,7 @@
 // Loaded once per local controller. WorldData changes on a new game / LAN join.
 // Graph, camera and user bookmarks survive Slate's panel rebuilds.
-enum class EPlace : uint8 { All, Fun, Lake, Service, Ride, Sights, Saved };
-enum class EArt : uint8 { Town, Table, Court, Shore, Pool, Bath, Camp, Service, Auto, Shop, Trail, Race, Home, Tennis, Football, Bowling, Beach, Photo };
+enum class EPlace : uint8 { All, Fun, Lake, Service, Ride, Sights, Saved, Winter };
+enum class EArt : uint8 { Town, Table, Court, Shore, Pool, Bath, Camp, Service, Auto, Shop, Trail, Race, Home, Tennis, Football, Bowling, Beach, Rink, Drift, Tube, Kiosk, Photo };
 enum class EMapFocus : uint8 { Nearby, Here, Region, Route, Target, Manual };
 
 struct FAtlasPlace
@@ -10,6 +10,7 @@ struct FAtlasPlace
     FVector2f At{0,0};
     EPlace Group=EPlace::Sights;
     EArt Art=EArt::Town;
+    bool WinterActivity()const{return Art==EArt::Rink||Art==EArt::Drift||Art==EArt::Tube;}
 };
 FVector2f AtlasPosition(const J& O){return {Num(O,TEXT("x")),Num(O,TEXT("z"))};}
 AlderRoad::Point Metres(FVector2f At){return {At.X,At.Y};}
@@ -34,6 +35,21 @@ FAtlasPlace ReadPlace(const J& Site)
     auto Set=[&](EPlace Group,EArt Art,const TCHAR* Hint){P.Group=Group;P.Art=Art;P.Hint=Hint;};
     if(!Str(Site,TEXT("model")).IsEmpty())
         Set(EPlace::Ride,EArt::Auto,TEXT("E на двери — открыть, ещё раз E — сесть. Удерживайте E для других действий."));
+    else if(Id==TEXT("winter-rink"))
+        Set(EPlace::Fun,EArt::Rink,TEXT("Зимой на катке. E — удар по шайбе, удержание E — пас."));
+    else if(Id==TEXT("winter-drift"))
+        Set(EPlace::Fun,EArt::Drift,TEXT("Зимой заезжайте на озеро с берега. Удерживайте E для старта."));
+    else if(Id==TEXT("winter-tube"))
+        Set(EPlace::Fun,EArt::Tube,TEXT("Зимой у стоящей машины удерживайте E, чтобы прицепить ватрушку."));
+    else if(Id==TEXT("town-kiosk")||Id==TEXT("town-night"))
+        Set(EPlace::Service,EArt::Kiosk,TEXT("Подойдите к окошку и удерживайте E. Здесь готовят шаурму."));
+    else if(Id==TEXT("town-busport")||Id==TEXT("town-station"))
+        Set(EPlace::Ride,EArt::Auto,TEXT("Ориентир для встречи с друзьями."));
+    else if(Id==TEXT("town-wash"))
+        Set(EPlace::Service,EArt::Service,TEXT("Заедьте с улицы в бокс мойки."));
+    else if(Id==TEXT("town-square")||Id==TEXT("town-old")||Id==TEXT("town-wood")||Id==TEXT("town-towers")||
+            Id==TEXT("town-plant")||Id==TEXT("town-row")||Id==TEXT("town-edge"))
+        Set(EPlace::Sights,EArt::Town,TEXT("Прогулка по городу. Нажмите N для фотографии."));
     else if(Kind==TEXT("leisure")||Id.StartsWith(TEXT("le-"))){
         const auto Art=Id==TEXT("le-dacha")?EArt::Home:Id==TEXT("le-race")?EArt::Race:
             Id==TEXT("le-beach")?EArt::Beach:Id==TEXT("le-dk")?EArt::Bowling:
@@ -79,6 +95,7 @@ FAtlasPlace ReadPlace(const J& Site)
     else if(Id==TEXT("highway")||Id==TEXT("motherland"))
         Set(EPlace::Sights,EArt::Race,TEXT("На свободном участке задайте старт и финиш заезда через K."));
     else Set(EPlace::Sights,EArt::Town,TEXT("Место для прогулки и фото. N — снимок, Y — селфи."));
+    if(Id==TEXT("winter-rink"))P.Title=TEXT("Хоккей · Ледовая коробка");
     if(Id==TEXT("le-foot"))P.Title=TEXT("Футбол · Дворовая лига");
     if(Id==TEXT("le-dk"))P.Title=TEXT("Боулинг и танцы · ДК");
     if(Id==TEXT("le-race"))P.Title=TEXT("Заезд · Старый аэродром");
@@ -90,6 +107,10 @@ FAtlasPlace ReadPlace(const J& Site)
 
 FString AtlasLabel(const FAtlasPlace& Place)
 {
+    if(Place.Art==EArt::Rink)return TEXT("Хоккей");
+    if(Place.Art==EArt::Tube)return TEXT("Ватрушка");
+    if(Place.Art==EArt::Drift)return TEXT("Ледовый круг");
+    if(Place.Art==EArt::Kiosk)return TEXT("Шаурма");
     if(Place.Id==TEXT("le-foot"))return TEXT("Футбол");
     if(Place.Id==TEXT("le-dk"))return TEXT("ДК «Горняк»");
     if(Place.Id==TEXT("le-beach"))return TEXT("Пляж «Чайка»");
@@ -119,7 +140,10 @@ struct FAtlas
     FAtlasPlace Goal;
     AlderRoad::Graph Roads;
     AlderRoad::Path Route;
-    FString NextTurn;
+    enum class EDirection : uint8 { Forward, Left, Right, Back, Approach, Walk, Arrived };
+    struct FAdvice { EDirection Arrow; float MetresLeft; };
+    FAdvice NextTurn{EDirection::Forward,0.f};
+    FString TurnStreet;
     bool AlbumOpen=false;
     int32 PhotoIndex=0;
     TArray<FString> Photos;
@@ -177,7 +201,7 @@ struct FAtlas
             const J Lake=Obj(V);
             Water.Add({AtlasPosition(Lake),{Num(Lake,TEXT("rx")),Num(Lake,TEXT("rz"))}});
         }
-        for(const auto& V:Array(World,TEXT("obstacles"))){
+        for(const TCHAR* Key:{TEXT("obstacles"),TEXT("blocks")})for(const auto& V:Array(World,Key)){
             const J O=Obj(V);
             const FVector2f Radius(Num(O,TEXT("w"))*.5f,Num(O,TEXT("d"))*.5f);
             if(Radius.X>=.8f&&Radius.Y>=.8f)Plots.Add({AtlasPosition(O),Radius});
@@ -199,10 +223,24 @@ struct FAtlas
     TArray<FAtlasPlace> Places(AAlderController* C,bool Mini,float Radius=0.f) const
     {
         TArray<FAtlasPlace> List;
+        const bool Winter=Str(C->State,TEXT("season"))==TEXT("winter");
         auto InRange=[&](FVector2f Pt){return !Mini||(Pt-Origin).SizeSquared()<Radius*Radius;};
         auto Include=[&](const FAtlasPlace& Site){
-            if(Mini||Filter==EPlace::All||Filter==Site.Group||
-                (Filter==EPlace::Saved&&Saved.Contains(Site.Id)))List.Add(Site);
+            const bool OnIce=Site.WinterActivity();
+            // Football and hockey share the same yard. Never let the closed
+            // season hide the current activity under a second, identical pin.
+            if(!Mini&&Filter==EPlace::Saved){
+                if(Saved.Contains(Site.Id))List.Add(Site);
+                return;
+            }
+            if((OnIce&&!Winter)||(Winter&&Site.Art==EArt::Football))return;
+            if(Mini||Filter==EPlace::All||Filter==Site.Group||(Filter==EPlace::Winter&&OnIce)){
+                List.Add(Site);
+                if(Winter&&Site.Art==EArt::Beach){
+                    auto& Closed=List[List.Num()-1];
+                    Closed.Title=TEXT("Пляж «Чайка»");Closed.Hint=TEXT("Прокат гидроциклов откроется летом.");
+                }
+            }
         };
         for(const auto& Site:Sites)if(InRange(Site.At))Include(Site);
         const auto Driven=Driving(C);
@@ -250,12 +288,12 @@ struct FAtlas
             const auto W=Line[I+1]-Line[I];
             const float Angle=FMath::Atan2(AlderRoad::cross(V,W),AlderRoad::dot(V,W));
             if(FMath::Abs(Angle)<=.56f)continue;
-            const auto Street=StreetAlong(Line[I],Line[I+1]);
-            NextTurn=TEXT("Через ")+DistanceLabel(Ahead)+(Angle>0?TEXT(" направо"):TEXT(" налево"));
-            if(!Street.IsEmpty())NextTurn=NextTurn+TEXT("  ·  ")+Street;
+            TurnStreet=StreetAlong(Line[I],Line[I+1]);
+            NextTurn={Angle>0?EDirection::Right:EDirection::Left,Ahead};
             return;
         }
-        NextTurn=TEXT("По дороге ")+DistanceLabel(Ahead)+(Route.walk>4?TEXT("  ·  пешком ")+DistanceLabel(Route.walk):FString());
+        TurnStreet.Reset();
+        NextTurn={EDirection::Forward,Ahead};
     }
     void Sync(AAlderController* C)
     {
@@ -279,27 +317,41 @@ struct FAtlas
         }
         HasGoal=true;
     }
-    FString Guidance(AAlderController* C)
+    // Directions come straight from the path. Don't parse translated labels or
+    // rebuild the graph when the driver looks sideways.
+    FAdvice Advice(AAlderController* C) const
     {
-        Sync(C);
-        if(!HasGoal)return {};
-        const auto P=Child(C->State,TEXT("player"));
-        const auto At=AtlasPosition(P);
-        if((Goal.At-At).SizeSquared()<16.f)return Goal.Title+TEXT("  ·  На месте")+
-            (Goal.Hint.IsEmpty()?FString():TEXT("\n")+Goal.Hint);
-        const FString Head=Goal.Title+TEXT("   ·   ")+DistanceLabel(Route.metres);
+        const auto Player=Child(C->State,TEXT("player"));
+        const float Direct=(Goal.At-AtlasPosition(Player)).Size();
+        if(Direct<4.f)return {EDirection::Arrived,0.f};
         const auto& Line=Route.line;
-        if(Line.empty())return Head+TEXT("\nПешком до метки");
-        if(Route.approach>7.f)return Head+TEXT("\nДо дороги  ")+DistanceLabel(Route.approach);
-        const float H=Num(P,TEXT("heading"));
+        if(Line.empty()||(NextTurn.MetresLeft<5.f&&Route.walk>4.f))
+            return {EDirection::Walk,Direct};
+        if(Route.approach>7.f)return {EDirection::Approach,Route.approach};
+        const float H=Num(Player,TEXT("heading"));
         float Ahead=Route.approach;
         for(int I=1;I<int(Line.size())&&Ahead<3.f;++I){
             const auto V=Line[I]-Line[I-1];
             if(AlderRoad::length(V)>3&&AlderRoad::dot(V,{FMath::Sin(H),-FMath::Cos(H)})<-.72f*AlderRoad::length(V))
-                return Head+(Driving(C).IsEmpty()?TEXT("\nПовернитесь к маршруту"):TEXT("\nРазвернитесь, когда удобно"));
+                return {EDirection::Back,0.f};
             Ahead+=AlderRoad::length(V);
         }
-        return Head+TEXT("\n")+NextTurn;
+        return NextTurn;
+    }
+    FString Guidance(AAlderController* C) const
+    {
+        if(!HasGoal)return {};
+        const auto Cue=Advice(C);
+        const auto M=DistanceLabel(Cue.MetresLeft);
+        switch(Cue.Arrow){
+            case EDirection::Arrived:return TEXT("Вы на месте");
+            case EDirection::Approach:return TEXT("До дороги   ")+M;
+            case EDirection::Walk:return TEXT("Пешком   ")+M;
+            case EDirection::Back:return Driving(C).IsEmpty()?TEXT("К маршруту"):TEXT("Разворот");
+            case EDirection::Left:return TEXT("Налево   ")+M;
+            case EDirection::Right:return TEXT("Направо   ")+M;
+            default:return TEXT("Прямо   ")+M;
+        }
     }
     void CloseAlbum()
     {

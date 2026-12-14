@@ -37,6 +37,8 @@
     {
         Atlas->Sync(C);
         const bool Racing=bool(Child(C->State,TEXT("race")));
+        const bool Winter=Str(C->State,TEXT("season"))==TEXT("winter");
+        if(!Winter&&Atlas->Filter==EPlace::Winter)Atlas->Filter=EPlace::Fun;
         auto Filters=SNew(SHorizontalBox);
         auto Filter=[&](const TCHAR* Name,EPlace Group){
             Append(Filters,Button(Name,[this,Group]{
@@ -45,9 +47,10 @@
             },Atlas->Filter==Group));
         };
         Filter(TEXT("Все"),EPlace::All);
+        if(Winter)Filter(TEXT("Зима"),EPlace::Winter);
         Filter(TEXT("Досуг"),EPlace::Fun);
         Filter(TEXT("Рыбалка"),EPlace::Lake);
-        Filter(TEXT("Магазины и услуги"),EPlace::Service);
+        Filter(TEXT("Еда и услуги"),EPlace::Service);
         Filter(TEXT("Транспорт"),EPlace::Ride);
         Filter(TEXT("Прогулки"),EPlace::Sights);
         Filter(TEXT("Мои места"),EPlace::Saved);
@@ -68,22 +71,13 @@
         TArray<FRow> Directory;
         for(const auto& P:Atlas->Places(C,false))Directory.Add({P,Atlas->PathTo(P,false).metres});
         Directory.StableSort([this](const FRow& A,const FRow& B){
-            if(Atlas->Filter==EPlace::All){
+            if(Atlas->Filter==EPlace::All||Atlas->Filter==EPlace::Fun){
+                if(A.Place.WinterActivity()!=B.Place.WinterActivity())return A.Place.WinterActivity();
                 const bool FunA=A.Place.Group==EPlace::Fun,FunB=B.Place.Group==EPlace::Fun;
                 if(FunA!=FunB)return FunA;
             }
             return A.Distance<B.Distance;
         });
-        const auto& Base=FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
-        auto Style=[&](FLinearColor Normal){
-            FButtonStyle S=Base;
-            S.SetNormal(FSlateRoundedBoxBrush(Normal,7.f));
-            S.SetHovered(FSlateRoundedBoxBrush(RGB(57,78,78),7.f));
-            S.SetPressed(FSlateRoundedBoxBrush(RGB(78,75,58),7.f));
-            return S;
-        };
-        static const FButtonStyle Card=Style(RGB(36,47,50));
-        static const FButtonStyle Selected=Style(RGB(84,64,43));
         if(Directory.IsEmpty())Add(Places,Label(TEXT("Пока пусто. Выберите место или поставьте метку правой кнопкой мыши, затем нажмите «Сохранить»."),14,Muted),12);
         for(const auto& RowData:Directory){
             const auto& P=RowData.Place;
@@ -92,26 +86,30 @@
             auto Tile=SNew(SHorizontalBox);
             Tile->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,9,0)[SNew(SBox).WidthOverride(92).HeightOverride(74)[SNew(SAtlasCard).Art(P.Art)]];
             auto Copy=SNew(SVerticalBox);
-            Add(Copy,Label(P.Title,13,Paper,true),1);
+            Add(Copy,Label(P.Title,13,Active?Copper:Paper,true),1);
             const auto Detail=DistanceLabel(RowData.Distance)+(Active?TEXT("   ·   маршрут"):Atlas->Saved.Contains(Id)?TEXT("   ·   в моих местах"):TEXT(""));
             Add(Copy,Label(Detail,11,AtlasTint(P.Group),true),1);
             Add(Copy,Label(P.Hint,11,RGB(215,221,214)),1);
             Tile->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Copy];
-            Add(Places,SNew(SButton).ButtonStyle(Active?&Selected:&Card).ContentPadding(FMargin(8,7))
-                .IsEnabled(!Racing).OnClicked_Lambda([this,C,Id]{
-                    C->SetWaypoint(Id);Atlas->Focus=EMapFocus::Route;return FReply::Handled();
-                })[Tile],3);
+            Add(Places,PocketButton(Tile,[this,C,Id]{
+                C->SetWaypoint(Id);Atlas->Focus=EMapFocus::Route;
+            },Active,!Racing,FMargin(6,7)),1);
+            Add(Places,Line(),0);
         }
         Columns->AddSlot().FillWidth(1)[SAssignNew(SubScroll,SScrollBox)+SScrollBox::Slot()[Places]];
-        Add(List,SNew(SBox).HeightOverride(382)[Columns],2);
+        Add(List,SNew(SBox).HeightOverride(409)[Columns],2);
         auto Bottom=SNew(SHorizontalBox);
         const auto Current=Atlas->HasGoal?Atlas->Goal.Id:FAtlas::PinAt(AtlasPosition(Child(C->State,TEXT("player"))));
         FString Instruction=Atlas->HasGoal?Atlas->Goal.Title+TEXT("   ·   ")+DistanceLabel(Atlas->Route.metres):
             TEXT("Нажмите на карточку или значок, чтобы проложить маршрут.");
+        if(Atlas->HasGoal)Instruction=Instruction+TEXT("   /   ")+Atlas->Guidance(C);
         if(Racing)Instruction=TEXT("Заезд   ·   ")+Instruction;
         Append(Bottom,Label(Instruction,13,Atlas->HasGoal?Copper:Paper,true),true);
         Append(Bottom,Button(Atlas->Saved.Contains(Current)?TEXT("Убрать из моих"):Atlas->HasGoal?TEXT("Сохранить"):TEXT("Запомнить, где я"),
             [this,Current]{Atlas->Bookmark(Current);Dirty=true;},false,!Racing));
         Add(List,Bottom,2);
-        Add(List,Label(TEXT("Тяните карту мышью    ·    Колесо меняет масштаб    ·    ПКМ ставит метку    ·    Пунктир ведёт пешком"),11,Muted),2);
+        const auto Help=Atlas->HasGoal&&!Atlas->TurnStreet.IsEmpty()?
+            TEXT("Ближайший поворот   ·   ")+Atlas->TurnStreet:
+            FString(TEXT("Тяните карту мышью    ·    Колесо меняет масштаб    ·    ПКМ ставит метку    ·    Пунктир ведёт пешком"));
+        Add(List,Label(Help,11,Muted),2);
     }

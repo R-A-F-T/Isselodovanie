@@ -3,6 +3,7 @@
 // clock. Each rig is built at most once and hidden outside its district.
 struct FResident {
     FString Job;
+    int SignalIndex=-1;
     FVector2D Start=FVector2D(0.,0.),Path=FVector2D(0.,0.);
     double Facing=0.,Length=0.,Delay=0.,LastTime=-1.;
     double Open=0.,Close=24.,Again=0.,Until=0.;
@@ -21,7 +22,18 @@ TArray<FResident> Residents;
 UProceduralMeshComponent* Checkpoint=nullptr;
 FVector2D LastCheckpoint=FVector2D(0.,0.);
 void ReadResidents(const JPtr& World){
+    ReadCity(World);
     Residents.Reset();
+    for(int I=0;I<Crosswalks.Num();I++){
+        const auto& Site=Crosswalks[I];
+        FResident Person;
+        Person.SignalIndex=I;
+        Person.Job=TEXT("pedestrian");
+        Person.Path=Site.Horizontal?FVector2D(0.,12.84):FVector2D(12.84,0.);
+        Person.Start=FVector2D(Site.X,Site.Y)-Person.Path*.5;
+        Person.Length=Person.Path.Size();
+        Residents.Add(Person);
+    }
     for(const auto& V:Array(World,TEXT("residents"))){
         const auto J=V->AsObject();
         if(!J)continue;
@@ -88,10 +100,11 @@ void StreetDog(FResident& C,int Index){
 }
 void DressResident(FResident& C,int Index){
     const bool Fishing=C.Job==TEXT("angler"),Work=C.Job==TEXT("mechanic"),Seated=C.Job==TEXT("bench");
+    const bool Sweeper=C.Job==TEXT("sweeper");
     const bool Kerchief=Seated&&Index%2==0;
     constexpr uint32 Coats[]={0x6E5365,0x76504A,0x3B506A,0xA77839,0x627674,0x54604C,0x554458};
     constexpr uint32 Hairs[]={0x6A4232,0x584036,0x2F292A,0x946549};
-    const auto Coat=Ink(Work?0x395E76:Fishing?0x626044:Coats[Index%7]);
+    const auto Coat=Ink(Sweeper?0xD46121:Work?0x395E76:Fishing?0x626044:Coats[Index%7]);
     const auto Boots=Ink(0x28272A),Trim=Ink(0xE2D9CA),Skin=Ink(Index%2?0xCA9273:0xDFAB82);
     const auto Hair=Ink(Seated?0xB5AAA0:Hairs[Index%4]),Pants=Ink(Work?0x314254:Fishing?0x434832:0x31343F);
     const auto Accent=Ink(Work?0xD39B4D:Fishing?0x948356:Kerchief?0xB44D42:0x9C9C95);
@@ -114,7 +127,10 @@ void DressResident(FResident& C,int Index){
         Body.Rod(Canvas,{0,0,-.24},{0,0,.035},.219,.164,12,Coat);
         Body.Rod(Canvas,{0,0,-.23},{0,0,-.21},.222,.219,12,Accent);
     }
-    if(Work||Fishing){
+    if(Sweeper){
+        for(double Z:{.07,.15})Body.Rod(Canvas,{0,0,Z},{0,0,Z+.044},.196,.195,11,Trim);
+    }
+    if(Work||Fishing||Sweeper){
         Body.Rod(Canvas,{0,0,.004},{0,0,.059},.194,.19,10,Boots);
         Body.Box(Canvas,{0,-.192,.031},{.084,.019,.05},Accent);
         Body.Box(Canvas,{-.145,.105,.039},{.115,.11,.15},Boots);
@@ -154,7 +170,7 @@ void DressResident(FResident& C,int Index){
             Head.Rod(Canvas,{S*.014,-.092,.014},{S*.051,-.144,-.062},.024,.012,6,Accent);
         }
         for(int I=0;I<6;I++)Head.Blob(Canvas,{.122*FMath::Cos(I*1.04),.028+.127*FMath::Sin(I*1.04),.184},{.012,.013,.012},Trim,5,3,.01);
-    }else if(Work||Fishing||Index%3==0){
+    }else if(Work||Fishing||Sweeper||Index%3==0){
         Head.Blob(Canvas,{0,.003,.212},{.132,.134,.083},Coat,11,5,.016);
         Head.Blob(Canvas,{0,-.105,.194},{.132,.092,.014},Accent,9,4,.01);
         Head.Box(Canvas,{0,-.125,.227},{.058,.017,.027},Trim);
@@ -178,6 +194,12 @@ void DressResident(FResident& C,int Index){
         LowerArm.Rod(Canvas,{0,0,-.209},{0,0,-.237},.044,.041,8,Accent);
         LowerArm.Blob(Canvas,{0,0,-.283},{.046,.048,.077},Skin,8,5,.01);
         LowerArm.Blob(Canvas,{-S*.031,-.032,-.27},{.018,.019,.042},Skin,6,4,.01);
+        if(Sweeper&&K==1){
+            LowerArm.Rod(Wood,{0,0,.117},{0,0,-1.035},.019,.022,7,Ink(0xAA784D));
+            LowerArm.Box(Zinc,{0,0,-1.025},{.451,.052,.273},Ink(0x738896));
+            LowerArm.Box(Oxide,{0,-.071,-1.154},{.469,.19,.021},Boots);
+            for(double A:{-.169,0.,.169})LowerArm.Box(Zinc,{A,.03,-1.033},{.016,.027,.221},Trim);
+        }
         if(Fishing&&K==1){
             // Authored in the forearm frame. The rod has a cork handle,
             // a reel and a tapered glass-fibre shaft.
@@ -198,6 +220,7 @@ void DressResident(FResident& C,int Index){
 }
 void TownLife(const JPtr& State,const FVector& Player,double Time){
     int Shown=0;
+    const auto& Phases=Array(Obj(State,TEXT("town")),TEXT("signals"));
     const auto& Vehicles=Array(State,TEXT("vehicles"));
     const double Hour=Num(State,TEXT("hour"));
     // Give the nearest occupied street precedence over distant routes earlier
@@ -208,7 +231,8 @@ void TownLife(const JPtr& State,const FVector& Player,double Time){
         const bool Foreground=FMath::Square(C.Start.X+C.Path.X*.5-Player.X)+
             FMath::Square(C.Start.Y+C.Path.Y*.5-Player.Y)<Reach*Reach;
         if(Foreground!=(Pass==0))continue;
-        if(!((Hour>=C.Open&&Hour<C.Close)||(Hour>=C.Again&&Hour<C.Until))){
+        const bool Sweeper=C.Job==TEXT("sweeper");
+        if((Sweeper&&!Winter)||!((Hour>=C.Open&&Hour<C.Close)||(Hour>=C.Again&&Hour<C.Until))){
             if(C.Visible){C.Pivot->SetVisibility(false,true);C.Visible=false;}
             C.LastTime=-1.;continue;
         }
@@ -216,12 +240,18 @@ void TownLife(const JPtr& State,const FVector& Player,double Time){
         const bool Sitting=Waiting||C.Job==TEXT("bench"),Fishing=C.Job==TEXT("angler");
         const double Travel=C.Length/(1.03+(I%4)*.078);
         const double T=FMath::Fmod(Time+I*3.47-C.Delay,2.*Travel+4.);
-        const bool Return=T>Travel+1.;
-        const bool Moving=Walking&&((T<Travel)||(T>Travel+2.&&T<2.*Travel+2.));
+        bool Return=T>Travel+1.;
+        bool Moving=Walking&&((T<Travel)||(T>Travel+2.&&T<2.*Travel+2.));
         double U=0.,Yaw=C.Facing;
         if(Walking){
             U=FMath::Clamp(T/Travel,0.,1.)-FMath::Clamp((T-Travel-2.)/Travel,0.,1.);
             Yaw=FMath::Atan2(C.Path.X,-C.Path.Y)+PI*(Ease(Travel+.52,Travel+1.48,T)+Ease(2.*Travel+2.52,2.*Travel+3.48,T));
+        }
+        if(C.SignalIndex>=0&&C.SignalIndex<Phases.Num()){
+            const auto Signal=Phases[C.SignalIndex]->AsObject();
+            U=Num(Signal,TEXT("p"));Moving=Flag(Signal,TEXT("walk"));
+            Return=Moving?Flag(Signal,TEXT("from")):U>.5;
+            Yaw=FMath::Atan2(C.Path.X,-C.Path.Y)+(Return?PI:0.);
         }
         const FVector2D Spot=C.Start+C.Path*U;
         const double D2=FMath::Square(Spot.X-Player.X)+FMath::Square(Spot.Y-Player.Y);
@@ -234,7 +264,7 @@ void TownLife(const JPtr& State,const FVector& Player,double Time){
         if(!C.Pivot)DressResident(C,I);
         if(!C.Visible){C.Pivot->SetVisibility(true,true);C.Visible=true;}
         bool Stopped=false;
-        if(Moving&&C.LastTime>=0.&&Time>=C.LastTime&&Time-C.LastTime<.5){
+        if(Moving&&C.SignalIndex<0&&C.LastTime>=0.&&Time>=C.LastTime&&Time-C.LastTime<.5){
             const auto Next=Spot+C.Path*((Return?-1.:1.)*.61/C.Length);
             for(const auto& V:Vehicles){
                 const auto Car=V->AsObject();
@@ -264,8 +294,8 @@ void TownLife(const JPtr& State,const FVector& Player,double Time){
             const double Knee=Moving&&!Stopped?FMath::Max(0.,-S*FMath::Cos(WalkPhase)):0.;
             C.Thigh[K]->SetRelativeRotation(FRotator(Sitting?84.:SwingK*24.+Knee*8.,0,0));
             C.Shin[K]->SetRelativeRotation(FRotator(Sitting?-84.:-4.-Knee*33.,0,0));
-            const double Raise=K&&(C.DogTail||C.Parcel)?4.:Fishing?(K?40.:15.):Sitting?22.+Idle*3.:-SwingK*21.-6.;
-            const double Bend=K&&(C.DogTail||C.Parcel)?26.:Fishing?(K?49.+Idle*3.:67.):Sitting?48.+Idle*4.:12.+Idle*2.;
+            const double Raise=Sweeper&&K?8.+5.*Idle:K&&(C.DogTail||C.Parcel)?4.:Fishing?(K?40.:15.):Sitting?22.+Idle*3.:-SwingK*21.-6.;
+            const double Bend=Sweeper&&K?16.+3.*Idle:K&&(C.DogTail||C.Parcel)?26.:Fishing?(K?49.+Idle*3.:67.):Sitting?48.+Idle*4.:12.+Idle*2.;
             C.Arm[K]->SetRelativeRotation(FRotator(Raise,0,-S*4.));
             C.Forearm[K]->SetRelativeRotation(FRotator(Bend,0,S*(Fishing?12.:4.)));
         }

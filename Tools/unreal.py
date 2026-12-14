@@ -155,7 +155,9 @@ def main():
         directory.mkdir(parents=True,exist_ok=True)
         names=('lada-cockpit','lada-steering','lada-exterior','skyline-cockpit','skyline-exterior',
                'road-monument','niva-cockpit','uaz-cockpit','first-person','smoke','steam','table',
-               'rain','storm','bath-yard','bag','atlas','actions','market','club')
+               'rain','storm','bath-yard','bag','atlas','actions','market','club','kiosk','bite','rink','lake','crossing','blizzard',
+               'niva-exterior','uaz-exterior','vaz2109-exterior','vaz2114-exterior',
+               'priora-exterior','bmw-exterior','mark2-exterior','tractor-exterior')
         shots=[directory/f'{i:02}-{name}.png' for i,name in enumerate(names,1)]
         previous={p:p.stat().st_mtime_ns for p in shots if p.is_file()}
         checked([editor,UPROJECT,'/Engine/Maps/Entry?game=/Script/ALongLife.AlderGameMode',

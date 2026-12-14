@@ -9,12 +9,17 @@
   const site=(key,x,z,name)=>({kind:'town',id:'town-'+key,x,z,name});
   const counters=[
     ['home',24,59.15,'Мостовая, 7 · домофон',1.8],
-    ['kiosk',-19,70.25,'Шаурма у гаражей',1.9,'shawarma','mors'],
+    ['kiosk',-19,70.25,'Шаурма у гаражей',1.9,'shawarma','mors','tarkhun'],
     ['dumplings',173,-75.45,'Пельменная «Уральская»',2.3,'pelmeni','mors'],
     ['diner',20.5,345,'Столовая на тракте',2.9,'cutlet','soup','mors'],
     ['drinks',151,-77,'Напитки',1.98,'water','mors','garage_lemon'],
     ['cold',161,-77,'Кулинария',1.98,'pelmeni','cutlet','grilled_fish'],
-    ['gear',156,-77,'Хозтовары',2.1,'lamp','lighter','rod']
+    ['gear',156,-77,'Хозтовары',2.1,'lamp','lighter','rod'],
+    ['night',168,-69.15,'Шаурма 24 часа',1.8,'shawarma','tarkhun','water','mors'],
+    ['mall',274,-25.5,'Автомат с газировкой',2.1,'tarkhun','mors','water'],
+    ['pharmacy',288,-74.7,'Аптека',2.1,'water'],
+    ['guest3',327.36,-113.14,'Победы, 3 · угощение',1.45,'mors','water'],
+    ['guest5',385.36,-113.14,'Победы, 5 · угощение',1.45,'tarkhun','water']
   ];
   const stops=[
     [156,-61.5,'Рынок'],[142.5,-96,'Банный переулок'],
@@ -56,7 +61,7 @@
     const vehicle=(x,z,heading,w,d)=>({x,z,heading,w,d,model:type,route:true,speed:0,path:0,travel:0});
     if(type==='tractor')return [vehicle(-1590.8,170,Math.PI,2.1,4.2)];
     if(type==='cow')return [vehicle(-502,212,Math.PI,.87,2.28),vehicle(-498.6,210,Math.PI,.86,2.23)];
-    return [vehicle(7.7,461+n%48,Math.PI,1.9,4.4)];
+    return [vehicle(7.7,427+n%18,Math.PI,1.9,4.4)];
   }
   function farmPath(o,index,distance){
     // Each end of a field lane has a half-circle turnaround. Follow the
@@ -71,6 +76,231 @@
     return {path,x:x-sign*radius*Math.cos(angle),z:(south?z:end)+sign*progress,
       heading:(south?Math.PI:0)-angle};
   }
+  // Road names, door locations, parcel extents and addresses live in the
+  // shared map. All versions of the city use the same metre-space geometry.
+  function neighbourhoods(w,pin){
+    const street=(name,width,...path)=>{
+      for(let i=1;i<path.length;i++){
+        const [x1,z1]=path[i-1],[x2,z2]=path[i];
+        w.roads.push({x1,z1,x2,z2,name,width});
+      }
+    };
+    const home=(kind,x,z,width,d,h)=>w.obstacles.push({kind,x,z,w:width,d,h});
+    const box=(x,z,width,d,top)=>w.boxes.push({x,z,w:width,d,top});
+    w.blocks=[];
+    const block=(kind,x,z,width,d,n,title,door=1,lobby=false)=>{
+      w.blocks.push({kind,x,z,w:width,d,n,title,door,lobby});
+      if(!lobby){box(x,z,width,d);return;}
+      // These two entrances and first-floor flats are directly walkable
+      // from the street. Block only their walls, stair and furniture.
+      box(x,z-2.325,width,5.35);
+      box(x-(width/2+7.2)/2,z+2.675,width/2-7.2,4.65);
+      box(x+(width/2+1.52)/2,z+2.675,width/2-1.52,4.65);
+      box(x-3.99,z+4.91,6.42,.18);box(x+1.15,z+4.91,.74,.18);
+      box(x-1.52,z+.89,.16,1.08);box(x-1.52,z+4.06,.16,1.88);
+      box(x,z+.955,2.88,1.21,.85);
+      box(x-5.22,z+1.01,2.23,1.17,.71);box(x-6.57,z+3.09,1.09,1.09,.84);
+      box(x-3.11,z+4.22,2.23,1.038,1.07);
+    };
+    // Two access streets join the older commercial quarter to a civic
+    // square. Leave a 12 m pedestrian apron between doors and curbs.
+    street('Посадская',9.2,[236,-56],[304,-56],[420,-56],[500,-56]);
+    street('Лётная',9.2,[229,-132],[236,-132],[304,-132],[420,-132]);
+    street('Заводская',9.2,[236,-96],[236,-132]);
+    street('Проспект Победы',10.2,[304,-132],[304,-56],[304,5],[304,56]);
+    street('Молодёжная',9.2,[236,5],[304,5],[420,5],[500,5],[500,-56]);
+    street('Строителей',9.2,[420,5],[420,-56],[420,-132]);
+    street('Купеческая',7,[124,43],[150,56],[236,56],[304,56]);
+    street('Почтовая',6,[236,5],[236,56]);
+    block('council',270,-116,39,13,3,'АДМИНИСТРАЦИЯ');
+    block('bank',252,-82,15,12,2,'ПОЧТА');
+    block('pharmacy',288,-82,15,12,2,'АПТЕКА');
+    block('market',274,-35,39,16,2,'ТЦ  УРАЛ');
+    box(270,-95,3.8,3.8,2.1);
+    // A year-round stone planter anchors the optional festive tree.
+    box(270,-77,3.8,3.8,1.0);
+    for(const x of [261.4,278.6])for(const z of [-104,-96,-85,-75])box(x,z,.44,.44);
+    pin('square',270,-84,'Площадь Ленина','Часы на фасаде администрации, почта и аллея к памятнику. Зимой зажигают ёлку.');
+    pin('pharmacy',288,-74.7,'Аптека','Зелёный крест у восточного края площади. У окна можно взять воду.');
+    box(276.21,-26.57,1.08,.842);
+    pin('mall',274,-25.5,'ТЦ «Урал»','У стеклянного входа стоит автомат с газировкой.');
+    // Residential blocks face a pedestrian spine. Courtyard roads must
+    // never cross a stairwell or the swing set.
+    street('Дворовая',5.8,[362,-132],[362,-56]);
+    for(const x of [333,391]){
+      block('slab',x,-116,37,10,9,'ПОБЕДЫ  '+(x===333?3:5),1,true);
+      block('slab',x,-71,39,10,5,'ПОСАДСКАЯ  '+(x===333?18:20),-1);
+      home('playset',x,-94,11,6,3.4);
+      home('bench',x-8,-94,2.4,.65,.87);
+      home('bins',x+15,-92,4.2,1.9,1.7);
+      box(x-14,-90,3.4,4.3);
+      for(let i=0;i<4;i++)block('parked',x-12+i*4,-102,2.08,4.42,1,'',i%2?-1:1);
+    }
+    block('terminal',340,-37,38,12,2,'АВТОВОКЗАЛ');
+    block('slab',393,-39,31,11,9,'СТРОИТЕЛЕЙ  4');
+    block('slab',394,-11,32,10,9,'МОЛОДЁЖНАЯ  16',-1);
+    pin('towers',333,-109.4,'Квартал «Заря»','Победы, 3 и 5. Вход со двора. В подъезде сверните налево к открытой квартире на первом этаже.');
+    pin('busport',340,-28,'Автовокзал','С пригородной платформы виден квартал «Заря». Городской автобус № 7 останавливается у рынка.');
+    // Two-storey pre-war brick storefronts with narrow service alleys.
+    for(const [x,name] of [[161,'ПЕКАРНЯ'],[181,'ЧАЙ'],[201,'КНИГИ'],[221,'ФОТО']])
+      block('brick',x,40,17,9,2,name);
+    for(const [x,name] of [[254,'АТЕЛЬЕ'],[274,'ЦВЕТЫ'],[290,'ХЛЕБ']])
+      block('brick',x,24,15,10,2,name,-1);
+    block('brick',259,43,22,9,2,'МЕБЕЛЬ');
+    block('brick',286,43,20,9,2,'САПОЖНИК');
+    pin('old',201,47,'Улица Купеческая','Краснокирпичные лавки и книжный за почтой.');
+    home('unfinished',451,-32,23,17,13);home('ruin',483,-33,17,11,7);
+    home('garages',471,-11,27,6,3.3);
+    pin('edge',453,-18,'Стройка','Рядом с объездной на улице Строителей.');
+    // West of the ponds. Leave the lakeshore, the airstrip and the
+    // service road alongside the railway free of residential plots.
+    street('Гаражная',7,[-88,44],[-157,44],[-157,78],[-78,78],[-78,44]);
+    street('Слободская',6,[-157,44],[-157,3],[-157,-44],[-157,-75]);
+    street('Мельничный переулок',6,[-86,3],[-157,3]);
+    street('Заречная',6,[-157,-44],[-102,-44],[-102,3],[-102,44]);
+    for(const x of [-142,-119,-99]){
+      home('garages',x,55,17,6,3.2);
+      home('garages',x,90,18,6,3.15);
+    }
+    for(const z of [-32,-8,16,31])for(const x of [-142,-118]){
+      home('cottage',x,z,9,7,4.5+(x+z)%2*.3);
+      home('glasshouse',x+7.6,z,3.15,7,2.1);
+      home('fence',x-8.3,z,.18,12,1.77);
+    }
+    home('well',-131,-14,1.6,1.6,2.2);
+    pin('row',-114,65,'Гаражи «Восход»','Боксы и автомойка на западном берегу пруда.');
+    pin('wood',-125,-3,'Слобода','Деревянные дома с огородами и теплицами.');
+    home('washWall',-132,65,.24,10,3.8);box(-126,65,.24,10);
+    pin('wash',-129,65,'Мойка у гаражей','Сквозной бокс у заднего ряда гаражей «Восход».');
+    street('Литейная',9.2,[-157,-75],[-81,-75],[-26,-75],[-26,-151],[29,-151]);
+    street('Тепловая',7,[-157,-75],[-157,-151],[-81,-151],[-26,-151]);
+    street('Проезд ТЭЦ',6,[-81,-75],[-81,-151]);
+    home('works',-125,-117,39,22,10.7);home('works',-51,-102,27,16,8.2);
+    home('garages',-129,-90,30,7,3.4);
+    block('boiler',-49,-132,24,13,2,'КОТЕЛЬНАЯ № 2');
+    home('pipes',-34,-113,.89,31,1.4);
+    home('pipes',-93,-111,.92,32,1.5);
+    pin('plant',-49,-121,'Теплоцентраль','За котельной уходит теплотрасса в сторону заводских ворот.');
+    // The railway station is next to the *actual* passing train.
+    street('Привокзальная',7,[-520,-395],[-416,-395],[-416,-420],[-329,-420],[-329,-395],[-416,-395]);
+    block('station',-367,-437,38,12,2,'ВОКЗАЛ');
+    home('garages',-393,-405,22,6,3.1);
+    pin('station',-367,-429,'Вокзал','За зданием станции — высокая платформа и проходящие поезда.');
+    // Kiosk, car meet and a driveable parking loop. No furnishings across
+    // the two pedestrian shortcuts to either side of the bus shelter.
+    box(168,-71.7,5.5,2.75);
+    for(const [x,z] of [[179,-65],[184,-65],[189,-65]])block('parked',x,z,2.02,4.24,1,'');
+    box(175.1,-69.4,.59,.56);
+    box(164.1,-69.7,.64,.65);
+    pin('night',168,-69.15,'Ночная стоянка · Шаурма','Окно у рынка открыто круглосуточно. Нажмите E для заказа, удерживайте E для напитков.');
+    // Long routes live on paved sidewalks. Walkers on crossings below
+    // have a separate, signal-driven timetable.
+    const walk=(role,x,z,dx,dz,start=6,end=23,heading=0)=>w.residents.push({role,x,z,heading,dx,dz,start,end});
+    walk('sweeper',245,-63,40,0,4,12);
+    walk('sweeper',316,-62,34,0,4,14);
+    walk('sweeper',149,-64,12,0,5,11);
+    walk('queue',170.12,-69.01,0,0,18,24,0);
+    walk('queue',166.53,-69.11,0,0,0,5,0);
+    walk('walker',248,-23,41,0);walk('shopper',256,-67,32,0,8,22);
+    walk('shopper',322,-25,27,0,6,22);
+    walk('walker',264,-108,0,39);walk('walker',276,-69,0,-38);
+    walk('walker',321,-109,24,0);walk('walker',378,-83,27,0);
+    walk('walker',213,50,-55,0);walk('walker',246,12,48,0);
+    walk('walker',-153,12,0,22);walk('walker',-106,-34,0,27);
+    walk('mechanic',-140,73,28,0,7,20);walk('mechanic',-153,-138,0,47,5,22);
+    walk('walker',-381,-447,28,0,5,23);
+    for(const x of [331,334.5,347])walk('queue',x,-27,0,0,5,23,Math.PI);
+    for(const x of [153,160.2])walk('queue',x,-62,0,0,5,23,Math.PI);
+    // Axis along traffic. The same stop lines, lens colours and walking
+    // progress are consumed by host, guests and renderer.
+    w.signals=[
+      [124,-21,0,4],[124,31,0,13],[0,157,0,21],[171,-56,1,7],
+      [236,-44,0,12],[276,-56,1,20],[304,-91,0,2],[199,-79,0,12]
+    ].map(([x,z,axis,offset])=>({x,z,axis,offset}));
+    for(const q of w.signals)for(const d of [-1,1]){
+      const x=q.x+(q.axis?-2.8:5.7)*d,z=q.z+(q.axis?5.7:2.8)*d;
+      box(x,z,.24,.24);
+      for(const end of [-1,1]){
+        box(q.x+(q.axis?5.26*end:5.24*d),q.z+(q.axis?5.24*d:5.26*end),q.axis?3.48:.09,q.axis?.09:3.48);
+      }
+    }
+    // A two-phase junction where the local loop crosses service 7.
+    w.junction={x:199,z:-56};
+    for(const d of [-1,1]){
+      box(w.junction.x-7.4*d,w.junction.z+5.95*d,.24,.24);
+      box(w.junction.x+5.95*d,w.junction.z+7.4*d,.24,.24);
+    }
+    // Span endpoints also drive pole collision and the renderer.
+    w.powerLines=[
+      [245,263,288,314,342,373,398,413].map(x=>({x,z:-64.14})),
+      [-149,-126,-102,-82].map(x=>({x,z:49.01})),
+      [-149,-124,-96,-70,-41].map(x=>({x,z:-82.52}))
+    ];
+    for(const cable of w.powerLines)for(const pole of cable)box(pole.x,pole.z,.27,.27);
+    for(const x of [324,335,344,355])box(x,-28.9,.2,.2);
+    for(const x of [-391,-379,-367,-355,-343])box(x,-445.33,.23,.23);
+  }
+  function junctionColor(elapsed,axis){
+    // One second with both approaches red after each amber.
+    const t=(elapsed+(axis?0:18))%36;
+    return t<14?0:t<17?1:2;
+  }
+  function cyclePhase(s,q){return (s.elapsed+q.offset)%36;}
+  function yieldSpeed(s,w,vehicle){
+    if(!w.signals||vehicle.x>313||vehicle.x< -12||vehicle.z< -104||vehicle.z>190)return Infinity;
+    let limit=Infinity;
+    const vx=Math.sin(vehicle.heading),vz=-Math.cos(vehicle.heading);
+    const j=w.junction;
+    if(j&&Math.abs(j.x-vehicle.x)<35&&Math.abs(j.z-vehicle.z)<35){
+      const x=j.x-vehicle.x,z=j.z-vehicle.z,h=Math.abs(vx)>.83;
+      const distance=x*vx+z*vz-8.42-.5*vehicle.d;
+      if((h||Math.abs(vz)>.83)&&Math.abs(h?z:x)<4.59&&distance>=-.8&&distance<22){
+        const color=junctionColor(s.elapsed,h);
+        if(color===2||color===1&&distance>vehicle.speed*vehicle.speed/9)
+          limit=Math.sqrt(Math.max(0,distance*6.8));
+      }
+    }
+    for(const q of w.signals){
+      const x=q.x-vehicle.x,z=q.z-vehicle.z;
+      if(Math.abs(x)>46||Math.abs(z)>46||Math.abs(q.axis?z:x)>4.65)continue;
+      if(Math.abs(q.axis?vx:vz)<.72)continue;
+      const front=x*vx+z*vz;
+      // Do not trap a vehicle that has already entered the crossing.
+      const distance=front-4.35-.5*vehicle.d;
+      if(distance<-.8)continue;
+      // Yellow starts at 17 s. Drivers inside their stopping distance
+      // clear the crossing before the protected pedestrian interval.
+      const t=cyclePhase(s,q);
+      if(t<17||(t<20&&vehicle.speed>1&&distance<vehicle.speed*vehicle.speed/9))continue;
+      limit=Math.min(limit,Math.sqrt(Math.max(0,distance*6.8)));
+    }
+    return limit;
+  }
+  function updateSignals(s,w){
+    s.town.eastLight=junctionColor(s.elapsed,true);
+    s.town.northLight=junctionColor(s.elapsed,false);
+    for(let i=0;i<w.signals.length;i++){
+      const q=w.signals[i],f=s.town.signals[i],t=cyclePhase(s,q);
+      const carInWay=c=>Math.abs(c.x-q.x)<5.05&&Math.abs(c.z-q.z)<5.05;
+      if(t<21){
+        f.hold=false;
+        f.walk=false;
+      }else if(!f.walk&&!f.hold&&t<24){
+        f.hold=s.traffic.some(carInWay)||s.vehicles.some(carInWay)||s.town.traffic.some(carInWay);
+      }
+      f.color=t<17?0:t<20?1:2;
+      // A late driver blocking the zebra makes the walkers skip this
+      // cycle. Keep their side, even on a reload during the next red.
+      const allow=!f.hold;
+      f.walk=allow&&t>=24&&t<34;
+      if(f.walk){
+        const u=(t-24)/10;
+        f.p=f.from?1-u:u;
+      }else if(t>=34&&allow){f.p=f.from?0:1;}
+      if(t<17)f.from=f.p>.5;
+      if(t<17)f.p=+f.from;
+    }
+  }
   function build(s,w){
     const last=s.town,prior=last?.traffic?.[0];
     const pathAt=Number.isFinite(prior?.path)&&prior.path>=0&&prior.path<length?prior.path:0;
@@ -81,7 +311,15 @@
     const cycle=Math.floor(s.elapsed/84);
     s.town={tv:last?.tv===true,fridge:last?.fridge===true,channel:last?.channel===1?1:0,
       cycle,traffic:[bus,...roadEvent(s.seed,cycle)]};
-    const pin=(key,x,z,name,hint)=>w.sites.push({kind:'landmark',id:'town-'+key,x,z,name,hint});
+    const pin=(key,x,z,name,hint)=>w.sites.push({kind:key==='wash'?'wash':'landmark',id:'town-'+key,x,z,name,hint});
+    neighbourhoods(w,pin);
+    s.town.light=last?.light!==false;s.town.pc=!!last?.pc;s.town.radio=!!last?.radio;
+    s.town.signals=w.signals.map((q,i)=>{
+      const f=last?.signals?.[i];
+      const from=typeof f?.from==='boolean'?f.from:!!(Math.floor((s.elapsed+q.offset)/36)%2);
+      return {color:0,walk:false,hold:f?.hold===true,p:+from,from};
+    });
+    updateSignals(s,w);
     pin('home',24,60,'Моя квартира','Мостовая, 7. Приложите ключ к домофону и поднимитесь в квартиру № 12.');
     pin('shop',156,-70.5,'Продукты · Старый посад','Зайдите внутрь. Подойдите к полке и нажмите или удерживайте E.');
     for(const [key,x,z,name] of counters.slice(1,4))pin(key,x,z,name,'У прилавка нажмите E для заказа или удерживайте E для выбора блюда.');
@@ -92,7 +330,7 @@
     pin('park',51,61,'Микрорайон Школьный','Детская площадка и спортивные дворы за школой.');
     pin('works',-405,1005,'Промзона · цеха','По Промышленной мимо цехов к старой фабрике.');
     pin('shell',-353,1031,'Недострой','У поворота на Промышленную сохранился железобетонный каркас.');
-    pin('san',577,748,'Санаторий «Сосны»','За заброшенным корпусом вид на озеро Песчаное.');
+    pin('san',577,748,'Санаторий «Сосны»','Три этажа. Справа от входа палаты, слева лестница на крышу с видом на озеро Песчаное.');
     pin('garden',-596,-344,'СНТ «Лесное»','Дачи с колодцами и теплицами недалеко от переезда.');
     // Shop walls and shelving match MarketHall. Both doorways stay open.
     for(const sign of [-1,1]){
@@ -114,6 +352,8 @@
       return site('hall',24,55.3,'Подъезд № 1');
     }
     if(p.flat==='room'){
+      if(inside(p,27.7,50.43,1.66))return site('pc',27.7,50.43,'Домашний компьютер');
+      if(inside(p,25.22,50.,1.16))return site('radio',25.22,50.,'Магнитола');
       if(inside(p,19.5,54.2,1.59))return site('fridge',19.5,54.2,'Холодильник');
       if(inside(p,19.5,56.8,1.65))return site('stove',19.5,56.8,'Кухня');
       if(inside(p,28.5,55.4,2.17))return site('tv',28.5,55.4,'Телевизор');
@@ -141,7 +381,10 @@
       if(key==='mail')list.unshift(option('post','Проверить ящик № 12'));
       return list;
     }
-    if(key==='room'||key==='balcony')return [option('down',key==='balcony'?'Вернуться в подъезд':'Спуститься в подъезд')];
+    if(key==='room'||key==='balcony')return [option('down',key==='balcony'?'Вернуться в подъезд':'Спуститься в подъезд'),
+      option('light',town.light?'Выключить свет':'Включить свет'),option('invite','Позвать друзей в гости')];
+    if(key==='pc')return [option('pc',town.pc?'Выключить компьютер':'Включить компьютер'),option('invite','Позвать друзей в гости')];
+    if(key==='radio')return [option('radio',town.radio?'Выключить магнитолу':'Включить магнитолу')];
     if(key==='tv')return [option('tv',town.tv?'Выключить телевизор':'Включить телевизор'),option('channel','Переключить канал')];
     if(key==='fridge')return town.fridge?[take('water'),take('mors'),option('open','Закрыть холодильник')]:[option('open','Открыть холодильник')];
     if(key==='stove')return [option('cook','Сварить пельмени'),option('fish','Поджарить рыбу',s.inventory.fish?'':'Нужна свежая рыба.')];
@@ -156,7 +399,7 @@
       return [here?option('board','Сесть в автобус № 7'):option('route','№ 7 · следующая остановка «'+stops[bus.next][2]+'»')];
     }
     const counter=counters.find(c=>c[0]===key);
-    return counter?counter.slice(5).map(take):[];
+    return counter?counter.slice(5).filter(i=>Life.items[i]).map(take):[];
   }
   function transfer(p,x,z,flat,lift){
     Object.assign(p,{x,z,flat,lift,moving:false,sprinting:false});
@@ -189,6 +432,18 @@
       return ok('В руке · '+Life.items[item].name);
     }
     switch(id){
+      case 'town-light':town.light=!town.light;return ok(town.light?'Свет включён.':'Свет выключен.');
+      case 'town-pc':town.pc=!town.pc;return ok(town.pc?'Компьютер включён. Сеть доступна.':'Компьютер выключен.');
+      case 'town-radio':town.radio=!town.radio;return ok(town.radio?'Радио двора · в эфире':'Магнитола выключена.');
+      case 'town-invite':
+        if(!others.length)return fail('В комнате пока нет друзей.');
+        if(s.elapsed<(s.nextInvite||0))return fail('Приглашение уже отправлено.');
+        s.nextInvite=s.elapsed+12;
+        for(const q of others){
+          q.events.push('Заходи в гости! Мостовая, 7 · подъезд 1 · кв. 12 · М → Моя квартира');
+          if(q.events.length>12)q.events.shift();
+        }
+        return ok('Друзья получили адрес квартиры.');
       case 'town-enter':transfer(p,24,57.15,'hall',.12);return ok('Слева почта. Прямо — лестница в квартиру № 12.');
       case 'town-post':return ok('Объявление · Во дворе играют в футбол. Автобус № 7 идёт от рынка к аэродрому.');
       case 'town-up':transfer(p,24,50.7,'room',6.15);return ok('Кухня справа, телевизор у левой стены. Балкон выходит во двор.');
@@ -234,6 +489,7 @@
     if(x>27.82&&Math.abs(z-55.4)<1.17)return false;
     if(x<24.26&&x>22.74&&Math.abs(z-55.46)<1.56)return false;
     if(x<22.02&&z<51.51)return false;
+    if(x>24.61&&z<50.72)return false;
     return true;
   }
   function advance(s,w,dt,players){
@@ -254,9 +510,11 @@
       if(FleetRules.canMoveTraffic(s,w,o,aim))Object.assign(o,aim,{speed,travel:o.travel+dt*speed});
       else o.speed=0;
     }
+    updateSignals(s,w);
     if(bus.wait>0){bus.wait=Math.max(0,bus.wait-dt);return;}
     const target=bays[bus.next],dist=target-bus.path+(target<=bus.path?length:0);
-    let limit=8.7;
+    let limit=Math.min(8.7,yieldSpeed(s,w,bus));
+    if(limit===0){bus.speed=0;bus.blocked+=dt;return;}
     for(const segment of path){
       if(!segment.corner||segment.start+segment.n<bus.path)continue;
       limit=Math.min(limit,Math.sqrt(4.5**2+Math.max(0,segment.start-bus.path)*6.2));
@@ -301,5 +559,5 @@
     p.moving=x!==p.x||z!==p.z;p.sprinting=false;
     return true;
   }
-  globalThis.Town={build,share,tick,near,actions,interact};
+  globalThis.Town={build,share,tick,near,actions,interact,yieldSpeed};
 })();

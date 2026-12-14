@@ -4,7 +4,7 @@
   'use strict';
   function check(condition,message){if(!condition)throw Error('A-310: '+message);}
   const s=Life.create(74),w=Life.world(s);
-  check(w.ringLength>15000 && w.ringLength<20000,'long ring in metres');
+  check(w.ringLength>25000 && w.ringLength<30000,'long ring in metres');
   check(w.ring.length>0&&w.ring.every((r,i)=>{
     const next=w.ring[(i+1)%w.ring.length];
     return r.x2===next.x1&&r.z2===next.z1&&r.length>.1;
@@ -79,4 +79,72 @@
   const restored=Life.restore(JSON.stringify(s));
   Life.world(restored);
   check(Math.abs(restored.traffic[0].path-playerTraffic.path)<.001,'traffic survives loading');
+  const dual=w.ring.filter(r=>r.width===16&&r.back===0);
+  check(dual.length>=2&&dual.every(r=>r.length+r.ahead>700),'passing lane lengths');
+  check(w.ring.filter(r=>Math.abs(r.curve)>.009).length>100,'distinct bends with approach speed limits');
+  check(FleetRules.walkable(s,w,-520,804)&&!FleetRules.walkable(s,w,-515.92,804)&&
+    !FleetRules.walkable(s,w,-503,804),'Kamenka bridge, rails and river banks');
+  check(s.traffic.length===48&&new Set(s.traffic.map(q=>q.model)).size>=16,'mixed default fleet');
+  const lead=s.traffic[0],local=s.traffic[1];
+  for(const [density,count] of [['light',24],['busy',60],['normal',48]]){
+    s.settings.traffic=density;
+    Tract.tick(s,w,.02);
+    check(s.traffic.length===count&&lead===s.traffic[0]&&local===s.traffic[1],'density preserves active vehicles');
+    check(new Set(s.traffic.map(q=>q.id)).size===count,'one stable ID per car');
+  }
+  {
+    const heavy=s.traffic.find(q=>q.model==='haul'),fast=s.traffic.find(q=>q.model==='bmw'&&!q.local);
+    const start=dual[0].start;
+    const run={...s,season:'summer',town:null,traffic:[
+      {...heavy,direction:1,path:start+228,speed:13,outer:1},
+      {...fast,direction:1,path:start+172,speed:21,outer:1}
+    ]};
+    let left=false,right=false,clear=false;
+    for(let i=0;i<460;i++){
+      Tract.tick(run,w,.05);
+      const [lorry,saloon]=run.traffic;
+      left||=saloon.signal<0;right||=saloon.signal>0;
+      if(Math.abs(lorry.path-saloon.path)<3)clear||=Math.abs(lorry.outer-saloon.outer)>.92;
+    }
+    check(left&&right&&clear&&run.traffic[1].outer>.95&&run.traffic[1].path>run.traffic[0].path,
+      'pass the lorry on the inside, signal and return to the outer lane');
+  }
+  for(const model of ['minibus','plough']){
+    const bus=model==='minibus',q=w.ring.find(r=>r.bay?.kind===(bus?'bus':'truck')&&r.bay.dir===(bus?-1:1)).bay;
+    const npc={...s.traffic.find(v=>v.model===model),path:q.station-q.dir*64,direction:q.dir,speed:8};
+    const run={...s,season:'winter',town:null,traffic:[npc]};
+    let stopped=false;
+    for(let i=0;i<540;i++){
+      Tract.tick(run,w,.05);
+      if(npc.waiting>0&&npc.speed<.05&&Math.abs(npc.path-q.station)<1.2&&
+         Math.abs(npc.x-(bus?131.2:-17))<.24)stopped=true;
+    }
+    check(stopped&&npc.waiting===0&&(npc.path-q.station)*q.dir>24,'turnout, stop and rejoin '+model);
+  }
+  {
+    // Trace an actual pedestrian from the lake road up all six flights, out
+    // onto the roof and back. A collision box on the landing fails the test.
+    const guest={...s,traffic:[],town:null,player:{x:577,z:748,lift:0}};
+    const p=guest.player;
+    function walkTo(x,z){
+      const dx=x+577-p.x,dz=z+757-p.z,n=Math.ceil(Math.hypot(dx,dz)*7);
+      for(let i=0;i<n;i++){
+        p.x+=dx/n;p.z+=dz/n;
+        check(FleetRules.walkable(guest,w,p.x,p.z),'sanatorium route at '+[p.x,p.z]);
+        Tract.stairs(guest);
+      }
+    }
+    walkTo(0,-5.4);walkTo(12.5,-5.4);
+    for(let n=1;n<=3;n++){
+      walkTo(12.5,5.4);walkTo(16.1,5.4);walkTo(16.1,-5.4);walkTo(12.5,-5.4);
+      check(Math.abs(p.lift-.12-n*3.6)<.01,'stairs to level '+n);
+    }
+    walkTo(-7,-5.4);walkTo(-7,1);walkTo(-7,-5.4);walkTo(12.5,-5.4);
+    for(let n=2;n>=0;n--){
+      walkTo(16.1,-5.4);walkTo(16.1,5.4);walkTo(12.5,5.4);walkTo(12.5,-5.4);
+      check(Math.abs(p.lift-.12-n*3.6)<.01,'stairs down to '+n);
+    }
+    walkTo(0,-5.4);walkTo(0,-8);
+    check(!p.spa&&!p.lift,'leave the main entrance on foot');
+  }
 })();

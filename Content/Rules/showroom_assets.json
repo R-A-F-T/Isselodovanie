@@ -1,0 +1,1155 @@
+{
+  "niva": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_niva_body",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_niva_hood",
+        "pivot": [
+          99.0,
+          0.0,
+          107.3
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_niva_trunk",
+        "pivot": [
+          -136.0,
+          0.0,
+          151.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_niva_door_fl",
+        "pivot": [
+          82.0,
+          -81.0,
+          104.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_niva_window_fl",
+        "pivot": [
+          82.0,
+          -81.0,
+          104.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_niva_door_fr",
+        "pivot": [
+          82.0,
+          81.0,
+          104.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_niva_window_fr",
+        "pivot": [
+          82.0,
+          81.0,
+          104.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_niva_wheel_fl",
+        "pivot": [
+          118.8955,
+          -76.0226,
+          34.3937
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_niva_wheel_fr",
+        "pivot": [
+          118.8955,
+          76.0226,
+          34.3937
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_niva_wheel_rl",
+        "pivot": [
+          -105.2928,
+          -76.0226,
+          34.3937
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_niva_wheel_rr",
+        "pivot": [
+          -105.2928,
+          76.0226,
+          34.3937
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "id": "traffic",
+        "mesh": "SM_niva_traffic",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "axle_f",
+        "mesh": "SM_niva_axle_f",
+        "pivot": [
+          118.8955,
+          0.0,
+          34.3937
+        ]
+      },
+      {
+        "id": "axle_r",
+        "mesh": "SM_niva_axle_r",
+        "pivot": [
+          -105.2928,
+          0.0,
+          34.3937
+        ]
+      }
+    ],
+    "author": {
+      "author": "kuwalol93 (https://sketchfab.com/kuwalol93)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/lada-niva-low-poly-f685db8377ef4979839d7a99d63aeb8f",
+      "title": "Lada Niva Low Poly",
+      "modifications": "Game adaptation: scale and orientation, movable panels, wheel axes, material and cockpit changes, traffic variant."
+    }
+  },
+  "uaz": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_uaz_body",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_uaz_hood",
+        "pivot": [
+          200.0,
+          0.0,
+          133.0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_uaz_trunk",
+        "pivot": [
+          -203.0,
+          0.0,
+          182.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_uaz_door_fl",
+        "pivot": [
+          173.0,
+          -87.0,
+          134.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_uaz_window_fl",
+        "pivot": [
+          173.0,
+          -87.0,
+          134.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_uaz_door_fr",
+        "pivot": [
+          173.0,
+          87.0,
+          134.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_uaz_window_fr",
+        "pivot": [
+          173.0,
+          87.0,
+          134.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_uaz_wheel_fl",
+        "pivot": [
+          118.4354,
+          -72.2329,
+          37.2992
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_uaz_wheel_fr",
+        "pivot": [
+          118.4357,
+          72.5384,
+          37.2992
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_uaz_wheel_rl",
+        "pivot": [
+          -123.7646,
+          -72.2329,
+          37.2992
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_uaz_wheel_rr",
+        "pivot": [
+          -123.7643,
+          72.5384,
+          37.2992
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "id": "traffic",
+        "mesh": "SM_uaz_traffic",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "axle_f",
+        "mesh": "SM_uaz_axle_f",
+        "pivot": [
+          118.4356,
+          0.0,
+          37.2992
+        ]
+      },
+      {
+        "id": "axle_r",
+        "mesh": "SM_uaz_axle_r",
+        "pivot": [
+          -123.7644,
+          0.0,
+          37.2992
+        ]
+      }
+    ],
+    "author": {
+      "author": "Sergey Egelsky (https://sketchfab.com/egelsky)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/uaz-452-4f45aa2e9180437b9687b3d567069ca9",
+      "title": "Uaz 452",
+      "modifications": "Game adaptation: scale and orientation, movable panels, wheel axes, material and cockpit changes, traffic variant."
+    }
+  },
+  "priora": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_priora_body",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_priora_hood",
+        "pivot": [
+          94.0,
+          0.0,
+          90.0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_priora_trunk",
+        "pivot": [
+          -144.0,
+          0.0,
+          94.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_priora_door_fl",
+        "pivot": [
+          84.0,
+          -78.0,
+          89.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_priora_window_fl",
+        "pivot": [
+          84.0,
+          -78.0,
+          89.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_priora_door_fr",
+        "pivot": [
+          84.0,
+          78.0,
+          89.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_priora_window_fr",
+        "pivot": [
+          84.0,
+          78.0,
+          89.0
+        ]
+      },
+      {
+        "id": "door_rl",
+        "mesh": "SM_priora_door_rl",
+        "pivot": [
+          -28.0,
+          -80.0,
+          90.0
+        ]
+      },
+      {
+        "id": "window_rl",
+        "mesh": "SM_priora_window_rl",
+        "pivot": [
+          -28.0,
+          -80.0,
+          90.0
+        ]
+      },
+      {
+        "id": "door_rr",
+        "mesh": "SM_priora_door_rr",
+        "pivot": [
+          -28.0,
+          80.0,
+          90.0
+        ]
+      },
+      {
+        "id": "window_rr",
+        "mesh": "SM_priora_window_rr",
+        "pivot": [
+          -28.0,
+          80.0,
+          90.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_priora_wheel_fl",
+        "pivot": [
+          128.5236,
+          -67.8239,
+          31.2119
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_priora_wheel_fr",
+        "pivot": [
+          129.0991,
+          67.1817,
+          31.2119
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_priora_wheel_rl",
+        "pivot": [
+          -133.6119,
+          -67.663,
+          31.2119
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_priora_wheel_rr",
+        "pivot": [
+          -133.029,
+          69.0791,
+          31.2119
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "id": "traffic",
+        "mesh": "SM_priora_traffic",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "axle_f",
+        "mesh": "SM_priora_axle_f",
+        "pivot": [
+          128.8114,
+          0.0,
+          31.2119
+        ]
+      },
+      {
+        "id": "axle_r",
+        "mesh": "SM_priora_axle_r",
+        "pivot": [
+          -133.3205,
+          0.0,
+          31.2119
+        ]
+      }
+    ],
+    "author": {
+      "author": "EREMA_GEP (https://sketchfab.com/EREMA_GEP)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/lada-priora-vaz-2170-4c67aa9408564f989460878c374dcb0f",
+      "title": "LADA Priora VAZ-2170",
+      "modifications": "Game adaptation: scale and orientation, movable panels, wheel axes, material and cockpit changes, traffic variant."
+    }
+  },
+  "bmw": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_bmw_body",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_bmw_hood",
+        "pivot": [
+          89.0,
+          0.0,
+          88.0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_bmw_trunk",
+        "pivot": [
+          -161.0,
+          0.0,
+          93.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_bmw_door_fl",
+        "pivot": [
+          67.0,
+          -84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_bmw_window_fl",
+        "pivot": [
+          67.0,
+          -84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_bmw_door_fr",
+        "pivot": [
+          67.0,
+          84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_bmw_window_fr",
+        "pivot": [
+          67.0,
+          84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "door_rl",
+        "mesh": "SM_bmw_door_rl",
+        "pivot": [
+          -39.0,
+          -84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "window_rl",
+        "mesh": "SM_bmw_window_rl",
+        "pivot": [
+          -39.0,
+          -84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "door_rr",
+        "mesh": "SM_bmw_door_rr",
+        "pivot": [
+          -39.0,
+          84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "window_rr",
+        "mesh": "SM_bmw_window_rr",
+        "pivot": [
+          -39.0,
+          84.0,
+          87.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_bmw_wheel_fl",
+        "pivot": [
+          140.695,
+          -64.8931,
+          33.1687
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_bmw_wheel_fr",
+        "pivot": [
+          140.695,
+          64.8935,
+          33.1687
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_bmw_wheel_rl",
+        "pivot": [
+          -138.1982,
+          -64.8931,
+          33.1687
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_bmw_wheel_rr",
+        "pivot": [
+          -138.1982,
+          64.8935,
+          33.1687
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "id": "traffic",
+        "mesh": "SM_bmw_traffic",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "axle_f",
+        "mesh": "SM_bmw_axle_f",
+        "pivot": [
+          140.695,
+          0.0,
+          33.1687
+        ]
+      },
+      {
+        "id": "axle_r",
+        "mesh": "SM_bmw_axle_r",
+        "pivot": [
+          -138.1982,
+          0.0,
+          33.1687
+        ]
+      }
+    ],
+    "author": {
+      "author": "JPepe (https://sketchfab.com/jpepe)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/bmw-e34-unturned-ii-styled-22e242704012484ca4c7210535218255",
+      "title": "BMW E34 \"Unturned II styled\"",
+      "modifications": "Game adaptation: scale and orientation, movable panels, wheel axes, material and cockpit changes, traffic variant."
+    }
+  },
+  "mark2": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_mark2_body",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_mark2_hood",
+        "pivot": [
+          110.0,
+          0.0,
+          97.0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_mark2_trunk",
+        "pivot": [
+          -177.0,
+          0.0,
+          101.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_mark2_door_fl",
+        "pivot": [
+          89.0,
+          -80.0,
+          92.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_mark2_window_fl",
+        "pivot": [
+          89.0,
+          -80.0,
+          92.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_mark2_door_fr",
+        "pivot": [
+          89.0,
+          80.0,
+          92.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_mark2_window_fr",
+        "pivot": [
+          89.0,
+          80.0,
+          92.0
+        ]
+      },
+      {
+        "id": "door_rl",
+        "mesh": "SM_mark2_door_rl",
+        "pivot": [
+          -21.0,
+          -79.0,
+          94.0
+        ]
+      },
+      {
+        "id": "window_rl",
+        "mesh": "SM_mark2_window_rl",
+        "pivot": [
+          -21.0,
+          -79.0,
+          94.0
+        ]
+      },
+      {
+        "id": "door_rr",
+        "mesh": "SM_mark2_door_rr",
+        "pivot": [
+          -21.0,
+          79.0,
+          94.0
+        ]
+      },
+      {
+        "id": "window_rr",
+        "mesh": "SM_mark2_window_rr",
+        "pivot": [
+          -21.0,
+          79.0,
+          94.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_mark2_wheel_fl",
+        "pivot": [
+          151.8021,
+          -76.8008,
+          32.5568
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_mark2_wheel_fr",
+        "pivot": [
+          151.8021,
+          76.8008,
+          32.5568
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_mark2_wheel_rl",
+        "pivot": [
+          -124.25,
+          -76.8008,
+          32.5568
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_mark2_wheel_rr",
+        "pivot": [
+          -124.25,
+          76.8008,
+          32.5568
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "id": "traffic",
+        "mesh": "SM_mark2_traffic",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "axle_f",
+        "mesh": "SM_mark2_axle_f",
+        "pivot": [
+          151.8021,
+          0.0,
+          32.5568
+        ]
+      },
+      {
+        "id": "axle_r",
+        "mesh": "SM_mark2_axle_r",
+        "pivot": [
+          -124.25,
+          0.0,
+          32.5568
+        ]
+      }
+    ],
+    "author": {
+      "author": "own.guest (https://sketchfab.com/own.guest)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/toyota-mark-ii-jzx100-383483429d0e43378b7e049804b08fc4",
+      "title": "Toyota Mark II Jzx100",
+      "modifications": "Game adaptation: scale and orientation, movable panels, wheel axes, material and cockpit changes, traffic variant."
+    }
+  },
+  "vaz2109": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_vaz2109_body",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_vaz2109_hood",
+        "pivot": [
+          83.0,
+          0.0,
+          91.0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_vaz2109_trunk",
+        "pivot": [
+          -116.0,
+          0.0,
+          137.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_vaz2109_door_fl",
+        "pivot": [
+          78.0,
+          -76.0,
+          87.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_vaz2109_window_fl",
+        "pivot": [
+          78.0,
+          -76.0,
+          87.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_vaz2109_door_fr",
+        "pivot": [
+          78.0,
+          76.0,
+          87.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_vaz2109_window_fr",
+        "pivot": [
+          78.0,
+          76.0,
+          87.0
+        ]
+      },
+      {
+        "id": "door_rl",
+        "mesh": "SM_vaz2109_door_rl",
+        "pivot": [
+          -26.0,
+          -76.0,
+          90.0
+        ]
+      },
+      {
+        "id": "window_rl",
+        "mesh": "SM_vaz2109_window_rl",
+        "pivot": [
+          -26.0,
+          -76.0,
+          90.0
+        ]
+      },
+      {
+        "id": "door_rr",
+        "mesh": "SM_vaz2109_door_rr",
+        "pivot": [
+          -26.0,
+          76.0,
+          90.0
+        ]
+      },
+      {
+        "id": "window_rr",
+        "mesh": "SM_vaz2109_window_rr",
+        "pivot": [
+          -26.0,
+          76.0,
+          90.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_vaz2109_wheel_fl",
+        "pivot": [
+          128.8176,
+          -73.0315,
+          31.4693
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_vaz2109_wheel_fr",
+        "pivot": [
+          128.8176,
+          73.0315,
+          31.4693
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_vaz2109_wheel_rl",
+        "pivot": [
+          -128.2087,
+          -73.0315,
+          31.4693
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_vaz2109_wheel_rr",
+        "pivot": [
+          -128.2087,
+          73.0315,
+          31.4693
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "id": "traffic",
+        "mesh": "SM_vaz2109_traffic",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "axle_f",
+        "mesh": "SM_vaz2109_axle_f",
+        "pivot": [
+          128.8176,
+          0.0,
+          31.4693
+        ]
+      },
+      {
+        "id": "axle_r",
+        "mesh": "SM_vaz2109_axle_r",
+        "pivot": [
+          -128.2087,
+          0.0,
+          31.4693
+        ]
+      }
+    ],
+    "author": {
+      "author": "Broniev (https://sketchfab.com/Broniev.Maxim)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/lada-samara-618faa96c84b41ccab437ae32e78e327",
+      "title": "Lada Samara",
+      "modifications": "Game adaptation: scale and orientation, movable panels, wheel axes, material and cockpit changes, traffic variant."
+    }
+  },
+  "vaz2114": {
+    "parts": [
+      {
+        "id": "body",
+        "mesh": "SM_vaz2114_body",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "hood",
+        "mesh": "SM_vaz2114_hood",
+        "pivot": [
+          85.0,
+          0.0,
+          92.0
+        ]
+      },
+      {
+        "id": "trunk",
+        "mesh": "SM_vaz2114_trunk",
+        "pivot": [
+          -119.0,
+          0.0,
+          138.0
+        ]
+      },
+      {
+        "id": "door_fl",
+        "mesh": "SM_vaz2114_door_fl",
+        "pivot": [
+          80.0,
+          -76.0,
+          89.0
+        ]
+      },
+      {
+        "id": "window_fl",
+        "mesh": "SM_vaz2114_window_fl",
+        "pivot": [
+          80.0,
+          -76.0,
+          89.0
+        ]
+      },
+      {
+        "id": "door_fr",
+        "mesh": "SM_vaz2114_door_fr",
+        "pivot": [
+          80.0,
+          76.0,
+          89.0
+        ]
+      },
+      {
+        "id": "window_fr",
+        "mesh": "SM_vaz2114_window_fr",
+        "pivot": [
+          80.0,
+          76.0,
+          89.0
+        ]
+      },
+      {
+        "id": "door_rl",
+        "mesh": "SM_vaz2114_door_rl",
+        "pivot": [
+          -27.0,
+          -76.0,
+          91.0
+        ]
+      },
+      {
+        "id": "window_rl",
+        "mesh": "SM_vaz2114_window_rl",
+        "pivot": [
+          -27.0,
+          -76.0,
+          91.0
+        ]
+      },
+      {
+        "id": "door_rr",
+        "mesh": "SM_vaz2114_door_rr",
+        "pivot": [
+          -27.0,
+          76.0,
+          91.0
+        ]
+      },
+      {
+        "id": "window_rr",
+        "mesh": "SM_vaz2114_window_rr",
+        "pivot": [
+          -27.0,
+          76.0,
+          91.0
+        ]
+      },
+      {
+        "id": "wheel_fl",
+        "mesh": "SM_vaz2114_wheel_fl",
+        "pivot": [
+          130.201,
+          -73.4741,
+          31.1865
+        ]
+      },
+      {
+        "id": "wheel_fr",
+        "mesh": "SM_vaz2114_wheel_fr",
+        "pivot": [
+          130.201,
+          73.4741,
+          31.1865
+        ]
+      },
+      {
+        "id": "wheel_rl",
+        "mesh": "SM_vaz2114_wheel_rl",
+        "pivot": [
+          -131.398,
+          -73.4741,
+          31.6941
+        ]
+      },
+      {
+        "id": "wheel_rr",
+        "mesh": "SM_vaz2114_wheel_rr",
+        "pivot": [
+          -131.398,
+          73.4741,
+          31.6941
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "id": "traffic",
+        "mesh": "SM_vaz2114_traffic",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "axle_f",
+        "mesh": "SM_vaz2114_axle_f",
+        "pivot": [
+          130.201,
+          0.0,
+          31.1865
+        ]
+      },
+      {
+        "id": "axle_r",
+        "mesh": "SM_vaz2114_axle_r",
+        "pivot": [
+          -131.398,
+          0.0,
+          31.6941
+        ]
+      }
+    ],
+    "author": {
+      "author": "Broniev (https://sketchfab.com/Broniev.Maxim)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/lada-samara-618faa96c84b41ccab437ae32e78e327",
+      "title": "Lada Samara",
+      "modifications": "Game adaptation: scale and orientation, movable panels, wheel axes, material and cockpit changes, traffic variant. Modified into a 2114-inspired hatchback."
+    }
+  }
+}

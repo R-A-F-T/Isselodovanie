@@ -1,3 +1,4 @@
+#include "AlderCity.inl"
 // Service 7, Мостовая 7 and the old market square. Building shells have
 // genuine openings. Loose interior pieces share a short cull distance.
 UProceduralMeshComponent *FlatScreen[2]={},*FlatDoor=nullptr,*TownBus=nullptr,*TownBusDoor=nullptr;
@@ -5,6 +6,7 @@ UProceduralMeshComponent *TownTractor=nullptr,*TownCattle[2]={},*TownBreakdown=n
 UPointLightComponent *FlatLight=nullptr,*ShopLight=nullptr,*HallLight=nullptr,*KitchenLight=nullptr;
 UProceduralMeshComponent *TownAxles[2][2]={},*TownHooves[2][4]={};
 void ResetTown(){
+    ClearCity();
     FlatScreen[0]=FlatScreen[1]=FlatDoor=TownBus=TownBusDoor=nullptr;
     TownTractor=TownCattle[0]=TownCattle[1]=TownBreakdown=nullptr;
     FlatLight=ShopLight=HallLight=KitchenLight=nullptr;
@@ -37,9 +39,10 @@ bool TownPaving(double X,double Y,double M)const{
     auto Blocked=[&](double A,double B,double W,double D){
         return FMath::Abs(X-A)<W*.5+M&&FMath::Abs(Y-B)<D*.5+M;
     };
-    return Blocked(168,-94,65,78)||Blocked(162,-52,65,11)||Blocked(23,61,64,5)||
+    return Blocked(368,-39,278,206)||Blocked(-103,-60,125,200)||Blocked(-367,-425,108,58)||
+        Blocked(190,40,90,25)||Blocked(168,-94,65,78)||Blocked(162,-52,65,11)||Blocked(23,61,64,5)||
         Blocked(-19,73,34,4)||Blocked(-14,62,31,5)||Blocked(79,43,82,9)||
-        Blocked(-1589,269,8,216)||Blocked(-500,219,10,26)||Blocked(8,485,5,64)||
+        Blocked(-1589,269,8,216)||Blocked(-500,219,10,26)||Blocked(8,438,5,46)||
         Blocked(-416,1010,98,12)||Blocked(216,-29,36,22);
 }
 UPointLightComponent* TownInteriorLight(FVector P,float Power=48.f,float Radius=650.f){
@@ -106,7 +109,7 @@ void Apartment(FBatch& B,FBatch& Windows,FVector P){
         Box(Zinc,-1.02+I*.061,4.641,1.34+.055*J,.046,.017,.041,Trim);
     Box(Glass,-1.02,4.647,1.586,.164,.017,.052,0x5FBC80);
     Box(Oxide,1.59,4.62,2.23,1.44,.11,.56,0x285783);
-    Inscription(TEXT("МОСТОВАЯ   7"),P+FVector(1.59,4.69,2.23),FRotator(0,180,0),16);
+    StreetType(B,TEXT("МОСТОВАЯ  7"),P+FVector(1.59,4.69,2.23),1.31,.154,1.,Trim);
     Box(Concrete,0,2.25,.045,4.,4.5,.15,0x878478);
     for(double S:{-1.,1.})Box(Oxide,1.97*S,2.25,.82,.08,4.5,1.56,Paint);
     for(int I=0;I<4;I++)for(int J=0;J<3;J++){
@@ -150,6 +153,64 @@ void Apartment(FBatch& B,FBatch& Windows,FVector P){
     Cabinet(Board,4.48,1.4,.33,.72,1.69,.56,0x71503A);
     Cabinet(Canvas,4.45,1.4,1.04,.55,1.28,.85,0x303133);
     Cabinet(Glass,4.16,1.4,1.04,.04,1.12,.68,0x192423);
+    // Scuffed desk and a working CRT. Coordinates match the two separate
+    // use zones so toggling the radio never powers the computer.
+    Cabinet(Board,2.7,-3.912,.768,3.719,.761,.076,0x76513A);
+    for(double X:{.908,2.503,4.479})Cabinet(Board,X,-3.928,.376,.071,.73,.752,0x6B4E39);
+    Cabinet(Oxide,3.46,-3.984,.856,.369,.283,.106,0xB9BDB0);
+    Cabinet(Oxide,3.46,-4.,1.126,.598,.506,.502,0xCCC8B7);
+    Cabinet(Zinc,3.46,-3.746,1.136,.536,.059,.399,0x85857C);
+    Cabinet(Glass,3.46,-3.713,1.136,.491,.024,.366,0x21343B);
+    Cabinet(Oxide,4.167,-3.989,1.111,.271,.511,.612,0xC5C6B9);
+    for(int I=0;I<3;I++)Cabinet(Rust,4.167,-3.724,1.354-I*.065,.224,.017,.024,0x4B504D);
+    for(int I=0;I<8;I++)Cabinet(Zinc,4.167,-3.724,.877+I*.026,.209,.017,.014,0x868B81);
+    Cabinet(Zinc,3.457,-3.572,.827,.579,.157,.046,0xC7BFA6);
+    for(int I=0;I<14;I++)for(int J=0;J<4;J++)
+        Cabinet(Paper,3.201+.039*I,-3.62+.034*J,.857,.032,.029,.012,I==0||I==13?0x787570:Trim);
+    Room.Blob(Zinc,P+FVector(3.877,-3.59,F+.835),{.049,.081,.041},Ink(Trim),9,5,.013);
+    FBatch Desktop;
+    Desktop.Box(Glass,P+FVector(3.46,-3.694,F+1.136),{.479,.012,.357},Ink(0x235679));
+    Desktop.Box(Glass,P+FVector(3.489,-3.682,F+1.152),{.299,.009,.205},Ink(0x163850));
+    Desktop.Box(Glass,P+FVector(3.489,-3.675,F+1.239),{.291,.008,.021},Ink(0x73949F));
+    for(int J=0;J<5;J++){
+        Desktop.Box(Glass,P+FVector(3.375,-3.674,F+1.208-.024*J),{.04,.008,.008},Ink(0x76CE96));
+        Desktop.Box(Glass,P+FVector(3.457,-3.674,F+1.208-.024*J),{.1-.018*(J%3),.008,.008},Ink(0xEBECBE));
+    }
+    Desktop.Box(Glass,P+FVector(3.46,-3.684,F+.981),{.479,.012,.029},Ink(0xABC3BD));
+    Desktop.Box(Glass,P+FVector(4.229,-3.716,F+1.092),{.026,.018,.02},Ink(0x6DE774));
+    Monitor=CityLightMesh(Desktop,5100.f);
+    Cabinet(Oxide,1.409,-4.,1.024,.916,.317,.428,0x383B3C);
+    for(double X:{1.118,1.695}){
+        const auto Speaker=P+FVector(X,-3.839,F+.993);
+        Room.Rod(Oxide,Speaker,Speaker+FVector(0,.026,0),.137,.132,14,Ink(0x898A7D));
+        Room.Rod(Canvas,Speaker+FVector(0,.027,0),Speaker+FVector(0,.042,0),.108,.099,13,Ink(0x181B20));
+        Room.Rod(Zinc,Speaker+FVector(0,.04,0),Speaker+FVector(0,.057,0),.041,.033,10,Ink(0x717875));
+    }
+    Cabinet(Glass,1.408,-3.836,.973,.278,.043,.168,0x151E20);
+    for(double X:{1.342,1.474})Room.Rod(Zinc,P+FVector(X,-3.807,F+.975),P+FVector(X,-3.791,F+.975),.04,.04,9,Ink(Trim));
+    Cabinet(Glass,1.408,-3.835,1.167,.652,.044,.061,0x322B23);
+    Room.Rod(Zinc,P+FVector(1.799,-4.009,F+1.235),P+FVector(2.31,-4.103,F+1.698),.007,.004,6,Ink(Trim));
+    for(int J=0;J<6;J++)Cabinet(Zinc,1.29+.048*J,-3.859,1.248,.041,.067,.03,0xC5C5C0);
+    FBatch Dial;
+    Dial.Box(Glass,P+FVector(1.408,-3.81,F+1.167),{.611,.012,.045},Ink(0xDFA348));
+    for(int J=0;J<24;J++)Dial.Box(Glass,P+FVector(1.126+.024*J,-3.795,F+1.172),{.005,.009,J%3?.014:.029},Ink(Trim));
+    RadioDial=CityLightMesh(Dial,4400.f);
+    // Carpet hung on the partition over the sofa, with individually cut
+    // diamonds, contrasting borders and a row of short cotton tassels.
+    Cabinet(Canvas,-1.207,1.713,1.77,.034,3.309,1.402,0x833732);
+    for(double K:{-1.,1.}){
+        Cabinet(Canvas,-1.176,1.713,1.77+.582*K,.018,3.181,.05,0xD5AD72);
+        Cabinet(Canvas,-1.176,1.713+1.537*K,1.77,.018,.05,1.361,0xD5AD72);
+    }
+    for(int I=-2;I<=2;I++)for(int J=0;J<3;J++){
+        const auto Q=P+FVector(-1.154+J*.007,1.713+I*.584,F+1.77);
+        const auto A=FVector(0,.272-J*.077,0),V=Lift(.516-J*.133);
+        Room.Quad(Canvas,Q-A,Q+V,Q+A,Q-V,{1,0,0},Ink(J==0?0xBD8A4F:J==1?0x2F484D:0xEFCA91));
+    }
+    for(int I=0;I<32;I++)Cabinet(Canvas,-1.188,.143+.1*I,1.039,.018,.023,.091,Trim);
+    Cabinet(Paper,.777,-4.267,1.347,.151,.046,.16,Trim);
+    Cabinet(Oxide,.777,-4.236,1.348,.092,.029,.107,0xB8B8A7);
+    Notices(Room,P+FVector(-1.665,4.63,1.876),1.);
     for(int J=0;J<2;J++){
         FBatch Picture;
         auto Pixel=[&](double X,double Y,double Z,double W,double H,uint32 Tint){
@@ -270,6 +331,7 @@ void MarketHall(){
     ShopLight=TownInteriorLight(P+Lift(3.21));
 }
 void BuildTown(){
+    BuildCity();NightStand();NightStand(true);
     MarketHall();
     // The market forecourt connects the crossing, bakery and arcade. Keep
     // furniture out of the doorway and off the shoppers' return routes.
@@ -302,10 +364,18 @@ void BuildTown(){
         for(int I=0;I<N;I++){
             const double A=Length*I/N+.012,D=Length*(I+1)/N-.012;
             const double Sag=I%7==3?.027:.0;
-            const double H=.071-Sag,Chip=I%6==2?.18:.02;
+            bool Ramp=false;
+            for(const auto& Crossing:Crosswalks){
+                if(Crossing.Horizontal==Vertical)continue;
+                const double Along=Vertical?Crossing.Y-Y:Crossing.X-X;
+                const double Away=Vertical?Crossing.X-X:Crossing.Y-Y;
+                if(FMath::Abs(Away)<7.8&&Along>A-1.6&&Along<D+1.6){Ramp=true;break;}
+            }
+            const double H=Ramp?.039:.071-Sag,Chip=I%6==2?.18:.02;
             const auto Shade=Ink(I%3?0xA6A193:0x9E9B8B);
             PavingMesh.Quad(Concrete,At(A,-.98,H),At(D,-.98,H),At(D,.98-Chip,H),At(A,.98,H),FVector::UpVector,Shade);
-            const auto C=At((D+A)*.5,Edge*1.01,.054);
+            if(Ramp)continue;
+            const auto C=At((D+A)*.5,Edge*1.01,.034+.011*(I%4));
             PavingMesh.Box(Concrete,C,Vertical?FVector(.17,D-A,.18):FVector(D-A,.17,.18),Ink(0xBCB4A4));
             if(I%5==1){
                 const auto Q=At(A+.71,.17,H+.006);
@@ -327,7 +397,32 @@ void BuildTown(){
         PavingMesh.Box(Concrete,Foot(X,Y,.036),{1.193,1.042,.059},Ink((I+K)%3?0xA89C89:0xAA7D69));
     }
     Sidewalk(208,-31,20,false,-1);
-    for(double X:{151.,171.})for(int I=0;I<8;I++){
+    Sidewalk(143,-50.32,49,false,-1);
+    Sidewalk(205.13,-124,60,true,-1);
+    for(double K:{-1.,1.}){
+        Sidewalk(241.8,-56+K*6.37,55.,false,-K);
+        Sidewalk(311.4,-56+K*6.37,43.72,false,-K);
+        Sidewalk(368.1,-56+K*6.37,44.22,false,-K);
+        Sidewalk(242.9,5+K*6.35,54.3,false,-K);
+        Sidewalk(311.2,5+K*6.17,101.4,false,-K);
+        Sidewalk(304+K*6.39,-124.9,61.7,true,-K);
+        Sidewalk(304+K*6.39,-48.7,46.6,true,-K);
+        Sidewalk(236+K*6.18,-48.7,46.6,true,-K);
+        Sidewalk(124+K*6.35,-42.,40.2,true,-K);
+        Sidewalk(124+K*6.35,19.,17.2,true,-K);
+        Sidewalk(K*6.28,141.,32.,true,-K);
+    }
+    Sidewalk(154,49.94,74.9,false,1);
+    Sidewalk(243,50.78,54.9,false,1);
+    Sidewalk(245,-23,48.2,false,-1);
+    Sidewalk(316,-25.1,41.1,false,-1);
+    for(double X:{333.,391.}){
+        Sidewalk(X-18.,-108.65,36.,false,-1);
+        Sidewalk(X-18.,-82.91,36.,false,1);
+    }
+    Sidewalk(-407.,-426.56,69.1,false,1);
+    Sidewalk(-392.,-447.78,49.9,false,-1);
+    for(double X:{151.})for(int I=0;I<8;I++){
         const double Y=-58.99+I*.84;
         PavingMesh.Box(Paper,Foot(X,Y,RoadHeight(X,Y)+.021),{2.81,.42,.015},Ink(I%2?0xDFD8BC:0xE4C675));
     }
@@ -359,7 +454,7 @@ void TownWheels(USceneComponent* Parent,bool Coach){
         FBatch Wheel;
         const double R=Coach?.405:Axle?.77:.42;
         const double Y=Coach?(Axle?1.85:-1.82):(Axle?1.21:-1.39);
-        const double Outer=Coach?1.12:1.05;
+        const double Outer=Coach?1.19:1.05;
         for(double S:{-1.,1.}){
             Wheel.Rod(Rust,{S*(Coach?.81:.67),0,0},{S*Outer,0,0},R,R,18,Rubber);
             Wheel.Rod(Zinc,{S*Outer,0,0},{S*(Outer+.02),0,0},R*.65,R*.65,16,Steel);
@@ -368,7 +463,23 @@ void TownWheels(USceneComponent* Parent,bool Coach){
                 const auto Q=FVector(S*(Outer+.018),.51*R*FMath::Cos(J*PI/4.),.51*R*FMath::Sin(J*PI/4.));
                 Wheel.Rod(Zinc,Q,Q+FVector(S*.014,0,0),.029,.029,6,Rubber);
             }
-            if(Coach)continue;
+            if(Coach){
+                // Rounded shoulder, tyre bead and wheel nuts. Treads rotate
+                // with the axle, at the same rolling radius as the bus.
+                const double Z=S*(Outer+.007);
+                Wheel.Rod(Rust,{Z,0,0},{Z+S*.012,0,0},R*.9,R*.85,20,Ink(0x33363A));
+                Wheel.Rod(Zinc,{Z+S*.013,0,0},{Z+S*.027,0,0},R*.59,R*.57,18,Steel);
+                for(int I=0;I<8;I++){
+                    const auto Q=FVector(S*(Outer+.038),.27*R*FMath::Cos(I*PI/4.),.27*R*FMath::Sin(I*PI/4.));
+                    Wheel.Rod(Zinc,Q,Q+FVector(S*.02,0,0),.017,.017,6,Steel);
+                }
+                for(int I=0;I<27;I++){
+                    const double A=PI*2.*I/27.;
+                    Wheel.Rod(Rust,{S*.89,(R-.011)*FMath::Cos(A),(R-.011)*FMath::Sin(A)},
+                          {S*1.17,(R-.01)*FMath::Cos(A+.097),(R-.01)*FMath::Sin(A+.097)},.022,.022,4,Ink(0x343536));
+                }
+                continue;
+            }
             for(int I=0;I<16;I++){
                 const double Angle=PI*I/8;
                 Wheel.Rod(Rust,{S*.694,R*FMath::Cos(Angle),R*FMath::Sin(Angle)},
@@ -509,9 +620,11 @@ void UpdateTown(const JPtr& State){
     auto Show=[](USceneComponent* Part,bool Visible){
         if(Part&&Part->IsVisible()!=Visible)Part->SetVisibility(Visible,true);
     };
-    Show(FlatLight,Near(24.,54.,19.));Show(ShopLight,Near(156.,-77.,22.));
+    UpdateCity(State);
+    const bool Powered=Flag(TownState,TEXT("light"));
+    Show(FlatLight,Powered&&Near(24.,54.,19.));Show(ShopLight,Near(156.,-77.,22.));
     const auto Interior=Str(Avatar,TEXT("flat"));
-    Show(KitchenLight,Interior==TEXT("room"));Show(HallLight,Interior==TEXT("hall"));
+    Show(KitchenLight,Powered&&Interior==TEXT("room"));Show(HallLight,Interior==TEXT("hall"));
     for(int J=0;J<2;J++)Show(FlatScreen[J],Flag(TownState,TEXT("tv"))&&Num(TownState,TEXT("channel"))==J);
     if(FlatDoor)FlatDoor->SetRelativeRotation(FRotator(0,Flag(TownState,TEXT("fridge"))?-102:0,0));
     bool HasBus=false,HasTractor=false,HasCar=false;

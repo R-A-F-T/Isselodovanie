@@ -3,6 +3,7 @@
 static constexpr int RoadBins=60;
 TArray<int> RoadGrid[RoadBins*RoadBins];
 TArray<double> RoadStations;
+TArray<FVector2D> DualApproach;
 static int RoadCell(double X){
     return FMath::Max(0,FMath::Min(RoadBins-1,RoadBins/2+FMath::FloorToInt(X/64.)));
 }
@@ -11,16 +12,29 @@ const TArray<int>& NearbyRoads(double X,double Y)const{
 }
 void IndexRoads(){
     for(auto& Bucket:RoadGrid)Bucket.Reset();
-    RoadStations.Reset();
+    RoadStations.Reset();DualApproach.Reset();
     double Run=0.;
     for(int I=0;I<Roads.Num();++I){
         const auto& R=Roads[I];
         RoadStations.Add(Run);
+        DualApproach.Add(FVector2D(0.,0.));
         if(R.Ring)Run+=(R.B-R.A).Size();
         const int X0=RoadCell(FMath::Min(R.A.X,R.B.X)-16.),X1=RoadCell(FMath::Max(R.A.X,R.B.X)+16.);
         const int Y0=RoadCell(FMath::Min(R.A.Y,R.B.Y)-16.),Y1=RoadCell(FMath::Max(R.A.Y,R.B.Y)+16.);
         for(int X=X0;X<=X1;++X)for(int Y=Y0;Y<=Y1;++Y)RoadGrid[X*RoadBins+Y].Add(I);
     }
+    // Distances measured in asphalt metres, identical to the AI's back/ahead.
+    double Before=0.,After=0.;
+    for(int I=0;I<Roads.Num();++I){
+        const int J=Roads.Num()-1-I;
+        DualApproach[I].X=Before;DualApproach[J].Y=After;
+        Before=Roads[I].W==16.?Before+(Roads[I].B-Roads[I].A).Size():0.;
+        After=Roads[J].W==16.?After+(Roads[J].B-Roads[J].A).Size():0.;
+    }
+}
+double ExtraLane(int I,double S,double Length)const{
+    if(Roads[I].W!=16.)return 0.;
+    return 3.6*Ease(0.,42.,FMath::Min(DualApproach[I].X+S,DualApproach[I].Y+Length-S));
 }
 struct FRoadScar {
     double Along,Side,Length,Width,Rise;
@@ -34,12 +48,12 @@ static FRoadScar Scar(double S){
     const int I=FMath::FloorToInt(S/69.);
     const bool Patch=I%4==0,Heave=I%4==1;
     return {I*69.+24.+9.*FMath::Sin(I*1.83),(I%2?-1.:1.)*(I%3?2.45:1.12),
-            Patch?1.8:Heave?1.55:.88,Patch?.91:Heave?1.3:.66,Patch?.023:Heave?.042:-.054};
+            Patch?2.16:Heave?1.86:1.04,Patch?1.04:Heave?1.50:.80,Patch?.035:Heave?.075:-.089};
 }
 static bool DragStrip(const FRoad& R){
     return R.W==14.&&R.A.Y== -148.&&R.B.Y== -148.;
 }
-static double RoadProfile(const FRoad& R,double S,double L,double X,double Y){
+static double RoadProfile(const FRoad& R,double S,double L,double X,double Y,double Extra){
     const double D=FMath::Abs(L);
     if(DragStrip(R))return .058;
     if(R.W<9.){
@@ -50,10 +64,12 @@ static double RoadProfile(const FRoad& R,double S,double L,double X,double Y){
         return (.066+Rattle-Rut)*Ease(R.W*.39+.24,R.W*.39-.19,D);
     }
     const double Ripple=.009*FMath::Sin(X*.39+Y*.64)+.005*FMath::Cos(X*.72-Y*.38);
-    const double Crown=(R.Ring?.134:.103)-.016*FMath::Min(D,3.6);
+    const double Crown=(R.Ring?.17:.103)-.016*FMath::Min(D,3.6);
     const FRoadScar Fault=Scar(S);
     const double Damage=R.Ring?Fault.Rise*FMath::Square(FMath::Max(0.,1.-Fault.Extent(S,L))):0.;
-    return (Crown+Ripple+Damage)*Ease(5.36,3.59,D);
+    const bool BridgeDeck=R.A.X== -520.&&R.A.Y==740.;
+    const double Deck=BridgeDeck?FMath::Max(0.,KamenkaDeck-SurfaceHeight(X,Y))*Ease(39.,23.,FMath::Abs(Y-804.)):0.;
+    return (Crown+Ripple+Damage)*Ease(5.36+Extra,3.59+Extra,D)+Deck*Ease(5.36,4.24,D);
 }
 double RoadHeight(double X,double Y)const{
     if(X>=35.&&X<=43.&&Y>=-53.&&Y<=-29.)return 0.;
@@ -65,7 +81,7 @@ double RoadHeight(double X,double Y)const{
             if(X>=R.A.X&&X<=R.B.X&&FMath::Abs(Y-R.A.Y)<=7.)return .058;
             continue;
         }
-        const double Width=R.W>=9.?5.36:R.W*.39+.24;
+        const double Width=R.W==16.?8.96:R.W>=9.?5.36:R.W*.39+.24;
         const FVector2D V=R.B-R.A;
         const double Length=V.Size();
         if(Length<.001)continue;
@@ -73,7 +89,7 @@ double RoadHeight(double X,double Y)const{
         const double S=FMath::Clamp(FVector2D::DotProduct(Q-R.A,Dir),0.,Length);
         const FVector2D Delta=Q-R.A-Dir*S;
         const double D=Delta.Size();
-        if(D<Width)Height=FMath::Max(Height,RoadProfile(R,RoadStations[I]+S,Dir.X*Delta.Y<Dir.Y*Delta.X?-D:D,X,Y));
+        if(D<Width)Height=FMath::Max(Height,RoadProfile(R,RoadStations[I]+S,Dir.X*Delta.Y<Dir.Y*Delta.X?-D:D,X,Y,ExtraLane(I,S,Length)));
     }
     return Height;
 }
@@ -102,16 +118,17 @@ void RoadWater(bool Raining,double Elapsed){
         for(auto* Pool:WetVerge[Tier])if(IsValid(Pool)&&Show!=Pool->IsVisible())Pool->SetVisibility(Show);
     }
 }
+#include "AlderTractSigns.inl"
 void TractRoads(){
-    BuildRail();RoadsideLakes();CountryGroves();RuralDistrict();BuildCrownPool();
-    FBatch Road,Verge,Wet;
+    BuildRail();Kamenka();Infirmary();RoadsideLakes();CountryGroves();RuralDistrict();BuildCrownPool();
+    FBatch Road,Verge,Wet,RoutedSnow;
     FRandomStream Random(Seed^0x3801CF20),Wear(Seed^0x18682);
     LastPylon=FVector::ZeroVector;
     const int First=Roads.IndexOfByPredicate([](const FRoad& R){return R.Ring;});
     int Last=Roads.Num()-1;
     while(Last>=0&&!Roads[Last].Ring)--Last;
     int Marker=0,Section=0;
-    double BatchLength=0,NextMarker=10.;
+    double BatchLength=0,NextMarker=10.,NextKm=1000.;
     auto Flush=[&](){
         if(BatchLength<=0)return;
         auto* Strip=Emit(Road);Strip->SetCastShadow(false);Strip->SetCullDistance(119000.f);
@@ -119,6 +136,11 @@ void TractRoads(){
            !Verge.Sections[Pine].I.IsEmpty()||!Verge.Sections[Reeds].I.IsEmpty()){
             auto* Mesh=Emit(Verge);Mesh->SetCullDistance(45400.f);Mesh->SetCastShadow(false);
             if(!Verge.Sections[Alder].I.IsEmpty())BirchGroves.Add(Mesh);
+        }
+        if(!RoutedSnow.Sections[Canvas].I.IsEmpty()){
+            auto* Crust=Emit(RoutedSnow);
+            Crust->SetCullDistance(16800.f);Crust->SetCastShadow(false);
+            Crust->SetVisibility(false);Banks.Add(Crust);RoutedSnow=FBatch();
         }
         AddRoadWater(Wet,Section++%3);
         Road=FBatch();Verge=FBatch();BatchLength=0;
@@ -143,8 +165,16 @@ void TractRoads(){
             const FVector2D C=Place(D,L);
             const double Z=(C.X>=35&&C.X<=43&&C.Y>=-57.5&&C.Y<=-24.5)?
                     Ground(C.X,C.Y,false):SurfaceHeight(C.X,C.Y);
-            return FVector(C.X,C.Y,Z+RoadProfile(R,Start+D,L,C.X,C.Y)+DZ);
+            return FVector(C.X,C.Y,Z+RoadProfile(R,Start+D,L,C.X,C.Y,ExtraLane(I,D,Length))+DZ);
         };
+        if(R.Ring){
+            const auto Following=TractSide(Roads[I==Last?First:I+1]);
+            const double Bend=Side.X*Following.Y-Side.Y*Following.X;
+            if(R.W==16.&&DualApproach[I].X==0.)SurveyMarker(Verge,Place(.1,0.),Side,9.95,0,0.,1);
+            if(R.W==16.&&DualApproach[I].Y==0.)SurveyMarker(Verge,Place(Length-.1,0.),Side,9.95,0,0.,-1);
+            if(FMath::Abs(Bend)>.217&&I%2&&FMath::Max(FMath::Abs(R.A.X),FMath::Abs(R.A.Y))>240.)
+                SurveyMarker(Verge,Place(Length*.6,0.),Side,R.W==16.?9.84:6.14,0,Bend,0);
+        }
         if(!R.Ring){
             // A rounded apron fills the outside wedge of a turn and
             // leaves both incident strips responsible for the wheel ruts.
@@ -189,7 +219,7 @@ void TractRoads(){
             };
             if(Paved){
                 const double Age=.5+.3*FMath::Sin(S*.061)+.19*FMath::Sin(S*.37);
-                auto Paint=[&](double Offset){
+                auto Paint=[&](double Offset,double EndShift=0.){
                     const double Width=Wear.FRandRange(.048f,.078f);
                     const bool Chipped=Wear.FRand()<Age*.44;
                     if(Chipped&&Wear.FRand()<.24f)return;
@@ -197,7 +227,7 @@ void TractRoads(){
                     const auto Tint=Ink(0xE2DFCF)*Fade;
                     auto Stroke=[&](double From,double To,double L,double H){
                         Road.Quad(Paper,Point(From,Offset-L,.012),Point(From,Offset+Width,.012),
-                            Point(To,Offset+H,.012),Point(To,Offset-Width,.012),FVector::UpVector,Tint);
+                            Point(To,Offset+EndShift+H,.012),Point(To,Offset+EndShift-Width,.012),FVector::UpVector,Tint);
                     };
                     if(Chipped){
                         Stroke(A,A+(D-A)*.48,Width*.81,Width*.24);
@@ -205,10 +235,11 @@ void TractRoads(){
                     }else Stroke(A,D,Width,Width);
                 };
                 for(double Sign:{-1.,1.}){
-                    const double Outside=Sign*(5.34+.23*FMath::Sin(S*.81+Sign));
-                    Road.Quad(Rock,Point(A,3.6*Sign),Point(A,Outside,-.026),
-                              Point(D,Sign*(5.34+.23*FMath::Sin((Start+D)*.81+Sign)),-.026),
-                              Point(D,3.6*Sign),FVector::UpVector,Ink(0x908679)*Wear.FRandRange(.87f,1.04f));
+                    const double Add=ExtraLane(I,A,Length),More=ExtraLane(I,D,Length);
+                    const double Outside=Sign*(5.34+Add+.23*FMath::Sin(S*.81+Sign));
+                    Road.Quad(Rock,Point(A,(3.6+Add)*Sign),Point(A,Outside,-.026),
+                              Point(D,Sign*(5.34+More+.23*FMath::Sin((Start+D)*.81+Sign)),-.026),
+                              Point(D,(3.6+More)*Sign),FVector::UpVector,Ink(0x908679)*Wear.FRandRange(.87f,1.04f));
                     // Two dark wheel tracks, paler oxidised aggregate between.
                     const double Cuts[]={0.,.77,1.37,2.14,2.77,3.6};
                     for(int K=0;K<5;++K){
@@ -220,26 +251,48 @@ void TractRoads(){
                             FLinearColor AsphaltTint=Ink(K%2?0x464646:0x50504E)*float(.89+.14*Age);
                             if(Detail&&Dist<1.){
                                 if(Fault.Rise<0.)AsphaltTint=Ink(Dist<.48?0x282825:0x674F3F);
-                                else if(Fault.Rise<.032)AsphaltTint=Ink(Dist<.81?0x343638:0x303032);
+                                else if(Fault.Rise<.05)AsphaltTint=Ink(Dist<.81?0x343638:0x303032);
                                 else AsphaltTint=Ink(0x5E5C55);
                             }
                             Band(Asphalt,L,H,AsphaltTint);
                         }
                     }
-                    if(!AtJunction(Place(M,Sign*3.4),I))Paint(Sign*3.35);
-                    if(!Detail&&Wear.FRand()<.086f)Pool(Sign*4.04,.42,.18);
+                    if(R.W==16.){
+                        for(int K=0;K<5;++K){
+                            auto LanePoint=[&](double Run,double Added,int J){
+                                return Point(Run,Sign*(3.6+Added*Cuts[J]/3.6));
+                            };
+                            Road.Quad(Asphalt,LanePoint(A,Add,K),LanePoint(A,Add,K+1),
+                                LanePoint(D,More,K+1),LanePoint(D,More,K),FVector::UpVector,
+                                Ink(K%2?0x474648:0x51514D)*float(.89+.14*Age));
+                        }
+                        if(Add>2.&&FMath::Fmod(Start+M,10.)<3.6&&!AtJunction(Place(M,Sign*3.6),I))Paint(Sign*3.6);
+                    }
+                    if(!AtJunction(Place(M,Sign*(3.4+Add)),I))Paint(Sign*(3.35+Add),Sign*(More-Add));
+                    if(!Detail&&Wear.FRand()<.086f)Pool(Sign*(4.04+Add),.42,.18);
                     if(!Detail&&R.Ring&&!Village){
                         // Ragged edge aggregate with occasional pale chips.
                         const double T=Wear.FRandRange(.04f,.93f);
-                        const auto G=Point(A+(D-A)*T,Sign*Wear.FRandRange(3.69f,4.87f),.015);
+                        const auto G=Point(A+(D-A)*T,Sign*(Add+Wear.FRandRange(3.69f,4.87f)),.015);
                         const double Size=Wear.FRandRange(.039f,.154f);
                         Road.Face(Rock,G-FVector(Size,.038,0),G+FVector(Size,-.037,.018),G+FVector(-.015,.09,0),
                             FVector::UpVector,Ink(Wear.FRand()>.51f?0x5D605C:0xABA9A1));
                     }
                 }
-                if(FMath::Fmod(Start+M,12.)<3.96&&!AtJunction(Mid,I))Paint(0.);
+                if(R.W==16.&&!AtJunction(Mid,I)){Paint(-.13);Paint(.13);}
+                else if(FMath::Fmod(Start+M,12.)<3.96&&!AtJunction(Mid,I))Paint(0.);
                 if(Detail&&S<=Fault.Along&&Start+D>Fault.Along){
-                    if(Fault.Rise<0.)Pool(Fault.Side,.49,.32);
+                    if(Fault.Rise<0.){
+                        Pool(Fault.Side,.58,.41);
+                        // Spalled aggregate, crumbling into the low side of the cavity.
+                        for(int K=0;K<13;++K){
+                            const double Phi=K*2.39,Scale=Wear.FRandRange(.67f,1.08f);
+                            const auto Chip=Point(M+Scale*Fault.Length*FMath::Cos(Phi),
+                                Fault.Side+Scale*Fault.Width*FMath::Sin(Phi),.012);
+                            Road.Face(Rock,Chip,Chip+FVector(-.073,-.044,.004),Chip+FVector(.087,-.091,.011),
+                                FVector::UpVector,Ink(K%3?0x282926:0x7B7061));
+                        }
+                    }
                     // Thin tar seams radiate from a crumbling edge.
                     for(int K=0;K<4;++K){
                         const double Angle=K*1.63+I*.44;
@@ -254,9 +307,13 @@ void TractRoads(){
                         }
                     }
                 }
+                if(R.Ring&&S>=NextKm){
+                    SurveyMarker(Verge,Mid,Side,R.W==16.?9.92:6.27,FMath::FloorToInt(NextKm/1000.),0.,0);
+                    NextKm+=1000.;
+                }
                 if(R.Ring&&S>=NextMarker){
-                    if(FMath::Max(FMath::Abs(Mid.X),FMath::Abs(Mid.Y))>155.)RoadEdge(Verge,Mid,Side,Marker,Random);
-                    NextMarker+=36.;++Marker;
+                    if(FMath::Max(FMath::Abs(Mid.X),FMath::Abs(Mid.Y))>155.)RoadEdge(Verge,Mid,Side,Marker,Random,ExtraLane(I,M,Length));
+                    NextMarker+=49.+6.*FMath::Sin(Marker*1.713);++Marker;
                 }
             }else{
                 const double W=R.W*.39,T=FMath::Min(.88,R.W*.17);
@@ -271,6 +328,7 @@ void TractRoads(){
                     if(Farm&&Wear.FRand()<.12f)Pool(Sign*T,.63,.17);
                 }
             }
+#include "AlderSnowRuts.inl"
             if(BatchLength>218.)Flush();
         }
     }

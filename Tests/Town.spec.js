@@ -68,3 +68,88 @@
   check(Life.interact(stalled,lane,'town-curb').ok&&!stalled.player.bus,'passenger can leave a blocked bus');
 
 })();
+
+(() => {
+  'use strict';
+  function check(condition,message){if(!condition)throw Error('Town planning: '+message);}
+  const s=Life.create(74),w=Life.world(s),p=s.player;
+  const marker=id=>w.sites.find(t=>t.id==='town-'+id);
+  for(const id of ['square','towers','old','edge','row','wood','plant','station','busport','mall','wash','night']){
+    const t=marker(id);
+    check(t&&FleetRules.walkable(s,w,t.x,t.z),'reachable '+id);
+  }
+  check(w.blocks.filter(h=>h.kind==='slab'&&h.n===9).length>=4,'nine storey district');
+  check(w.blocks.filter(h=>h.kind==='parked').length>=10,'yard and market parking');
+  check(w.residents.filter(q=>q.role==='sweeper').length>=3,'maintenance crews');
+  check(marker('wash').kind==='wash','fleet recognises the new wash');
+  for(const h of w.blocks){
+    check(!FleetRules.walkable(s,w,h.x,h.z),'solid footprint '+h.kind);
+    for(const k of [...w.obstacles,...w.blocks]){
+      if(h===k)continue;
+      check(Math.abs(h.x-k.x)>=(h.w+k.w)/2||Math.abs(h.z-k.z)>=(h.d+k.d)/2,'overlap '+h.title+' '+k.kind);
+    }
+  }
+  for(const [id,item] of [['night','shawarma'],['night','tarkhun'],['mall','tarkhun'],['pharmacy','water']]){
+    const t=marker(id);p.x=t.x;p.z=t.z;s.hour=2;
+    check(Town.near(s,w)?.id===t.id,'approach '+id);
+    check(Life.interact(s,w,'town-take-'+item).ok&&s.held===item,'order '+item+' at '+id);
+  }
+  for(const [x,item] of [[333,'mors'],[391,'tarkhun']]){
+    for(let dz=6.9;dz>=2.86;dz-=.1)check(FleetRules.walkable(s,w,x,-116+dz),'walk into lobby');
+    for(let dx=0;dx<5.64;dx+=.1)check(FleetRules.walkable(s,w,x-dx,-113.67),'open side door');
+    p.x=x-5.64;p.z=-113.14;
+    check(Life.interact(s,w,'town-take-'+item).ok&&s.held===item,'ground floor table');
+  }
+  const guest=Life.create(74,'friend');Life.share(s,guest);
+  const use=(id,x,z)=>{
+    p.x=x;p.z=z;
+    check(Life.interact(s,w,'town-'+id,[guest]).ok,'interaction '+id);
+  };
+  use('enter',24,60);use('up',24,57);use('light',24,52);
+  use('pc',27.48,51);use('radio',25.3,50.82);use('invite',27.48,51);
+  check(!guest.town.light&&guest.town.pc&&guest.town.radio,'shared appliances');
+  check(guest.events.some(t=>t.includes('Мостовая, 7'))&&!guest.player.flat,'invite has address, no teleport');
+  const copy=Life.restore(JSON.stringify(s));Life.world(copy);
+  check(!copy.town.light&&copy.town.pc&&copy.town.radio,'appliances survive reload');
+  // Both carriageways stop at the right side of the crossing. The walkers
+  // have a protected period with a gap before the next vehicle phase.
+  const test=Life.create(15),map=Life.world(test);
+  test.traffic=[];
+  const phase=elapsed=>{test.elapsed=elapsed;Town.tick(test,map,{},.01,[test]);};
+  check(map.signals.length===8,'controlled crossings');
+  for(const [i,q] of map.signals.entries()){
+    const f=test.town.signals[i];
+    for(let v=-6.42;v<6.43;v+=.1){
+      const x=q.x+(q.axis?0:v),z=q.z+(q.axis?v:0);
+      check(FleetRules.walkable(test,map,x,z),'continuous pedestrian path at '+[q.x,q.z]);
+    }
+    for(const side of [-1,1]){
+      const x=q.x-(q.axis?6.55:0)*side,z=q.z-(q.axis?0:6.55)*side;
+      const car={x,z,heading:q.axis?Math.PI/2*side:side>0?Math.PI:0,speed:0,d:4.4};
+      phase(36-q.offset+1);
+      check(f.color===0&&!f.walk&&Town.yieldSpeed(test,map,car)===Infinity,'green for traffic');
+      phase(36-q.offset+18);
+      check(f.color===1&&!f.walk&&Town.yieldSpeed(test,map,car)<.001,'yellow at stop line');
+      phase(36-q.offset+22);check(!f.walk&&f.color===2,'all red for clearance');
+      phase(36-q.offset+29);
+      check(f.color===2&&f.walk&&Math.abs(f.p-.5)<.001,'pedestrian halfway');
+      check(Town.yieldSpeed(test,map,car)<.001,'vehicle gives way');
+      phase(36-q.offset+35);check(!f.walk&&f.color===2,'pedestrian clearance');
+    }
+    const blocked={x:q.x,z:q.z},before=f.p;
+    phase(72-q.offset+2);test.traffic.push(blocked);
+    phase(72-q.offset+22);phase(72-q.offset+26);
+    check(!f.walk&&f.p===before,'wait at curb when crossing blocked');
+    test.traffic.pop();
+  }
+  const east={x:188.38,z:-54,heading:Math.PI/2,d:4.4,speed:0};
+  const north={x:201,z:-45.38,heading:0,d:4.4,speed:0};
+  for(let second=0;second<36;second++){
+    phase(108+second);
+    const stopEast=Town.yieldSpeed(test,map,east)<.001,stopNorth=Town.yieldSpeed(test,map,north)<.001;
+    check(stopEast||stopNorth,'no simultaneous green at market');
+    if(second===4)check(!stopEast&&stopNorth,'eastbound road opens');
+    if(second===22)check(stopEast&&!stopNorth,'northbound road opens');
+    if(second===17||second===35)check(stopEast&&stopNorth,'clearance after amber');
+  }
+})();

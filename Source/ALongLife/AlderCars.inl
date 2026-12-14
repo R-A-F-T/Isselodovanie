@@ -141,6 +141,26 @@ if(bDealer){
             Door.Rod(Rust,PaneB,PaneC,.021,.022,6,Rubber);
             Door.Rod(Zinc,PaneD,PaneC,.018,.018,6,Paint);
             Door.Rod(Rust,PaneD,PaneA,.018,.018,6,Rubber);
+            if(Sedan){
+                // The bright window surround, lock and velour door card follow
+                // the hinge. Only the glass descends when the window is opened.
+                const FVector Lip(Sign*.019,0.,0.);
+                Door.Rod(Zinc,PaneD+Lip,PaneC+Lip,.008,.008,6,Chrome);
+                Door.Rod(Zinc,PaneB+Lip,PaneC+Lip,.008,.008,6,Chrome);
+                Door.Rod(Zinc,PaneA+Lip,PaneD+Lip,.008,.008,6,Chrome);
+                Door.Rod(Zinc,Local(Seam-.256,Sill-.117,.019),Local(Seam-.256,Sill-.117,.034),.013,.013,8,Chrome);
+                Door.Box(Rust,Local(Seam-.256,Sill-.117,.035),{.004,.003,.012},Rubber);
+                Door.Box(Canvas,Local(Hinge+Width*.5,Sill-.132,-.04),{.011,Width-.085,.17},Ink(0x65594D));
+                for(int Stitch=1;Stitch<10;Stitch++)
+                    Door.Box(Canvas,Local(Hinge+Width*Stitch*.10,Sill-.13,-.048),{.005,.005,.135},Ink(0x847361));
+                Door.Box(Zinc,Local(Hinge+Width*.5,Sill-.044,-.047),{.007,Width-.085,.009},Chrome);
+                if(!Axle){
+                    const auto Post=Local(Hinge+.19,Sill+.07,.102);
+                    Door.Rod(Rust,Local(Hinge+.061,Sill+.018),Post,.026,.021,7,Rubber);
+                    Door.Box(Zinc,Post,{.153,.069,.092},Paint);
+                    Door.Box(Glass,Post+FVector(0,.036,0),{.133,.008,.073},Steel);
+                }
+            }
             const FVector CentrePin(-Hinge*100.,Delta*100.,Floor*100.);
             const TCHAR* Code=Axle?(Sign<0?TEXT("rl"):TEXT("rr")):(Sign<0?TEXT("fl"):TEXT("fr"));
             PartAt(FString(TEXT("door_"))+Code,Door,CentrePin);
@@ -231,6 +251,55 @@ if(bDealer){
     Boot.Box(Zinc,{0,L-Deck+.007,-.072},{W*1.32,.018,.018},Sedan||Japan?Chrome:Paint*1.09f);
     Boot.Rod(Zinc,{0,L-Deck+.008,-.116},{0,L-Deck+.028,-.116},.029,.026,10,Steel);
     Skin.Box(Rust,{0,Deck-.15,Sill-.057},{W*1.5,.35,.052},Trim);
+    if(Sedan){
+        // 3110 rear demister, tail trim and folded roof gutters.
+        for(int Wire=1;Wire<10;Wire++){
+            const double T=Wire*.10;
+            const double Across=(W-.084)*(1.-T)+(RW-.031)*T;
+            const double At=Deck*(1.-T)+CTop*T+.004;
+            const double Up=Sill*(1.-T)+(H-.046)*T;
+            Skin.Rod(Canvas,{-Across,At,Up},{Across,At,Up},.0015,.0015,4,Ink(0x805C38));
+        }
+        for(double K:{-1.,1.}){
+            Skin.Rod(Zinc,{K*RW,ATop,H-.028},{K*RW,CTop,H-.029},.009,.009,6,Chrome);
+            Skin.Rod(Zinc,{K*RW,CTop,H-.029},{K*(W-.018),Deck,Sill},.011,.012,6,Chrome);
+            Skin.Rod(Zinc,{K*(W-.006),CPost+.02,.477},{K*(W-.022),L-.057,.477},.008,.008,5,Chrome);
+            Skin.Box(Glass,{K*.577,-L-.039,.302},{.17,.029,.074},Ink(0xE2CC93));
+            Hood.Box(Rust,{K*.329,-.133,.029},{.028,.028,.013},Trim);
+            Boot.Box(Glass,{K*.514,L-Deck+.011,-.205},{.207,.018,.131},Ink(0x912A23));
+            Boot.Box(Glass,{K*.514,L-Deck+.021,-.207},{.182,.009,.038},Ink(0xE1CCC0));
+            for(int Groove=0;Groove<7;Groove++)
+                Boot.Box(Glass,{K*(.439+Groove*.025),L-Deck+.03,-.205},{.003,.009,.125},Ink(0x782920));
+        }
+        Boot.Box(Zinc,{0.,L-Deck+.018,-.095},{1.335,.016,.018},Chrome);
+        Boot.Box(Rust,{0.,L-Deck+.015,-.174},{.21,.026,.044},Rubber);
+        Boot.Box(Zinc,{0.,L-Deck+.029,-.158},{.185,.009,.011},Chrome);
+        // Embossed 3110 badge. The number plate itself stays on the bumper.
+        for(int Digit=0;Digit<4;Digit++){
+            const double X=.237+.037*Digit;
+            const double Y=L-Deck+.023;
+            Boot.Box(Zinc,{X+.011,Y,-.194},{.005,.009,.046},Chrome);
+            if(Digit==0||Digit==3){
+                for(double Height:{-.171,-.217})Boot.Box(Zinc,{X,Y,Height},{.027,.009,.006},Chrome);
+                if(Digit==3)Boot.Box(Zinc,{X-.011,Y,-.194},{.005,.009,.046},Chrome);
+                else Boot.Box(Zinc,{X,Y,-.194},{.027,.009,.005},Chrome);
+            }
+        }
+        // Ribbed alloy valve cover, leads, battery terminals and radiator cap.
+        for(int Rib=-3;Rib<=3;Rib++)
+            Skin.Box(Zinc,{Rib*.043,A-.52,.781},{.013,.438,.013},Chrome);
+        for(int Lead=0;Lead<4;Lead++){
+            const double Y=A-.352-Lead*.105;
+            Skin.Rod(Rust,{-.15,Y,.794},{-.273,Y-.026,.721},.013,.013,6,Rubber);
+            Skin.Rod(Zinc,{.19,Y,.726},{.304,Y-.063,.687},.025,.027,6,Steel);
+        }
+        Skin.Box(Rust,{-.488,A-.437,.59},{.211,.305,.218},Trim);
+        Skin.Box(Rust,{-.488,A-.437,.706},{.224,.311,.019},Rubber);
+        Skin.Box(Oxide,{-.488,A-.34,.725},{.049,.057,.021},Ink(0xA53524));
+        Skin.Box(Zinc,{-.488,A-.518,.725},{.049,.057,.021},Steel);
+        Skin.Rod(Zinc,{0.,A-.965,.635},{0.,A-.965,.697},.041,.041,12,Chrome);
+        Skin.Rod(Rust,{.138,A-.717,.699},{.194,A-.964,.674},.026,.028,8,Rubber);
+    }
     PartAt(TEXT("body"),Skin,FVector::ZeroVector);
     PartAt(TEXT("hood"),Hood,{-A*100,0,Sill*100});
     PartAt(TEXT("trunk"),Boot,{-Deck*100,0,Sill*100});

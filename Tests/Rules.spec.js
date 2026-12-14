@@ -19,7 +19,7 @@
   assert.equal(Life.restore(JSON.stringify(state)).hour,frozen);
   assert(Life.setting(state,'clock').ok);
   for(let i=0;i<360;i++)Life.step(state,world,{},.5);
-  assert(Math.abs(state.hour-18.75)<.00001);
+  assert(Math.abs(state.hour-start)<.00001);
   assert(Life.setting(state,'summer-evening').ok);
   // Simulate one hour of idle time in the rules. No starvation, sleep, resets or forced tasks.
   for(let i=0;i<7200;i++)Life.step(state,world,{},.5);

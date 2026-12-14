@@ -109,6 +109,25 @@ struct FAtlasPaint
         Disc(At,R,AtlasTint(Group));
         auto P=[&](float X,float Y){return At+FVector2f(X,Y)*R;};
         auto Line=[&](float X,float Y,float U,float V){Stroke(P(X,Y),P(U,V),R*.2f,Deep);};
+        if(Art==EArt::Rink){
+            Line(.42f,-.64f,-.11f,.36f);Line(-.04f,.36f,-.62f,.36f);
+            Disc(P(.35f,.48f),R*.16f,Deep,10);return;
+        }
+        if(Art==EArt::Drift){
+            for(float S:{-.25f,.25f}){
+                Line(S+.2f,-.58f,S-.09f,-.06f);Line(S-.09f,-.09f,S+.12f,.25f);Line(S+.12f,.2f,S-.08f,.58f);
+            }
+            return;
+        }
+        if(Art==EArt::Tube){
+            Disc(At,R*.59f,Deep);Disc(At,R*.28f,AtlasTint(Group));
+            Line(-.45f,.37f,-.69f,.59f);return;
+        }
+        if(Art==EArt::Kiosk){
+            Poly({P(-.52f,-.26f),P(.52f,-.26f),P(.28f,.61f),P(-.28f,.61f)},Deep);
+            for(float X:{-.28f,0.f,.28f})Disc(P(X,-.47f),R*.16f,Deep,8);
+            Stroke(P(-.35f,.04f),P(.35f,.04f),.16f*R,AtlasTint(Group));return;
+        }
         switch(Group){
             case EPlace::Fun:
                 if(Art==EArt::Home||Art==EArt::Bath){
@@ -187,6 +206,43 @@ public:
         };
         Tree(6,48,29);Tree(14,48,36);Tree(21,46,22);Tree(87,48,26);
         switch(Art){
+            case EArt::Rink:
+                D.Rect({0,43},{94,34},RGB(167,212,223));D.Rect({0,43},{94,3},Brick);
+                D.Rect({20,25},{51,23},Paper);D.Rect({19,24},{53,3},Brick);
+                for(float X:{19.f,70.f})D.Rect({X,25},{3,25},Brick);
+                for(int32 I=0;I<8;++I)D.Rect({25+I*6.f,27},{1,20},Muted);
+                for(float Y:{32.f,38.f,44.f})D.Rect({22,Y},{48,1},Muted);
+                D.Stroke({74,11},{51,57},4,Shade);D.Stroke({53,56},{28,56},6,Shade);
+                D.Disc({59,64},5,Shade,14);D.Rect({56,61},{5,1},Muted);break;
+            case EArt::Drift:
+                D.Rect({0,43},{94,34},RGB(196,220,224));
+                for(float X:{9.f,76.f}){
+                    D.Poly({{X,55},{X+4,41},{X+8,55}},Brick);D.Rect({X+2,49},{4,2},Paper);
+                }
+                D.Poly({{16,75},{45,54},{51,54},{26,75}},Muted);
+                D.Poly({{53,75},{63,54},{68,54},{63,75}},Muted);
+                D.Poly({{22,41},{36,26},{55,26},{69,41}},Shade);
+                D.Poly({{29,39},{38,29},{54,29},{63,39}},Aqua);
+                D.Rect({15,40},{62,15},Brick);D.Rect({20,54},{10,5},Shade);D.Rect({59,54},{10,5},Shade);
+                D.Rect({20,43},{11,5},Gold);D.Rect({61,43},{11,5},Gold);D.Rect({35,43},{21,5},Shade);
+                D.Rect({40,50},{12,4},Paper);break;
+            case EArt::Tube:
+                D.Poly({{0,26},{94,53},{94,75},{0,75}},RGB(175,213,225));
+                D.Stroke({14,30},{36,49},1.6f,Shade);
+                D.Stroke({51,55},{79,62},3,Paper);
+                D.Disc({43,47},21,Brick);D.Disc({43,46},16,Gold);D.Disc({43,46},10,Shade);
+                D.Stroke({28,33},{36,40},4,Paper);D.Stroke({49,53},{57,61},4,Paper);
+                D.Disc({16,65},4,Paper);D.Disc({10,58},3,Paper);D.Disc({23,61},2,Paper);break;
+            case EArt::Kiosk:
+                D.Rect({0,47},{94,28},RGB(174,199,209));D.Rect({12,18},{68,48},Shade);
+                D.Rect({18,26},{56,23},Gold);D.Rect({9,13},{74,9},Brick);
+                for(int32 I=0;I<6;++I)D.Rect({12+I*12.f,13},{6,9},Paper);
+                D.Rect({53,26},{3,22},Shade);D.Rect({16,48},{60,3},Brick);
+                D.Rect({52,52},{15,11},Brick);D.Rect({55,55},{9,2},Paper);
+                D.Poly({{23,31},{43,31},{39,46},{26,46}},RGB(152,72,37));D.Rect({32,26},{2,23},Shade);
+                for(float Y:{34.f,37.f,40.f,43.f})D.Rect({27,Y},{12,1},Copper);
+                for(float X:{58.f,64.f}){D.Rect({X,36},{3,11},Leaf);D.Rect({X,40},{3,3},Paper);}
+                break;
             case EArt::Beach:
             case EArt::Pool:
             case EArt::Shore:

@@ -18,8 +18,9 @@
     return others(s).some(p=>p.drive.id===id&&p.drive.seat===seat);
   }
   function vehicle(s,id,part){
-    if(s.player.flat||s.player.bus||s.player.leisure||s.player.perch||s.player.boat||s.player.riding||s.player.transit||s.player.upstairs||s.player.relax||s.player.swimming||s.fishing?.active)
+    if(s.player.tube||s.player.flat||s.player.bus||s.player.leisure||s.player.perch||s.player.boat||s.player.riding||s.player.transit||s.player.upstairs||s.player.relax||s.player.swimming||s.fishing?.active)
       return fail('Сначала завершите занятие.');
+    if(part==='winter-blade'&&s.drive.id===id)return Life.interact(s,world,part,others(s));
     const targetSeat=part==='switch-seat'?(s.drive.seat==='driver'?'passenger':'driver'):
       !s.drive.id&&part==='seat'?'driver':!s.drive.id&&part==='passenger'?'passenger':'';
     if(part==='boot'&&occupied(s,id,'boot'))return fail('Место уже занято.');
@@ -76,7 +77,7 @@
     if(!id)id=list[0]?.id;
     const match=list.find(a=>a.id===id);
     if(!match?.enabled)return fail(match?.reason||'Подойдите ближе.');
-    if(site.kind==='vehicle'&&id!=='horn')return vehicle(s,site.id,({ 'exit-car':'seat','enter-car':'seat' })[id]||id);
+    if(site.kind==='vehicle'&&id!=='horn'&&!id.startsWith('winter-'))return vehicle(s,site.id,({ 'exit-car':'seat','enter-car':'seat' })[id]||id);
     if(id==='tennis-sun')return Pastimes.circle(s,others(s).filter(q=>q.tennis.active),world);
     if(id==='tennis-duel')return Pastimes.pair(s,table(s),world);
     if(id==='bath-sit'&&others(s).some(q=>q.bath.seated)){
@@ -115,7 +116,7 @@
   function command(s,kind,a,b){
     if(!s||typeof a!=='string'||typeof b!=='string'||a.length>48||b.length>180)return fail('Неизвестная команда.');
     if(kind==='vehicle')return vehicle(s,a,b);
-    if(kind==='item')return a==='give'?handover(s):Things.item(s,world,a,b);
+    if(kind==='item')return a==='give'?handover(s):Things.item(s,world,a,b,a==='use'?others(s):[]);
     if(kind==='action'&&a==='interact')return interact(s,b);
     if(kind==='action'&&a==='phone')return Outing.action(s,world,b,others(s));
     if(kind==='action'&&a==='field')return Outing.field(s,world,Number(b));
@@ -129,6 +130,7 @@
   function snapshot(s){
     const near=Life.near(s,world);
     const state={...s,returns:undefined,friends:others(s).map(pose)};
+    if(globalThis.WinterLife)WinterLife.view(s,state);
     Object.assign(state,Nature.view(s),Outing.view(s,world,others(s)));
     state.bath={...s.bath,wet:Math.max(s.bath.wet,...others(s).map(q=>q.bath.wet))};
     if(!s.tennis.active&&table(s))state.spectate=table(s).tennis;
@@ -144,7 +146,7 @@
     lifeStart(raw){return boot((raw&&Life.restore(raw))||Life.create());},
     lifePreview(seed){return boot(Life.create(seed));},
     lifeCanContinue:raw=>!!Life.restore(raw),
-    lifeSave:()=>JSON.stringify({...host,returns:host.returns.concat(...[...peers.values()].map(belongings))}),
+    lifeSave:()=>JSON.stringify({...host,winterLife:undefined,returns:host.returns.concat(...[...peers.values()].map(belongings))}),
     lifeSetSolids(solids){world.solids=solids;FleetRules.recover(host,world);},
     lifeTick(forward,strafe,yaw,sprint,crouch,seconds,handbrake=false,mouseX=0,mouseY=0,hit=false,pitch=0){
       if(seconds===undefined){seconds=crouch;crouch=false;}
@@ -187,6 +189,7 @@
       if(s.tennis.active)Pastimes.leave(s);
       if(s.club?.active)Club.leave(s);
       for(const [to,offer] of offers)if(to===s||offer.sender===s)offers.delete(to);
+      WinterLife.leave(s);
       Outing.leave(s,others(s),world);
       Boat.leave(s,world);
       Yard.release(s);
@@ -206,7 +209,10 @@
     lifeVoice(id){
       const people=[host,...guestStates()],sender=people.find(p=>p.player.id===id);
       const levels={};
-      if(sender)for(const receiver of people)levels[receiver.player.id]=Outing.gain(sender,receiver);
+      if(sender)for(const receiver of people){
+        levels[receiver.player.id]=Outing.gain(sender,receiver);
+        if(Outing.overRadio(sender,receiver))(levels.vhf??={})[receiver.player.id]=true;
+      }
       return levels;
     },
     lifePeerAction:(id,kind,a,b)=>command(peers.get(id)?.state,kind,a,b),

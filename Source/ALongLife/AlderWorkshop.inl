@@ -1,6 +1,20 @@
 // Additional scene-owned components. Make()/Emit() and RuntimeMaterials keep
 // the underlying UObjects alive. ResetFleet only forgets our non-owning views.
+struct FWindscreen {
+    // All components are registered with the actor. Only the nearby
+    // windscreen receives vertex updates, never a topology/collision rebuild.
+    UProceduralMeshComponent *Film=nullptr,*Bonnet=nullptr,*Roof=nullptr;
+    UProceduralMeshComponent* Side[4]={};
+    UMaterialInstanceDynamic *Frost=nullptr,*Flakes=nullptr;
+    FPart Pane;
+    TArray<FVector> Field;
+    TArray<float> Noise;
+    double Cached[9]={};
+    double DayTint=-1.,TopGlass=0.;
+    double NextPaint=-1.;
+};
 struct FCoachExtras {
+    FWindscreen Glasswork;
     UProceduralMeshComponent* Mirrors[3]={};
     UTextRenderComponent* Plates[4]={};
     UMaterialInstanceDynamic *Paint=nullptr,*Dew=nullptr;

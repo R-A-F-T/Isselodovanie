@@ -44,6 +44,11 @@
                 D.Poly({P(U-.054f,.92f),P(U,Y),P(U+.054f,.92f)},Shade);
                 D.Poly({P(U-.065f,1),P(U,Y+.23f),P(U+.065f,1)},Shade);
             }
+            for(int32 I=0;I<44;++I){
+                const float PX=float((I*197)%521)/521.f,PY=float((I*I*17)%137)/137.f;
+                const float R=I%5?1.f:2.f;
+                D.Rect(P(PX,PY),{R,R},RGB(242,246,250,151));
+            }
             D.Flush();return D.Layer;
         }
     };
@@ -54,8 +59,8 @@
         auto Banner=SNew(SOverlay);
         Banner->AddSlot()[SNew(STractDusk)];
         auto Status=SNew(SVerticalBox);
-        Add(Status,Label(Clock(C->State),24,Paper,true),0);
-        Add(Status,Label(Str(Screen,TEXT("title")),12,Aqua,true),0);
+        Add(Status,Floating(Clock(C->State),24,Paper,true),0);
+        Add(Status,Floating(Str(Screen,TEXT("title")),12,Aqua,true),0);
         Banner->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(12,0)[Status];
         Add(List,Banner,2);
         const auto Summary=Str(Screen,TEXT("sub"));
@@ -125,12 +130,12 @@
             Stage->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(12)
                 [Label(TEXT("Вращайте мышью с зажатой ЛКМ"),12,Aqua)];
         }else Stage->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SThingIcon).TypeId(Type).Side(154)];
-        Add(List,SNew(SBox).HeightOverride(292)[Box(Stage,RGB(11,21,28,192))],5);
+        Add(List,SNew(SBox).HeightOverride(358)[Stage],5);
         Add(List,Label(Str(Child(Child(C->Definitions,TEXT("items")),Type),TEXT("description")),14,Muted),4);
         auto Tools=SNew(SHorizontalBox);
         Append(Tools,Button(TEXT("В инвентарь"),[C]{C->OpenPanel(TEXT("Bag"));}),true);
         const auto Verb=ItemVerb(C,Hand);
-        if(!Verb.IsEmpty())Append(Tools,Button(TEXT("E   ")+Verb,[C,Id]{C->OpenPanel(TEXT("Play"));C->ItemAction(TEXT("use"),Id);},true),true);
+        if(!Verb.IsEmpty())Append(Tools,ActionKey(TEXT("E"),Verb,[C,Id]{C->OpenPanel(TEXT("Play"));C->ItemAction(TEXT("use"),Id);},true),true);
         Add(List,Tools,6);
     }
     void Craft(AAlderController* C,const Column& List)
@@ -167,7 +172,7 @@
     bool Stackable(const FString& Type) const
     {
         return Type==TEXT("berries")||Type==TEXT("mushroom")||Type==TEXT("fur")||Type==TEXT("fish")||
-            Type==TEXT("antler")||Type==TEXT("feather")||Type==TEXT("water")||Type==TEXT("coupon");
+            Type==TEXT("antler")||Type==TEXT("feather")||Type==TEXT("water")||Type==TEXT("coupon")||Type==TEXT("snowball");
     }
     TArray<J> PocketItems(AAlderController* C) const
     {
@@ -180,7 +185,8 @@
             const auto Type=Str(Instance,TEXT("item"));
             const auto Metadata=Child(Child(C->Definitions,TEXT("items")),Type);
             const bool Food=Type==TEXT("beer_crate")||Type==TEXT("water")||Type==TEXT("fish")||Type==TEXT("berries")||
-                Type==TEXT("mushroom")||Num(Metadata,TEXT("alcohol"))>0.f||!Str(Metadata,TEXT("verb")).IsEmpty();
+                Type==TEXT("mushroom")||Num(Metadata,TEXT("alcohol"))>0.f||
+                (Type!=TEXT("folding_grill")&&Type!=TEXT("brush")&&Type!=TEXT("snowball")&&!Str(Metadata,TEXT("verb")).IsEmpty());
             if((BagTab==1&&!Food)||(BagTab==2&&Food))continue;
             // Keep each partly used bottle, crate and pack separately selectable.
             if(Stackable(Type)){
@@ -195,6 +201,19 @@
     bool BagShortcut(AAlderController* C,const FKey& K,bool Repeat)
     {
         if(Tennis(C))return false;
+        if(K==EKeys::Left||K==EKeys::Right){
+            if(Repeat)return true;
+            BagTab=(BagTab+(K==EKeys::Left?3:1))%4;
+            if(SubScroll)SubScroll->SetScrollOffset(0);
+            Dirty=true;return true;
+        }
+        if(K==EKeys::G){
+            const auto Carry=Child(C->State,TEXT("hand"));
+            const auto Uid=Str(Carry,TEXT("uid"));
+            if(!Repeat&&!Uid.IsEmpty()&&(Driving(C).IsEmpty()||!Bulky(Str(Carry,TEXT("item")))))
+                C->ItemAction(TEXT("drop"),Uid);
+            return true;
+        }
         const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five};
         for(int32 I=0;I<5;++I)if(K==Numbers[I]){
             if(Repeat)return true;
@@ -232,35 +251,34 @@
         const auto Hand=Child(C->State,TEXT("hand"));
         const FString Id=Str(Hand,TEXT("uid")),Type=Str(Hand,TEXT("item"));
         if(!Id.IsEmpty()){
-            auto Intro=SNew(SHorizontalBox);
+            const auto Detail=Remaining(C,Hand);
+            const auto Meta=Child(Child(C->Definitions,TEXT("items")),Type);
             auto Model=SNew(SObjectTurntable).Controller(C).Visibility(EVisibility::Visible);
             auto Preview=SNew(SOverlay);
             if(Model->HasModel())Preview->AddSlot()[Model];
-            else Preview->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SThingIcon).TypeId(Type).Side(76)];
-            Append(Intro,SNew(SBox).WidthOverride(92).HeightOverride(82)[Preview]);
-            auto Heading=SNew(SVerticalBox);
-            Add(Heading,Label(TEXT("В РУКЕ"),11,Aqua,true),1);
-            Add(Heading,Label(ItemName(C,Type),17,Paper,true),1);
-            const auto Detail=Remaining(C,Hand);
-            if(!Detail.IsEmpty())Add(Heading,Label(Detail,12,Copper,true),1);
-            Append(Intro,Heading,true);
-            Add(Details,Intro,0);
-            Add(Details,Label(Str(Child(Child(C->Definitions,TEXT("items")),Type),TEXT("description")),13,Muted),3);
-            const FString Verb=ItemVerb(C,Hand);
-            auto Use=SNew(SHorizontalBox);
-            if(!Verb.IsEmpty())Append(Use,Button(TEXT("E   ")+Verb,[C,Id]{C->OpenPanel(TEXT("Play"));C->ItemAction(TEXT("use"),Id);},true),true);
-            Append(Use,Button(TEXT("Осмотр"),[C]{C->OpenPanel(TEXT("Inspect"));},Verb.IsEmpty()));
-            Add(Details,Use,4);
-            auto Move=SNew(SHorizontalBox);
-            auto Tool=[&](const FString& Caption,const FString& Command){
-                Append(Move,PocketButton(Label(Caption,12,Aqua,true),[C,Id,Command]{C->ItemAction(Command,Id);},false,true,FMargin(6,5)));
-            };
-            Tool(TEXT("Убрать"),TEXT("stash"));
+            else Preview->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SThingIcon).TypeId(Type).Side(150)];
+            Preview->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(5,6)[Label(TEXT("В РУКЕ"),11,Aqua,true)];
+            if(Model->HasModel())Preview->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(6)
+                [Label(TEXT("ЛКМ   Вращать"),11,Muted)];
+            Add(Details,SNew(SBox).HeightOverride(172)[Preview],0);
+            auto Heading=SNew(SHorizontalBox);
+            Append(Heading,Label(ItemName(C,Type),19,Paper,true),true);
+            if(!Detail.IsEmpty())Append(Heading,Label(Detail,12,Copper,true));
+            Add(Details,Heading,2);
+            Add(Details,Label(Str(Meta,TEXT("description")),13,Muted),3);
+            Add(Details,Line(),6);
             const bool OnFoot=Driving(C).IsEmpty();
-            if(OnFoot||Type!=TEXT("rod")){
-                if(!Riding(C))Tool(OnFoot?TEXT("Поставить"):TEXT("На сиденье"),TEXT("place"));
-                if(OnFoot||!Bulky(Type))Tool(OnFoot||Riding(C)?TEXT("Бросить"):TEXT("В окно"),TEXT("drop"));
-            }
+            auto Use=SNew(SHorizontalBox);
+            const FString Verb=ItemVerb(C,Hand);
+            if(!Verb.IsEmpty())Append(Use,ActionKey(TEXT("E"),Verb,[C,Id]{C->OpenPanel(TEXT("Play"));C->ItemAction(TEXT("use"),Id);},true));
+            if(OnFoot||!Bulky(Type))Append(Use,ActionKey(TEXT("G"),OnFoot||Riding(C)?TEXT("Бросить"):TEXT("В окно"),
+                [C,Id]{C->ItemAction(TEXT("drop"),Id);}));
+            Append(Use,Button(TEXT("Осмотр"),[C]{C->OpenPanel(TEXT("Inspect"));}));
+            Add(Details,Use,2);
+            auto Move=SNew(SHorizontalBox);
+            Append(Move,PocketButton(Label(TEXT("Убрать"),12,Aqua,true),[C,Id]{C->ItemAction(TEXT("stash"),Id);}));
+            if(OnFoot||(!Riding(C)&&(Type==TEXT("beer_crate")||!Bulky(Type))))Append(Move,PocketButton(Label(OnFoot?TEXT("Поставить"):TEXT("На сиденье"),12,Aqua,true),
+                [C,Id]{C->ItemAction(TEXT("place"),Id);}));
             Add(Details,Move,2);
             if(Type==TEXT("cigarettes"))Add(Details,Button(TEXT("Достать одну сигарету"),[C,Id]{C->ItemAction(TEXT("single"),Id);}),3);
         }else{

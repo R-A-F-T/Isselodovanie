@@ -38,7 +38,7 @@
     w.outing={start:null,finish:null,marks:[],ranking:[],speakers:[]};
   }
   const outdoors=q=>!q.drive.id&&!q.tennis.active&&!q.bath.seated&&!q.fishing?.active&&
-    !q.player.flat&&!q.player.bus&&!q.player.leisure&&!q.player.perch&&!q.player.onLake&&!q.club?.active&&
+    !q.player.tube&&!q.player.flat&&!q.player.bus&&!q.player.leisure&&!q.player.perch&&!q.player.onLake&&!q.club?.active&&
     !q.player.boat&&!q.player.transit&&!q.player.relax&&!q.player.upstairs&&!q.player.swimming;
   const gestures={wave:'Помахать',point:'Показать рукой',dance:'Станцевать',clap:'Похлопать',cheers:'Поднять тост',slip:'Шлёпнуться'};
   const byId=(people,id)=>people.find(p=>p.player.id===id);
@@ -68,7 +68,7 @@
     s.player.moving=s.player.sprinting=false;
     return true;
   }
-  const carSeat=s=>s.vehicles.filter(v=>!['bike','quad','moped','camper'].includes(v.model)&&Math.abs(v.speed)<.15&&
+  const carSeat=s=>s.vehicles.filter(v=>!['bike','quad','moped','camper','tractor'].includes(v.model)&&Math.abs(v.speed)<.15&&
     dist(s.player,v)<3.35).sort((a,b)=>dist(s.player,a)-dist(s.player,b))[0];
   const canToast=s=>s.hand?.open&&s.hand.left>0&&!!Life.items[s.held]?.alcohol;
   const needsLight=s=>!s.smoke.lit&&['cigarette','cigarettes'].includes(s.held);
@@ -91,6 +91,9 @@
     const rows=[],put=(id,label,enabled=true)=>rows.push({id,label,enabled});
     const ctx=s.social,r=w.outing;
     const sub=['День '+s.day,Life.weatherNames[s.weather],'В сети '+(others.length+1)];
+    if(s.season==='winter'&&outdoors(s)&&!s.drive.id)put('snowball','Слепить снежок');
+    put('vhs',s.vhs?'Убрать видеокамеру':'Видеокамера · MiniDV');
+    if(s.drive.id)put('walkie',s.walkie?'Выключить рацию':'Включить рацию · U');
     if(s.player.perch)put('stand','Слезть с машины');
     if(outdoors(s)&&!ctx.follow&&!ctx.carry){
       if(globalThis.Leisure)put('camp','Пикник · установить лагерь');
@@ -158,6 +161,9 @@
       return ok('Все в кадр!');
     }
     if(!phone(s,w,others).rows.some(row=>row.id===id&&row.enabled))return no('Действие недоступно.');
+    if(id==='vhs'){s.vhs=!s.vhs;return ok(s.vhs?'MiniDV · N для снимка':'Камера убрана.');}
+    if(id==='snowball')return WinterLife.pack(s);
+    if(id==='walkie'){s.walkie=!s.walkie;return ok(s.walkie?'Рация · удерживайте U для связи':'Рация выключена.');}
     if(id==='camp')return Leisure.interact(s,w,'le-camp',others);
     if(id==='hood'||id==='roof'||id==='stand')return sitOn(s,w,id,others);
     if(id==='clink'||id==='light'){
@@ -295,10 +301,11 @@
   ];
   function broadcast(s){
     const cycle=Math.floor(s.elapsed/105),slot=Math.floor(s.elapsed/35)%3;
-    const weather=s.settings.weather==='auto-weather'
-      ?['clear','rain','clear','fog','clear','storm'][(cycle+1+s.seed)%6]:s.weather;
-    const index=slot===0?cycle%3:slot===1?({clear:3,rain:4,storm:5,fog:6,snow:7}[weather]??3):8+cycle%4;
-    return {radioCue:index,bulletin:s.elapsed%35<5?airchecks[index]:''};
+    const weather=Life.forecast(s,cycle+1);
+    const index=slot===0?cycle%3:slot===1?({clear:3,rain:4,storm:5,fog:6,snow:7,blizzard:7,overcast:6}[weather]??3):8+cycle%4;
+    const script=slot===1&&weather==='blizzard'?'На перевале метель. Держитесь за жёлтым маячком снегоуборщика.':
+      slot===1&&weather==='overcast'?'Небо затянет низкими облаками. У озёр местами туман.':airchecks[index];
+    return {radioCue:index,bulletin:s.elapsed%35<5?script:''};
   }
   function view(s,w,others){
     const r=w.outing;
@@ -312,12 +319,14 @@
       speakerAt:source?{x:source.x,z:source.z}:null,
       race:s.social.racing?(s.social.launched?r.finish:r.start):null};
   }
+  const overRadio=(s,q)=>!!(s!==q&&!s.social.call&&!q.social.call&&s.walkie&&q.walkie&&s.drive.id&&q.drive.id&&s.drive.id!==q.drive.id);
   function gain(s,q){
     if(!s||!q||s===q)return 0;
     if(s.social.call===q.player.id&&q.social.call===s.player.id)return 1;
     if(s.social.call||q.social.call)return 0;
     const same=s.drive.id&&s.drive.id===q.drive.id;
     if(same)return .88;
+    if(overRadio(s,q))return .76;
     let value=Math.max(0,1-dist(s.player,q.player)/32);
     for(const p of [s,q]){
       const car=p.drive.id&&p.vehicles.find(v=>v.id===p.drive.id);
@@ -352,5 +361,5 @@
     if(!Things.add(s,loot))return ok('Сумка полна.');
     return ok('В инвентаре · '+Life.items[loot].name);
   }
-  globalThis.Outing={perched,items,recipes,init,world,shop,collect,tick,action,view,field,leave,gain};
+  globalThis.Outing={perched,items,recipes,init,world,shop,collect,tick,action,view,field,leave,gain,overRadio};
 })();

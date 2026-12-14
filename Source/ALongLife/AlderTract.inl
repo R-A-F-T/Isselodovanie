@@ -11,7 +11,8 @@ void ResetTract(){
     CrownSpots.Reset();CrownPool[0].Reset();CrownPool[1].Reset();LastGroveView=FVector(1.e6,1.e6,0);
     Residents.Reset();Checkpoint=nullptr;
     ResetRail();
-    Vans.Reset();StreetLamps.Reset();
+    RiverSheet[0]=RiverSheet[1]=nullptr;IceFringe.Reset();
+    Vans.Reset();ActiveRoster=0;StreetLamps.Reset();
     WindowGlow.Reset();LastRain=-1000.;
     for(auto& Tier:WetVerge)Tier.Reset();
     ResetFarms();
@@ -64,10 +65,10 @@ static FVector2D Miter(const FVector2D& A,const FVector2D& B){
     return (A+B)/FMath::Max(.25,1.+FVector2D::DotProduct(A,B));
 }
 #include "AlderTimber.inl"
-void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,FRandomStream& Random){
+void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,FRandomStream& Random,double Extra){
     const FVector2D Axis(Side.Y,-Side.X);
     for(double Sign:{-1.,1.}){
-        const FVector2D Stake=Centre+Side*(Sign*5.58);
+        const FVector2D Stake=Centre+Side*(Sign*(5.58+Extra));
         if(CanGrow(Stake.X,Stake.Y,.2)){
             const FVector P=Foot(Stake.X,Stake.Y);
             B.Box(Concrete,P+Lift(.45),FVector(.12,.12,.95),Ink(0xE2DFD7));
@@ -81,7 +82,7 @@ void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,
         const bool Forest=Mass>-.28;
         const int Count=Forest?31:Mass<-.83?1:6;
         for(int J=0;J<Count;J++){
-            const double Reach=Forest?7.34+FMath::Square(J*.223)+Random.FRandRange(-.3f,3.8f):Random.FRandRange(11.f,58.f);
+            const double Reach=Forest?7.34+Extra+FMath::Square(J*.223)+Random.FRandRange(-.3f,3.8f):Random.FRandRange(11.f,58.f);
             const double Shift=FMath::Fmod(J*13.72,36.)-18.+Random.FRandRange(-1.4f,1.4f);
             const FVector2D Q=Centre+Side*(Sign*Reach)+Axis*Shift;
             if((Sign>0.&&Reach<10.35)||!CanGrow(Q.X,Q.Y,1.19))continue;
@@ -99,7 +100,7 @@ void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,
     }
     RoadGrass(B,Centre,Side,Random);
     if(Index%2)return;
-    const FVector2D Pylon=Centre+Side*7.9;
+    const FVector2D Pylon=Centre+Side*(7.9+Extra);
     if(!CanGrow(Pylon.X,Pylon.Y,1.))return;
     const FVector BasePoint=Foot(Pylon.X,Pylon.Y),Across=FVector(Side.X,Side.Y,0);
     B.Rod(Concrete,BasePoint,BasePoint+Lift(9),.18,.104,6,Ink(0xA29D8B));
@@ -110,7 +111,7 @@ void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,
     }
     SolidTrees.Add(FVector(Pylon.X,Pylon.Y,.18));
     if(Index%18==2&&CanGrow(Pylon.X,Pylon.Y,2.1))Transformer(B,BasePoint,Across);
-    if(!LastPylon.IsZero() && (LastPylon-BasePoint).SizeSquared()<FMath::Square(103.)){
+    if(!LastPylon.IsZero() && (LastPylon-BasePoint).SizeSquared()<FMath::Square(142.)){
         for(double X:{-1.42,0.,1.42}){
             auto Cable=[&](double T){
                 return FMath::Lerp(LastPylon+LastCrossarm*X,BasePoint+Across*X,T)+Lift(8.93-5.8*T*(1.-T));
@@ -121,6 +122,8 @@ void RoadEdge(FBatch& B,const FVector2D& Centre,const FVector2D& Side,int Index,
     LastPylon=BasePoint;LastCrossarm=Across;
 }
 FVector LastPylon=FVector::ZeroVector,LastCrossarm=FVector::ZeroVector;
+#include "AlderCrossing.inl"
+#include "AlderInfirmary.inl"
 #include "AlderRoadbed.inl"
 #include "AlderFarmland.inl"
 
@@ -260,6 +263,14 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
         }
     }else if(H.Type==TEXT("cottage")){
         Cabin(B,P,W,D,Z,false,false);
+        FBatch Frost;
+        for(double Side:{-1.,1.})for(double Y:{-.34,.06,.36})for(int I=0;I<6;++I){
+            const double Fall=.12+.34*FMath::Square(FMath::Sin((H.X+Y+Side)*2.71+I*1.04));
+            const auto Eave=P+Turn({Side*W*.55,Y*D+.113*I,Z*.79-.08});
+            Frost.Rod(Ice,Eave,Eave-Lift(Fall),.047,.005,5,Ink(I%2?0xB3C9D2:0xDBE9EF));
+        }
+        auto* Fringe=Emit(Frost);Fringe->SetVisibility(Winter);
+        Fringe->SetCastShadow(false);Fringe->SetCullDistance(9200.f);IceFringe.Add(Fringe);
         Block(Concrete,0,0,-.17,W+.13,D+.13,.59,0x7F7563);
         constexpr uint32 Colours[]={0x68AEA1,0x9CC8D4,0x7D9476,0xEBDEB4,0xC48B74};
         const int Variant=FMath::FloorToInt(FMath::Abs(H.X)+FMath::Abs(H.Y)*.13)%5;
@@ -308,6 +319,7 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
         for(int I=0;I<4;I++)Block(Board,0,-.24+.14*I,.44,W,.13,.06,0xB6743E);
         for(int I=0;I<2;I++)Block(Board,0,.24,.63+.15*I,W,.065,.127,0xBD804A);
     }else if(H.Type==TEXT("kiosk")){
+        if(H.X==-19.&&H.Y==68.)return; // Built with the counter in AlderCity.
         Wall(0x356D70);
         for(double X=-1.98;X<=2.;X+=.18)Block(Oxide,X,D*.5+.025,1.49,.04,.05,2.95,0x376A67);
         Block(Glass,0,D*.5+.08,1.71,3.55,.09,1.02,0x597471);
@@ -339,7 +351,7 @@ void TractBuilding(const FBuilding& H,FBatch& Windows){
         Block(Zinc,0,0,2.96,W+.31,D+.62,.22,0xBFB895);
         Block(Board,0,-.44,.52,W-.6,.51,.12,0x926545);
         for(double Side:{-1.,1.})Block(Oxide,Side*(W*.5-.1),0,1.35,.21,D,2.91,0x3C7C93);
-        Inscription(H.X==-510?TEXT("ЛЕСНАЯ"):H.Y>500?TEXT("НАГОРНЫЙ"):TEXT("ЕМАНЖЕЛИНСК"),P+FVector(0,-D*.41+.14,2.),FRotator(0,180,0),29);
+        Inscription(H.X==-510?TEXT("ЛЕСНАЯ"):H.X==139?TEXT("ТРОИЦК"):H.Y>500?TEXT("НАГОРНЫЙ"):TEXT("ЕМАНЖЕЛИНСК"),P+FVector(0,-D*.41+.14,2.),FRotator(0,180,0),29);
     }else if(H.Type==TEXT("pump")){
         Block(Oxide,0,0,.83,1.3,1.2,1.91,0x3D7A72);
         Block(Glass,.66,0,1.32,.055,.86,.37,0x18272C);
@@ -473,7 +485,7 @@ void UpdateTract(const JPtr& State){
     const auto Player=Obj(State,TEXT("player"));
     const FVector Position(Num(Player,TEXT("x")),Num(Player,TEXT("z")),0);
     const double Hour=Num(State,TEXT("hour"));
-    const bool Lit=Hour<6.||Hour>18.||Weather==TEXT("fog")||Weather==TEXT("rain")||Weather==TEXT("storm");
+    const bool Lit=Hour<(Winter?7.8:6.)||Hour>(Winter?16.5:18.)||Weather==TEXT("snow")||Weather==TEXT("blizzard")||Weather==TEXT("fog")||Weather==TEXT("rain")||Weather==TEXT("storm");
     const double Cycle=FMath::Fmod(Num(State,TEXT("elapsed"))+11.,78.);
     const bool Outage=Weather==TEXT("storm")&&Cycle>.31&&Cycle<4.2;
     if(IsValid(Lamp)&&Lamp->IsVisible()==Outage)Lamp->SetVisibility(!Outage);
@@ -485,6 +497,9 @@ void UpdateTract(const JPtr& State){
         if(IsValid(Panes)&&Panes->IsVisible()!=On)Panes->SetVisibility(On);
     }
     const bool Wet=Weather==TEXT("rain")||Weather==TEXT("storm");
+    for(int I=0;I<2;++I)if(IsValid(RiverSheet[I])&&RiverSheet[I]->IsVisible()!=(Winter==(I==1)))
+        RiverSheet[I]->SetVisibility(Winter==(I==1));
+    for(auto* Fringe:IceFringe)if(IsValid(Fringe)&&Fringe->IsVisible()!=Winter)Fringe->SetVisibility(Winter);
     RoadWater(Wet,Num(State,TEXT("elapsed")));
     FieldLife(Position,Num(State,TEXT("elapsed")),Hour,Wet);
     for(auto* Source:StreetLamps){

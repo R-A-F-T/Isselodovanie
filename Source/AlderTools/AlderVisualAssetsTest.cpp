@@ -45,7 +45,16 @@ bool FAlderVisualAssetsTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Steering wheel diameter about 38 cm"),FMath::IsNearlyEqual(Wheel->GetBoundingBox().GetSize().Y,38.18f,1.f));
         TestEqual(TEXT("Steering material retained"),Wheel->GetStaticMaterials().Num(),1);
     }
-    for(const TCHAR* Model:{TEXT("lada"),TEXT("skyline")}){
+    for(const TCHAR* Model:{TEXT("niva"),TEXT("uaz"),TEXT("bmw"),TEXT("mark2"),TEXT("priora"),TEXT("vaz2109"),TEXT("vaz2114")}){
+        for(const TCHAR* Part:{TEXT("traffic"),TEXT("axle_f"),TEXT("axle_r")}){
+            const FString Path=FString::Printf(TEXT("/Game/Alder/Vehicles/%s/SM_%s_%s.SM_%s_%s"),Model,Model,Part,Model,Part);
+            const auto* Imported=LoadObject<UStaticMesh>(nullptr,*Path);
+            if(TestNotNull(*Path,Imported)){
+                TestTrue(TEXT("Traffic mesh has full geometry and paint"),Imported->GetBounds().SphereRadius>1.f&&Imported->GetStaticMaterials().Num()>0);
+            }
+        }
+    }
+    for(const TCHAR* Model:{TEXT("lada"),TEXT("skyline"),TEXT("niva"),TEXT("uaz"),TEXT("bmw"),TEXT("mark2"),TEXT("priora"),TEXT("vaz2109"),TEXT("vaz2114")}){
         for(const TCHAR* Part:{TEXT("body"),TEXT("door_fl"),TEXT("door_fr"),TEXT("hood"),TEXT("trunk"),TEXT("window_fl"),TEXT("window_fr"),TEXT("wheel_fl"),TEXT("wheel_fr"),TEXT("wheel_rl"),TEXT("wheel_rr")}){
             const FString Path=FString::Printf(TEXT("/Game/Alder/Vehicles/%s/SM_%s_%s.SM_%s_%s"),Model,Model,Part,Model,Part);
             auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);

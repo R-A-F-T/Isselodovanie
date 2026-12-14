@@ -15,7 +15,12 @@
   const edible=(name,description,verb='Съесть')=>({name,description,verb,usable:true});
   const keepsake=(name,description)=>({name,description,usable:false});
   const items={
-    shawarma:edible('Шаурма','В лаваше с овощами.'),
+    shawarma:edible('Шаурма','Лаваш с гриля, курица, капуста, томаты и чесночный соус. Три укуса.','Откусить'),
+    tarkhun:edible('Тархун','Лимонад с эстрагоном · 0,5 л. Стеклянная бутылка с кроненпробкой.','Открыть'),
+    brush:edible('Щётка со скребком','Подойдите к машине и смахните снег со стёкол и кузова.','Счистить снег'),
+    snowball:edible('Снежок','Можно слепить ещё в телефоне. На стекле останется снежный след.','Бросить снежок'),
+    folding_grill:{name:'Складной мангал',description:'Ножки и прорези под шампуры. На поляне развернётся вместе с палаткой и стульями.',verb:'Поставить лагерь',usable:true},
+    spare:keepsake('Запаска','Стальной диск на четыре болта. Можно положить в багажник.'),
     pelmeni:edible('Пельмени','Со сметаной и укропом.'),
     cutlet:edible('Котлета с пюре','Обед из дорожной столовой.'),
     mors:edible('Ягодный морс','Смородина и лесная ягода. Можно оставить другу в бардачке.','Выпить'),
@@ -62,6 +67,8 @@
     return ok('Готово — '+title(id));
   }
   function portions(item) {
+    if(item==='tarkhun')return 4;
+    if(item==='shawarma')return 3;
     if(item==='beer_crate') return 12;
     if(item==='cigarettes') return 20;
     return Life.items[item].alcohol > 25 ? 8 : Life.items[item].alcohol ? 4 : 1;
@@ -262,6 +269,25 @@
       gesture(s,'drink',1);
       return ok(obj.left?'Осталось глотков: '+obj.left+' из '+n+'.':'Бутылка пустая.');
     }
+    if(id==='brush')return globalThis.Glass?.brush(s,w)||fail('Подойдите к машине.');
+    if(id==='snowball'){
+      const shot=WinterLife.toss(s,w);
+      if(shot.ok){remove(s,obj);gesture(s,'snow-throw',.44);}
+      return shot;
+    }
+    if(id==='shawarma'){
+      const left=--obj.left;
+      gesture(s,'eat',.86);
+      if(left<=0)remove(s,obj);
+      else obj.open=true;
+      return ok(left>0?'Шаурма · осталось '+left+' из 3':'Осталась только салфетка.');
+    }
+    if(id==='tarkhun'){
+      if(!obj.open){obj.open=true;gesture(s,'open',.62);return ok('Пш-ш-ш! Тархун открыт.');}
+      if(!obj.left)return fail('Бутылка пустая.');
+      obj.left--;gesture(s,'drink',.96);
+      return ok(obj.left?'Лимонад · осталось '+obj.left*125+' мл':'Бутылка пустая.');
+    }
     if(id==='lamp') {
       s.effects.lamp=!s.effects.lamp;
       return ok(s.effects.lamp?'Фонарь включён.':'Фонарь выключен.');
@@ -289,6 +315,7 @@
       return fail(part==='cargo'?'Подойдите к открытому багажнику.':'Откройте бардачок из салона.');
     const list=car[part], data=car[part+'Data'];
     if(index===undefined && s.held) {
+      if(part==='glovebox'&&['spare','folding_grill','beer_crate','brush'].includes(s.held))return fail('Слишком крупная вещь для бардачка.');
       if(list.length>=capacity[part]) return fail('Нет места.');
       const obj=s.bag.find(o=>o.uid===s.hand.uid);
       if(!obj) return fail('Предмета нет.');
@@ -370,7 +397,7 @@
       const lo=seatAlong+(d.floor?.28:-.10),hi=seatAlong+(d.floor?.56:.23);
       if(d.along<lo || d.along>hi) { d.along=clamp(d.along,lo,hi); d.driftX*=-.20; }
       if(Math.abs(d.across-seatAcross)>.16) { d.across=seatAcross+Math.sign(d.across-seatAcross)*.16; d.driftZ*=-.20; }
-      const bottle=!!Life.items[d.item].alcohol||d.item==='water';
+      const bottle=!!Life.items[d.item].alcohol||d.item==='water'||d.item==='tarkhun';
       if((bottle||heavy) && !d.rollDegrees && (d.floor||mag>(heavy?8:2.8))){
         // Tip towards the impulse. An opened bottle only spills once, even
         // when a long frame is split into many physics steps.
@@ -452,7 +479,7 @@
       if(twoWheels(c)&&placing)return fail('Здесь нет пассажирского места.');
       if(obj.item==='rod'||(!placing&&obj.item==='beer_crate')) return fail('Габаритную вещь лучше убрать в багажник.');
       if(shelf){
-        const drink=!!Life.items[obj.item].alcohol||obj.item==='water';
+        const drink=!!Life.items[obj.item].alcohol||obj.item==='water'||obj.item==='tarkhun';
         if(shelf==='cup'&&!drink)return fail('Подстаканник подходит для бутылки.');
         if(shelf==='dash'&&!['lamp','cigarettes','lighter','cigarette','camera','speaker'].includes(obj.item))
           return fail('На полке поместится мелочь, например зажигалка.');
@@ -530,7 +557,26 @@
     tickSmoke(s,dt);
     if(s.gesture.kind && s.elapsed-s.gesture.start>=s.gesture.duration) gesture(s,'',0);
   }
+  // Loose luggage has a few centimetres of travel inside the boot. Integrate
+  // impulses in the chassis frame, then let dry friction hold the new position.
+  const loading=new WeakMap();
+  function luggage(c,dt){
+    if(!c.cargo.length){loading.delete(c);c.cargoX=c.cargoY=0;return;}
+    let v=loading.get(c);
+    if(!v){loading.set(c,{x:0,y:0,s:c.speed,h:c.heading,l:c.slip});c.cargoX=c.cargoY=0;return;}
+    const turn=c.heading-v.h;
+    v.x+=v.s-c.speed;
+    v.y+=v.l-c.slip-c.speed*Math.sin(turn);
+    v.s=c.speed;v.h=c.heading;v.l=c.slip;
+    const friction=Math.max(0,1-4.2*dt/Math.max(.001,Math.hypot(v.x,v.y)));
+    v.x*=friction;v.y*=friction;
+    const x=c.cargoX+v.x*dt,y=c.cargoY+v.y*dt;
+    c.cargoX=clamp(x,-.055,.055);c.cargoY=clamp(y,-.073,.073);
+    if(x!==c.cargoX)v.x*=-.19;
+    if(y!==c.cargoY)v.y*=-.19;
+  }
   function drops(s,w,dt) {
+    for(const c of s.vehicles)if(c.cargo?.length||loading.has(c))luggage(c,dt);
     tickPlayer(s,w,dt);
     for(const d of s.drops) {
       if(d.rest) continue;
@@ -547,7 +593,7 @@
     }
   }
 
-  function item(s,w,command,id='') {
+  function item(s,w,command,id='',others=[]) {
     if(s.status!=='playing') return fail('Игра завершена.');
     if(command==='toggle-smoke') return smokeAction(s,command);
     if(s.tennis?.active) return fail('Сначала завершите партию.');
@@ -592,6 +638,12 @@
     if(command==='drop'||command==='place') return release(s,w,obj,command==='place');
     select(s,obj);
     if(command==='hold') return ok('В руке: '+title(obj.item));
+    if(obj.item==='folding_grill'&&command==='use'){
+      if(s.player.tube||s.player.spa||s.player.flat)return fail('Нужна свободная поляна.');
+      const result=Leisure.interact(s,w,'le-camp',others);
+      if(result.ok)select(s,null);
+      return result;
+    }
     return use(s,obj,command==='single',false,w);
   }
   function reclaim(s,original){

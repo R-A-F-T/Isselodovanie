@@ -596,9 +596,9 @@ void UpdateLeisure(const JPtr& State,float Dt){
         const auto Q=Obj(G,I?TEXT("basket"):TEXT("foot"));
         const double A=Num(Q,TEXT("x")),D=Num(Q,TEXT("z")),H=Num(Q,TEXT("h"));
         const FVector Start(A,D,1.673);
-        Show(I?Rec.Basketball:Rec.Football,Start+Lift(H),true,
+        Show(I?Rec.Basketball:Rec.Football,Start+Lift(H),I!=0||!Winter,
             FMath::RadiansToDegrees(FMath::Atan2(Num(Q,TEXT("vx")),-Num(Q,TEXT("vz")))),-FMath::RadiansToDegrees(Num(Q,TEXT("spin"))));
-        Show(Rec.Shade[I],Start+Lift(.006));
+        Show(Rec.Shade[I],Start+Lift(.006),I!=0||!Winter);
     }
     const auto Race=Obj(G,TEXT("race"));
     const bool Ready=!Array(Race,TEXT("runners")).IsEmpty()&&Time>=Num(Race,TEXT("go"));

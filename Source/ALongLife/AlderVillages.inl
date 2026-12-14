@@ -256,26 +256,3 @@
                 Block(Concrete,K*3.14,S*(D*.5-.24),Level+Ht*.5,3.12,.34,Ht,0xA46249);
             }
         }
-    }else if(H.Type==TEXT("sanatorium")){
-        Wall(0xBDAD90);
-        for(double S:{-1.,1.}){
-            const double Y=D*.5*S;
-            for(int I=-5;I<=5;I++){
-                const double X=I*3.14;
-                for(int J=0;J<3;J++){
-                    const double Level=1.92+J*3.61;
-                    Block(Glass,X,Y+S*.05,Level,2.36,.18,2.12,0x333C39);
-                    Block(Concrete,X-.91,Y+S*.21,Level,.14,.12,2.28,0xB1A38B);
-                    if((I+6+J*2)%3==0)for(int K=-1;K<=1;K++)
-                        B.Rod(Board,P+FVector(X-1.25,Y+S*.32,Level+K*.46-.44),P+FVector(X+1.25,Y+S*.32,Level+K*.46+.37),.102,.102,4,Ink(0x756044));
-                    if(J==0||I%3==0)continue;
-                    Block(Concrete,X,Y+S*.66,Level-.91,3.09,1.42,.15,0x918E7F);
-                    Block(Rust,X,Y+S*1.31,Level+.075,3.14,.074,.064,0x6B4E3D);
-                    for(int K=-4;K<=4;K++)Block(Rust,X+.34*K,Y+S*1.31,Level-.41,.038,.044,1.05,0x644338);
-                }
-            }
-            Block(Concrete,0,Y+S*.92,3.21,8.52,2.93,.36,0x8B8575);
-            for(double X:{-3.74,3.74})Block(Concrete,X,Y+S*1.94,1.38,.29,.29,3.28,0xCEC4AC);
-            Block(Oxide,0,Y+S*.21,Z+.28,14.,.52,1.25,0x6F594A);
-            Inscription(TEXT("САНАТОРИЙ   СОСНЫ"),P+FVector(0,Y+S*.52,Z+.28),FRotator(0,S>0?180:0,0),54);
-        }

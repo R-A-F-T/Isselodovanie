@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const create=(seed=917)=>{
-    const s=Life.create(seed),w=Life.world(s);
+    const s=Life.create(seed),w=Life.world(s);Life.setting(s,'summer');
     return {s,w};
   };
   const set=(s,p)=>Object.assign(s.player,{x:p.x,z:p.z});

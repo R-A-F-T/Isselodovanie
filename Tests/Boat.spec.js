@@ -7,7 +7,7 @@
   const time=(s,w,frames,input={},peers=[])=>{
     for(let i=0;i<frames;i++)Life.step(s,w,input,.025,peers);
   };
-  const s=Life.create(318),w=Life.world(s);
+  const s=Life.create(318),w=Life.world(s);Life.setting(s,'summer');
   assert.equal(s.boats.length,5,'Each lake has a launch');
   assert(!Life.interact(s,w,'boat-enter').ok,'Cannot board remotely');
   for(const b of s.boats){

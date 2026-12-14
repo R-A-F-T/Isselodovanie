@@ -3,18 +3,22 @@
 {
     const bool DoubleRound=Site.Sub==TEXT("bmw"),Round=DoubleRound||D.Niva||D.Van;
     const bool Classic=Site.Sub==TEXT("lada"),Modern=Site.Sub==TEXT("priora")||Site.Sub==TEXT("mark2")||bSky;
-    const double LampHeight=D.Van?1.13:D.Niva?.79:Classic?.657:bSky?.639:Belt-.234;
+    const auto* Socket=bImported?VehicleLenses(Site.Sub):nullptr;
+    const double LampHeight=Socket?Socket->Height:D.Van?1.13:D.Niva?.79:Classic?.657:bSky?.639:Belt-.234;
     const double LampAxis=D.Van||D.Niva?.713:Classic?.721:.697;
-    const double Nose=L+(bDealer?.046:.014);
+    // Imported models already include reflectors, lens covers and bumpers.
+    // The projected lens is 5 cm in front of this backing plane.
+    const double Nose=Socket?Socket->Front-.046:L+(bDealer?.046:.014);
+    const double TailFace=Socket?Socket->Rear+.015:L+.048;
     auto* Hot=LampGlass(HeadGlow,FLinearColor(10.f,8.5f,6.45f,1.f));
     auto* SignalGlass=LampGlass(AmberGlow,FLinearColor(5.f,3.2f,1.3f,1.f));
     auto* TailGlass=LampGlass(TailGlow,FLinearColor(4.5f,1.8f,1.2f,1.f));
     FBatch Casings;
     for(double Side:{-1.,1.}){
         FBatch Lit,Shattered,Turn;
-        const double X=Side*W*LampAxis;
+        const double X=Side*(Socket?Socket->Side:W*LampAxis);
         const FVector Centre(X,-Nose,LampHeight);
-        const double Span=D.Niva||D.Van?.105:DoubleRound?.177:Modern?.203:.165;
+        const double Span=Socket&&Modern?.148:D.Niva||D.Van?.105:DoubleRound?.177:Modern?.203:.165;
         Casings.Box(Rust,Centre,{2*Span+.026,.036,.169},Tyre);
         for(int I=0;I<(DoubleRound?2:1);I++){
             const double Width=DoubleRound?.079:Round?.093:.071;
@@ -49,7 +53,7 @@
         const FVector Indicator(Side*W*.919,-Nose-.043,LampHeight+.015);
         Casings.Box(Glass,Indicator,{.067,.041,.134},Ink(0xB95E22));
         Turn.Box(Glass,Indicator-FVector(0,.026,0),{.064,.018,.126},Ink(0xFFA32C));
-        Turn.Box(Glass,{Side*W*.827,L+.052,.677},{.155,.017,.057},Ink(0xFF9729));
+        Turn.Box(Glass,{Side*W*.827,TailFace+.004,Socket?Socket->Tail+.053:.677},{.155,.017,.057},Ink(0xFF9729));
         Turn.Box(Glass,{Side*(W+.008),-Front-.05,Belt-.107},{.029,.11,.047},Ink(0xFFAC36));
         // Instrument tell-tale arrows use the same switch state as the lenses.
         const FVector Arrow((D.Hub.Y+Side*11.7)*.01,-(D.Hub.X+8.)*.01,(D.Hub.Z+8.7)*.01);
@@ -69,9 +73,9 @@
         Light->SetIntensity(11200.f);Light->SetInnerConeAngle(10.f);Light->SetOuterConeAngle(26.f);
         Light->SetLightColor(Modern?FLinearColor(.91f,.96f,1.f):FLinearColor(1.f,.88f,.65f));
         Light->SetCastShadows(false);Light->SetVisibility(false);Rig.Lamps.Add(Light);
-        Lamps.Box(Glass,{W*Side*.805,L+.048,.612},{.17,.029,.067},Ink(0xFF3523));
+        Lamps.Box(Glass,{W*Side*.805,TailFace,Socket?Socket->Tail:.612},{.17,.029,.067},Ink(0xFF3523));
     }
-    PartAt(TEXT("light_housings"),Casings,FVector::ZeroVector);
+    if(!Socket)PartAt(TEXT("light_housings"),Casings,FVector::ZeroVector);
     auto* StopLights=PartAt(TEXT("brake_lamps"),Lamps,FVector::ZeroVector);
     if(TailGlass)StopLights->SetMaterial(Glass,TailGlass);
     // Each bumper owns its plate, including during separation after a crash.
@@ -79,15 +83,19 @@
         const double Side=End?1.:-1.;
         FBatch Bar;
         const auto Tone=Classic?Steel:Trim;
-        Bar.Box(Rust,{0,0,0},{W*1.912,.125,.134},Tone);
-        Bar.Box(Zinc,{0,Side*.068,.025},{W*1.83,.014,.026},Classic?Tyre:Steel);
-        for(double K:{-1.,1.})Bar.Box(Rust,{K*W*.932,-.086*Side,0},{.097,.268,.127},Tone);
+        if(!Socket){
+            Bar.Box(Rust,{0,0,0},{W*1.912,.125,.134},Tone);
+            Bar.Box(Zinc,{0,Side*.068,.025},{W*1.83,.014,.026},Classic?Tyre:Steel);
+            for(double K:{-1.,1.})Bar.Box(Rust,{K*W*.932,-.086*Side,0},{.097,.268,.127},Tone);
+        }
         Bar.Box(Rust,{0,Side*.081,.0},{.543,.026,.13},Trim);
         Bar.Box(Paper,{0,Side*.098,.0},{.52,.012,.112},Ink(0xECEADE));
         Bar.Box(Rust,{Side*.15,Side*.105,.0},{.003,.003,.11},Tyre);
         for(int I=0;I<3;I++)Bar.Box(Canvas,{Side*.205,Side*.106,-.016-.008*I},{.052,.003,.008},
             Ink(I==0?0xFFFFFF:I==1?0x28549C:0xC3392F));
-        auto* Fender=PartAt(End?TEXT("rear_bumper"):TEXT("bumper"),Bar,{-Side*(D.HalfLength+3.),0.,D.Van?54.:38.});
+        const double PlateHeight=D.Van?61.:D.Niva?52.:Site.Sub==TEXT("priora")?(End?74.:43.):39.;
+        const double Offset=Socket?-7.:3.;
+        auto* Fender=PartAt(End?TEXT("rear_bumper"):TEXT("bumper"),Bar,{-Side*(D.HalfLength+Offset),0.,PlateHeight});
         for(int Region=0;Region<2;Region++){
             auto* Number=Make<UTextRenderComponent>(Fender);
             Number->SetHorizontalAlignment(EHTA_Center);Number->SetVerticalAlignment(EVRTA_TextCenter);

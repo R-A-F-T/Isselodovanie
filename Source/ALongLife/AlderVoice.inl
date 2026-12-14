@@ -36,7 +36,7 @@ void AAlderController::ServerVoice_Implementation(const TArray<uint8>& Packet){
         if(!PC||PC==this)continue;
         const FString Id=PC==Host?FString(TEXT("host")):PC->PeerId;
         const float Gain=float(Number(Levels,*Id));
-        if(Gain>.02f)PC->ClientVoice(Sender,Packet,Gain);
+        if(Gain>.02f)PC->ClientVoice(Bool(Child(Levels,TEXT("vhf")),*Id)?FString(TEXT("FM-"))+Sender:Sender,Packet,Gain);
     }
 }
 void AAlderController::ClientVoice_Implementation(const FString& Speaker,const TArray<uint8>& Packet,float Gain){

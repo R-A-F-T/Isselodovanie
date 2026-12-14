@@ -11,6 +11,7 @@ class USpotLightComponent;
 class AAlderLandscape;
 class UAlderSoundscape;
 class FAlderSimulation;
+struct FAlderCameraClip;
 
 UCLASS()
 class ALONGLIFE_API UAlderSave : public USaveGame
@@ -90,6 +91,7 @@ private:
     bool bThirdPersonVehicle = false;
     FString CameraVehicleId;
     double VehicleLookYaw = 0.;
+    float CabinLean = 0.f, SlipLook = 0.f, SeatRest = 0.f;
     int32 LastImpact=0;
     double Heading = 0.0, Pitch = 0.0, LastClock = 0.0, SaveTimer = 0.0, NoticeUntil = 0.0, ModelTime = 0.0;
     float EyeBob = 0.0f, JumpOffset = 0.0f, JumpVelocity = 0.0f;
@@ -148,6 +150,10 @@ private:
     void StopInspect();
     void PhoneKey();
     void PhotoKey();
+    TSharedPtr<FAlderCameraClip> CameraClip;
+    void RecordKey();
+    void ClipTick(double Now);
+    void StopClip(bool bNotify=true,bool bInterrupted=false);
     void SelfieKey();
     void SlotFive();
     bool InActivity() const;

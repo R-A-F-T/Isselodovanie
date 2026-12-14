@@ -24,8 +24,10 @@
     if(s.held) assert(s.bag.includes(s.hand),'hand must point to an actual inventory item');
   }
 
+  // Give each scenario its own frame. QuickJS otherwise retains all 15 full
+  // road networks until this suite returns, beyond the game’s 64 MiB limit.
   // Lighting, taking a puff and extinguishing are separate actions.
-  {
+  (() => {
     const {s,w,act,run}=session();
     act('pickup','spawn-smokes');
     act('bind','1'); act('stash'); act('slot','1');
@@ -45,11 +47,11 @@
     assert(!Things.item(s,w,'single').ok);
     run(66); assert.equal(s.smoke.stubs,20); assert(!s.smoke.lit);
     sameInventory(s);
-  }
+  })();
 
   // A passenger can receive a single cigarette. Passing an opened pack
   // transfers its remaining count and cannot be replayed by the giver.
-  {
+  (() => {
     const {s,w,act}=session();
     const peer=Life.create(s.seed,'guest');
     Life.share(s,peer);
@@ -69,10 +71,10 @@
     assert.equal(peer.hand.left,18);
     assert.equal(Life.restore(JSON.stringify(peer)).hand.left,18);
     sameInventory(s);sameInventory(peer);
-  }
+  })();
 
   // Open and closed windows have visibly different smoke decay rates.
-  {
+  (() => {
     const {s,w,act,run}=session();
     act('pickup','spawn-smokes');
     assert(FleetRules.action(s,w,'car-lada','seat').ok);
@@ -82,10 +84,10 @@
     assert(FleetRules.action(s,w,'car-lada','windows').ok);
     run(4);
     assert(s.smoke.air<closed*.5);
-  }
+  })();
 
   // Moving items through arbitrary car slots preserves both identity and contents.
-  {
+  (() => {
     const {s,w,act,run}=session();
     const car=s.vehicles[0];
     act('pickup','spawn-crate'); act('use');
@@ -118,8 +120,8 @@
     act('put',car.id+'/glovebox'); act('take',car.id+'/glovebox/0');
     assert.equal(s.hand.uid,bottle);
     sameInventory(s);
-  }
-  {
+  })();
+  (() => {
     const {s,w,act}=session();
     act('pickup','spawn-crate');
     for(let i=0;i<12;i++) act('use','spawn-crate');
@@ -130,9 +132,9 @@
     act('hold','lighter');act('bind','5');act('stash');act('slot','5');
     assert.equal(s.held,'lighter');assert(!Things.item(s,w,'bind','6').ok);
     sameInventory(s);
-  }
+  })();
 
-  {
+  (() => {
     const {s,w,act}=session();
     assert(Things.add(s,'fish'));
     const water=s.inventory.water;
@@ -146,9 +148,9 @@
     assert.equal(Life.restore(JSON.stringify(s)).held,'soup');
     act('use');assert.equal(s.inventory.soup,0);
     sameInventory(s);
-  }
+  })();
 
-  {
+  (() => {
     const {s,w,act}=session();
     const car=s.vehicles[0];
     act('pickup','spawn-crate');act('use');act('use');
@@ -166,9 +168,9 @@
     const copy=Life.restore(JSON.stringify(s));
     assert.equal(Math.abs(copy.drops.find(o=>o.id===loose[0].id).rollDegrees),90);
     sameInventory(copy);
-  }
+  })();
 
-  for(const model of ['bike','moped']){
+  for(const model of ['bike','moped']) (() => {
     const {s,w,act}=session();
     const vehicle=s.vehicles.find(v=>v.model===model);
     Object.assign(s.player,{x:vehicle.x+.9,z:vehicle.z});
@@ -177,11 +179,11 @@
     assert(!Things.item(s,w,'place').ok);
     act('drop');assert.equal(s.held,'');
     sameInventory(s);
-  }
+  })();
 
   // The slot skips empty bottles. A cargo transfer cannot be performed from
   // a closed/remote glovebox, and an unavailable lighter never spends a cigarette.
-  {
+  (() => {
     const {s,w,act}=session();
     assert(Things.add(s,'baltika9',2));
     act('hold','baltika9'); act('bind','4');
@@ -194,10 +196,10 @@
     assert(!Things.item(s,w,'use').ok);
     assert.equal(s.hand.left,20);
     sameInventory(s);
-  }
+  })();
 
   // Drag-to-bind keeps the hand untouched and remembers which bottle was selected.
-  {
+  (() => {
     const {s,w,act}=session();
     assert(Things.add(s,'garage_lemon',2));
     const uid=s.bag[s.bag.length-1].uid;
@@ -209,11 +211,11 @@
     assert(Things.item(restored,w,'slot','1').ok);
     assert.equal(restored.hand.uid,uid);
     sameInventory(restored);
-  }
+  })();
 
   // Inside each car the object respects the local seat and floor. Opening the
   // window allows a throw from the driver's actual side, including RHD.
-  for(const model of ['lada','skyline','niva','uaz']) {
+  for(const model of ['lada','skyline','niva','uaz']) (() => {
     const {s,w,act}=session();
     const car=s.vehicles.find(c=>c.model===model);
     act('pickup','spawn-vodka');
@@ -240,11 +242,11 @@
     const forward=flying.vx*Math.sin(car.heading)-flying.vz*Math.cos(car.heading);
     assert(Math.abs(forward-car.speed)<1e-6);
     sameInventory(s);
-  }
+  })();
 
   // T, G and inventory buttons share the same host-side check. A rejected
   // command must leave the exact item and the current gesture intact.
-  {
+  (() => {
     const {s,w,act,run}=session();
     act('slot','4');
     const lamp=s.hand;
@@ -269,6 +271,7 @@
     assert(Life.interact(s,w,'estate-enter').ok);run(1);
     assert(s.player.swimming);blocked();
     assert(Life.interact(s,w,'estate-outside').ok);run(1);
+    Life.setting(s,'summer');
     const boat=s.boats[0];
     Object.assign(s.player,{x:boat.dx,z:boat.dz});
     assert(Life.interact(s,w,'boat-enter').ok);blocked();
@@ -285,11 +288,11 @@
     assert(Outing.action(s,w,'down',[friend]).ok);
     act('place');act('pickup',lamp.uid);
     act('drop');sameInventory(s);
-  }
+  })();
 
   // A placed object stays on a table, a thrown object cannot cross a wall,
   // and a roof load follows the car until inertia overcomes static friction.
-  {
+  (() => {
     const {s,w,act,run}=session();
     act('pickup','spawn-vodka');
     Object.assign(s.player,{x:76,z:-96,heading:Math.PI/2});
@@ -305,8 +308,8 @@
     Object.assign(s.player,{x:4,z:18.5});
     assert(!Things.item(s,w,'pickup',hit.id).ok,'cannot pick up through a wall');
     sameInventory(s);
-  }
-  {
+  })();
+  (() => {
     const {s,w,act}=session();
     act('pickup','spawn-crate');
     const car=s.vehicles[0];
@@ -324,8 +327,8 @@
     car.speed=0;
     for(let i=0;i<120;i++) Things.drops(s,w,.02);
     assert.equal(crate.roof,'');assert(crate.rest);
-  }
-  {
+  })();
+  (() => {
     const {s}=session();
     const old=JSON.parse(JSON.stringify(s));
     delete old.bag; delete old.smoke; delete old.quick; delete old.itemSerial;
@@ -335,5 +338,5 @@
     assert.equal(restored.hand.left,20);
     assert.equal(restored.vehicles[0].cargoData[0].left,4);
     sameInventory(restored);
-  }
+  })();
 })();

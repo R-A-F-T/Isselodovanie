@@ -24,6 +24,8 @@ static double TruckApron(double X,double Y){
 }
 static bool RuralReserve(double X,double Y,double M){
     if(FarmAt(X,Y,M))return true;
+    if(X> -705.-M&&X< -429.+M&&Y>766.-M&&Y<840.+M)return true;
+    if(FMath::Abs(X-577.)<20.+M&&FMath::Abs(Y-757.)<11.+M)return true;
     for(const auto& P:TruckYards)
         if(X>=P[0]-54.-M&&X<=P[0]+M&&FMath::Abs(Y-P[1])<51.+M)return true;
     if(X>3.-M&&X<37.+M&&Y>297.-M&&Y<407.+M)return true;
@@ -90,11 +92,23 @@ void BuildCropTiles(){
         CloseCrop[Kind][X][Y]=Patch;
     }
 }
+// Shared exclusion for distant rows, close crop tiles and rigid hay rolls.
+// Field polygons can be split by new road segments, including slip roads.
+bool CropClearance(double X,double Y,double M)const{
+    for(const int I:NearbyRoads(X,Y)){
+        const auto& R=Roads[I];
+        if(SegDist({X,Y},R.A,R.B)<(R.W==16.?8.75:R.W>=9.?5.1:R.W*.5)+M)return false;
+    }
+    for(const auto& H:Buildings)
+        if(FMath::Abs(H.X-X)<H.W*.5+M&&FMath::Abs(H.Y-Y)<H.D*.5+M)return false;
+    return true;
+}
 void CropRows(FBatch& B,const FParcel& Field,FRandomStream& R){
     const bool Flower=Field.Crop==Sunflower;
     // Broadleaf clumps and slender straw, open on both sides. A lower
     // strip of stubble follows the furrow between the taller plants.
     for(int X=Field.West;X<Field.East;X+=6)for(int Y=Field.North;Y<Field.South;Y+=6){
+        if(!CropClearance(X+3.,Y+3.,4.32))continue;
         const bool Edge=X==Field.West||X==Field.East-6||Y==Field.North||Y==Field.South-6;
         const int N=Edge?4:2;
         for(int K=0;K<N;++K){
@@ -122,6 +136,7 @@ void CropRows(FBatch& B,const FParcel& Field,FRandomStream& R){
     }
 }
 void HayRoll(FBatch& B,double X,double Y,double Az){
+    if(!CropClearance(X,Y,1.35))return;
     const auto P=Foot(X,Y,.68);
     const FVector Axis(FMath::Cos(Az),FMath::Sin(Az),0);
     B.Rod(Reeds,P-Axis*.66,P+Axis*.66,.74,.74,14,Ink(0xCAA357));
@@ -143,6 +158,7 @@ void Cropland(){
         if(Field.Crop==Stubble){
             for(int X=Field.West;X<Field.East;X+=6)for(int Y=Field.North;Y<Field.South;Y+=12){
                 const double U=X+.55,V=Y+12.;
+                if(!CropClearance(U,Y+6.,6.1))continue;
                 Rows.Quad(Trail,Foot(U,Y,.047),Foot(U,V,.047),Foot(U+.54,V,.047),
                           Foot(U+.54,Y,.047),FVector::UpVector,Ink(0xB79450));
             }
@@ -183,7 +199,7 @@ void FieldLife(const FVector& Position,double Time,double Hour,bool Rain){
             for(int K=0;K<2;++K){
                 auto* Mesh=CloseCrop[K][A][D];
                 if(!Mesh)continue;
-                const bool Show=Ripe&&Field&&Field->Crop==(K?Sunflower:Wheat);
+                const bool Show=Ripe&&Field&&Field->Crop==(K?Sunflower:Wheat)&&CropClearance(X,Y,4.32);
                 if(Mesh->IsVisible()!=Show)Mesh->SetVisibility(Show);
                 if(!Show)continue;
                 const double HeightX=SurfaceHeight(X+3.,Y)-SurfaceHeight(X-3.,Y);

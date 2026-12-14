@@ -85,7 +85,7 @@
     const map=JSON.stringify([w.ice,w.banks]);
     Life.setting(s,'snow');F.tickCabins(s,w,.02);
     check(c.snowDepth>0||c.iceFactor>0,'season switch updates parked cars too');
-    Life.setting(s,'clear');F.tickCabins(s,w,.02);
+    Life.setting(s,'summer');F.tickCabins(s,w,.02);
     check(!c.snowDepth&&!c.snowBank&&!c.iceFactor,'thaw clears snow contact');
     for(const k of ['iceFactor','snowDepth','snowBank'])delete c[k];
     const old=Life.restore(JSON.stringify(s)),restored=Life.world(old);

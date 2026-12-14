@@ -1,17 +1,19 @@
 void FAlderScenery::Climate(const FString& SeasonNow,const FString& Front,double Hour,float DeltaSeconds){
-    Winter=SeasonNow==TEXT("winter");bool Wet=Front==TEXT("storm")||Front==TEXT("rain")||Front==TEXT("snow"),Mist=Front==TEXT("fog");
+    Winter=SeasonNow==TEXT("winter");
+    const bool Blizzard=Front==TEXT("blizzard"),Overcast=Front==TEXT("overcast");
+    const bool Wet=Blizzard||Front==TEXT("storm")||Front==TEXT("rain")||Front==TEXT("snow"),Mist=Front==TEXT("fog");
     bool Changed=SeasonNow!=Season||Front!=Weather;
     // The summer preset is a long, warm Ural evening. At 18:45 the sun
     // should still be above the horizon. Keep nighttime blue and legible.
-    const double HalfDay=Winter?4.7:8.;
+    const double HalfDay=Winter?5.85:8.;
     const double Solar=FMath::Cos(FMath::Clamp((Hour-12.)/HalfDay,-2.,2.)*PI*.5);
     const double Day=Ease(-.13,.14,Solar);
     const bool FirstLight=SkyClock<0.f;
-    const float TargetLight=Front==TEXT("storm")?.37f:Wet?.55f:Mist?.70f:1.f;
-    const float Dawn=float(1.-Ease(.3,1.9,FMath::Abs(Hour-(Winter?7.3:4.))));
-    const float TargetFog=(Mist?.075f:Wet?.040f:.014f+.024f*Dawn)*(Winter?1.12f:1.f);
+    const float TargetLight=Blizzard?.41f:Overcast?.67f:Front==TEXT("storm")?.37f:Wet?.55f:Mist?.70f:1.f;
+    const float Dawn=float(1.-Ease(.3,1.9,FMath::Abs(Hour-(Winter?6.15:4.))));
+    const float TargetFog=(Blizzard?.106f:Overcast?.03f:Mist?.075f:Wet?.040f:.014f+.024f*Dawn)*(Winter?1.12f:1.f);
     // Ground cover follows traction immediately, then settles over several seconds.
-    FrostDepth=Winter?FMath::Clamp(FrostDepth+DeltaSeconds*.18,.74,1.):0.;
+    FrostDepth=Winter?FMath::Clamp(FrostDepth+DeltaSeconds*.18,.86,1.):0.;
     const float OldLight=WeatherLight,OldFog=FogDensity;
     WeatherLight=FirstLight?TargetLight:FMath::FInterpTo(WeatherLight,TargetLight,DeltaSeconds,.65f);
     FogDensity=FirstLight?TargetFog:FMath::FInterpTo(FogDensity,TargetFog,DeltaSeconds,.55f);
@@ -29,7 +31,7 @@ void FAlderScenery::Climate(const FString& SeasonNow,const FString& Front,double
         const float High=float(Ease(.16,.76,Solar));
         const FLinearColor SunColor=FMath::Lerp(Moon,FMath::Lerp(Dusk,Noon,High),float(Day));
         Owner->Sun->SetLightColor(SunColor,false);
-        const FLinearColor SkyTint=FMath::Lerp(Ink(0x86A5D5),FMath::Lerp(Ink(0xE0E2FA),Ink(0xF9FBFF),High),float(Day));
+        const FLinearColor SkyTint=FMath::Lerp(Ink(0x86A5D5),FMath::Lerp(Ink(Winter?0xB0C7ED:0xE0E2FA),Ink(0xF9FBFF),High),float(Day));
         Owner->Sky->SetLightColor(Indie?SkyTint:FLinearColor::White);
         Owner->Sky->SetIntensity(Light.Fill);
         Owner->Fog->SetFogDensity(FogDensity);
@@ -46,15 +48,15 @@ void FAlderScenery::Climate(const FString& SeasonNow,const FString& Front,double
         FLinearColor Shift=FLinearColor::White;
         if(M==Alder)Shift=SeasonNow==TEXT("autumn")?FLinearColor(1.47,.66,.28):SeasonNow==TEXT("summer")?FLinearColor(.71,1.,.72):FLinearColor(1.04,1.08,.88);
         if(M==Soil&&SeasonNow==TEXT("autumn"))Shift=FLinearColor(1.12,.85,.66);
-        const float Cover=M==Asphalt?.59f:M==Trail?.81f:M==Soil?.98f:
-            M==Pine||M==Needles?.66f:M==Reeds?.54f:
-            M==Rock||M==Seam||M==Board||M==Concrete||M==Oxide||M==Zinc||M==Wood?.91f:0.f;
+        const float Cover=M==Asphalt?.66f:M==Trail?.84f:M==Soil?1.f:
+            M==Pine||M==Needles?.94f:M==Reeds?.86f:M==Birch||M==Bark?.82f:
+            M==Rock||M==Seam||M==Board||M==Concrete||M==Oxide||M==Zinc||M==Wood?.99f:0.f;
         const float Frost=float(FrostDepth)*Cover;
         if(L.Generated&&(M==Alder||M==Needles)){
             L.M->SetScalarParameterValue(TEXT("Wind"),Front==TEXT("storm")?4.7f:Wet?2.15f:1.04f);
             L.M->SetScalarParameterValue(TEXT("WindSpeed"),Front==TEXT("storm")?.51f:.23f);
         }
-        if(L.Generated){L.M->SetVectorParameterValue(TEXT("Color"),Shift);L.M->SetScalarParameterValue(TEXT("Snow"),Frost);L.M->SetScalarParameterValue(TEXT("RoughScale"),Wet&&Front!=TEXT("snow")?(M==Asphalt||M==Trail||M==Concrete?.32f:.61f):1.f);}
+        if(L.Generated){L.M->SetVectorParameterValue(TEXT("Color"),Shift);L.M->SetScalarParameterValue(TEXT("Snow"),Frost);L.M->SetScalarParameterValue(TEXT("RoughScale"),Wet&&!Winter?(M==Asphalt||M==Trail||M==Concrete?.32f:.61f):1.f);}
         else{FLinearColor C=Base(M)*Shift;L.M->SetVectorParameterValue(TEXT("Color"),FMath::Lerp(C,Ink(0xDCE4E7),Frost*.85f));}
     }
     if(Lake)Lake->SetHiddenInGame(Winter);
@@ -71,26 +73,32 @@ void FAlderScenery::WeatherFX(const JPtr& State,float Dt){
         if(const auto* View=PC->GetViewTarget())Eye=View->GetActorLocation();
     if(Eye.ContainsNaN())return;
     SkyMotion(State,Eye,Dt);
-    const bool Snow=Weather==TEXT("snow");
+    const bool Whiteout=Weather==TEXT("blizzard");
+    const bool Snow=Whiteout||Weather==TEXT("snow");
     const bool Active=Snow||Weather==TEXT("rain")||Weather==TEXT("storm");
     const bool Roof=!Str(Person,TEXT("flat")).IsEmpty()||Num(Person,TEXT("bus"))>0.
+        ||(Flag(Person,TEXT("spa"))&&Num(Person,TEXT("lift"))<10.78&&FMath::Abs(X-577.)<18.&&FMath::Abs(Z-757.)<6.5)
         ||(X>10.&&X<19.&&Z>81.&&Z<90.)||(X>12.&&X<36.&&Z> -128.&&Z< -115.)
         ||(X>150.&&X<162.&&Z> -82.&&Z< -72.)||(X> -5.&&X<5.&&Z> -95.&&Z< -87.)
         ||(X>99.9&&X<110.3&&Z> -101.1&&Z< -96.3)||(X>91.&&X<97.&&Z> -108.&&Z< -103.)
         ||(FMath::Abs(X-54.)<4.4&&FMath::Abs(Z+84.)<3.6)||(FMath::Abs(X-12.)<5.55&&FMath::Abs(Z-345.)<16.);
     const bool Cabin=!Str(Obj(State,TEXT("drive")),TEXT("id")).IsEmpty()&&!Flag(State,TEXT("thirdPerson"));
     UpdateWeatherMarks(State,Dt,Eye,Roof||Cabin);
-    for(int K=0;K<2;++K)for(int I=0;I<8;++I){
+    ColdAir(State,Eye,Roof||Cabin);
+    for(int K=0;K<3;++K)for(int I=0;I<8;++I){
         auto* Mesh=Showers[K][I];if(!IsValid(Mesh))continue;
-        const bool Show=Active&&K==int(Snow);
+        const bool Show=Active&&(K==int(Snow)||(Whiteout&&K==2));
         if(Show!=Mesh->IsVisible())Mesh->SetVisibility(Show);
         if(!Show)continue;
         // Move each arc outside its shelter. Avoid dropping through roofs.
-        const double A=I*PI*.25,R=Roof?830.:Cabin?205.:0.;
-        const double H=320.-FMath::Fmod(SkyAge*(Snow?74.+(I%5)*14.:1030.)+I*183.,640.);
-        const double Gust=FMath::Sin((Snow?.72+I*.074:.92)*SkyAge+I*.44)*(Snow?63.:23.);
-        const double Sweep=-H*(Weather==TEXT("storm")?.28:Snow?.18:.11);
-        Mesh->SetWorldLocation(Eye+FVector(-R*FMath::Sin(A)+Gust*.38,R*FMath::Cos(A)+Gust+Sweep,H));
+        const double A=I*PI*.25,R=Roof?830.:Cabin?221.:0.;
+        const double Fall=K==2?134.+(I%3)*24.:Snow?74.+(I%5)*14.:1030.;
+        const double H=320.-FMath::Fmod(SkyAge*Fall+I*183.+K*87.,640.);
+        const double Gust=FMath::Sin((Snow?.72+I*.074:.92)*SkyAge+I*.44)*(Whiteout?116.:Snow?63.:23.);
+        const double Sweep=-H*(Whiteout?.85:Weather==TEXT("storm")?.28:Snow?.18:.11);
+        // Keep the precipitation outside the cabin even at peak crosswind.
+        const double Shield=Cabin||Roof?R+FMath::Abs(Gust+Sweep)+.4*FMath::Abs(Gust):R;
+        Mesh->SetWorldLocation(Eye+FVector(-Shield*FMath::Sin(A)+Gust*.38,Shield*FMath::Cos(A)+Gust+Sweep,H));
     }
 }
 void FAlderScenery::Update(const JPtr& State,float Dt){
@@ -99,5 +107,6 @@ void FAlderScenery::Update(const JPtr& State,float Dt){
     Wildlife(State,Dt);UpdateBoat(State,Dt);WeatherFX(State,Dt);
     UpdateVehicles(State,Dt);UpdateYard(State,Dt);UpdateItems(State);
     UpdateBody(State,Dt);UpdateFriends(State,Dt);UpdatePastimes(State,Dt);UpdateEstate(State,Dt);UpdateClub(State,Dt);UpdateTract(State);UpdateTown(State);UpdateLeisure(State,Dt);
+    UpdateSnowGames(State);
     if(MillWheel){WheelAngle=FMath::Fmod(WheelAngle+Dt*22,360.f);MillWheel->SetRelativeRotation(FRotator(WheelAngle,0,0));}
 }

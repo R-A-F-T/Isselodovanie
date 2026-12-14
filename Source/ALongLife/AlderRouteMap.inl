@@ -7,10 +7,11 @@ struct FAtlasView
     {
         MinZoom=FMath::Max(.001f,(FMath::Min(Size.X,Size.Y)-28.f)/(2*Atlas.Half));
         if(Mini){
-            Radius=FMath::Min(Size.X,Size.Y)*.5f-12.f;
+            Radius=FMath::Min(Size.X,Size.Y)*.5f-8.f;
             const float Heading=Num(Child(C->State,TEXT("player")),TEXT("heading"));
             Cos=FMath::Cos(Heading);Sin=FMath::Sin(Heading);
-            const float Speed=FMath::Abs(Num(CarFor(C,Driving(C)),TEXT("speed")));
+            const auto Car=CarFor(C,Driving(C));
+            const float Speed=FVector2f(Num(Car,TEXT("speed")),Num(Car,TEXT("slip"))).Size();
             Zoom=Radius/(66.f+FMath::Clamp(Speed*8.f,0.f,345.f));
         }else if(Atlas.Focus==EMapFocus::Manual){
             Centre=Atlas.Centre;Zoom=FMath::Clamp(Atlas.Zoom,MinZoom,8.f);
@@ -93,7 +94,7 @@ public:
         SLeafWidget::Tick(G,Time,Delta);
         if(Mini)Invalidate(EInvalidateWidgetReason::Paint);
     }
-    virtual FVector2D ComputeDesiredSize(float) const override{return Mini?FVector2D(198,198):FVector2D(514,360);}
+    virtual FVector2D ComputeDesiredSize(float) const override{return Mini?FVector2D(220,220):FVector2D(514,360);}
     virtual FReply OnMouseButtonDown(const FGeometry& G,const FPointerEvent& E) override
     {
         auto* C=Owner.Get();
@@ -160,12 +161,14 @@ public:
         const FAtlasView V(*Atlas,C,Size,Mini);
         const float R=V.Radius;
         auto Project=[&](FVector2f Pt){return V.Project(Pt);};
-        const auto Ground=RGB(35,65,57),Deep=RGB(15,35,41),Gold=RGB(255,176,77),Sea=RGB(39,112,137);
+        const bool Winter=Str(C->State,TEXT("season"))==TEXT("winter");
+        const auto Ground=RGB(30,40,50),Deep=RGB(12,18,24),Gold=Copper,Sea=Winter?RGB(81,118,144):RGB(45,90,116);
         if(Mini){
-            D.Disc(Mid,R+9,RGB(14,24,29,216),64);
-            D.Disc(Mid,R+5,RGB(163,200,182),64);
-            D.Disc(Mid,R+4,Deep,64);
-            D.Disc(Mid,R+1,Ground,64);
+            D.Disc(Mid,R+7,RGB(6,10,16,220),64);
+            D.Disc(Mid,R+5,Paper,64);
+            D.Disc(Mid,R+3.6f,Deep,64);
+            D.Disc(Mid,R+1.6f,RGB(223,197,158),64);
+            D.Disc(Mid,R+.5f,Ground,64);
             D.RoundClip(R);
         }else{
             D.Rect({0,0},Size,Deep);
@@ -174,8 +177,8 @@ public:
             // Metre grid scales with the viewport. It stays fixed to the world while dragging.
             const float Step=V.Zoom<.2f?500.f:V.Zoom<.8f?200.f:V.Zoom<3.f?50.f:20.f;
             for(float M=-FMath::FloorToInt(Atlas->Half/Step)*Step;M<=Atlas->Half;M+=Step){
-                D.Stroke(Project({M,-Atlas->Half}),Project({M,Atlas->Half}),.7f,RGB(54,85,72));
-                D.Stroke(Project({-Atlas->Half,M}),Project({Atlas->Half,M}),.7f,RGB(54,85,72));
+                D.Stroke(Project({M,-Atlas->Half}),Project({M,Atlas->Half}),.7f,RGB(48,58,72));
+                D.Stroke(Project({-Atlas->Half,M}),Project({Atlas->Half,M}),.7f,RGB(48,58,72));
             }
         }
         for(const auto& Lake:Atlas->Water){
@@ -186,15 +189,15 @@ public:
                     const auto A=D.Unit(I*(6.2831853f/56));
                     Water[I]=Project(Lake.At+FVector2f(A.X*(Lake.Half.X+Rim/V.Zoom),A.Y*(Lake.Half.Y+Rim/V.Zoom)));
                 }
-                D.Polygon(Water,56,Rim>0?RGB(91,163,163):Sea);
+                D.Polygon(Water,56,Rim>0?RGB(79,142,163):Sea);
             }
         }
         if(V.Zoom>.21f)for(const auto& Plot:Atlas->Plots){
             if(!D.Visible(Project(Plot.At),Plot.Half.Size()*V.Zoom))continue;
             const FVector2f X(Plot.Half.X,0),Y(0,Plot.Half.Y);
             const auto A=Project(Plot.At-X-Y),B=Project(Plot.At+X-Y);
-            D.Poly({A,B,Project(Plot.At+X+Y),Project(Plot.At-X+Y)},RGB(106,122,107));
-            D.Stroke(A,B,1,RGB(138,151,131));
+            D.Poly({A,B,Project(Plot.At+X+Y),Project(Plot.At-X+Y)},RGB(75,84,93));
+            D.Stroke(A,B,1,RGB(101,108,119));
         }
         // Draw all casings first so the centre of a junction stays open.
         for(int32 Pass=0;Pass<2;++Pass)for(const auto& Street:Atlas->Streets){
@@ -202,7 +205,7 @@ public:
             const bool Main=Street.Width>=9;
             const float Width=FMath::Max(Main?3.7f:1.75f,V.Zoom*Street.Width)+(Pass?0.f:2.4f);
             if(!D.SegmentVisible(A,B,Width))continue;
-            const auto Tint=!Pass?Deep:Main?RGB(234,216,167):RGB(170,183,165);
+            const auto Tint=!Pass?Deep:Main?RGB(164,166,163):RGB(112,122,131);
             D.Stroke(A,B,Width,Tint);
             if(Width>3){D.Disc(A,Width*.5f,Tint,10);D.Disc(B,Width*.5f,Tint,10);}
         }
@@ -223,8 +226,8 @@ public:
                 for(int32 Pass=0;Pass<2;++Pass)for(int32 I=1;I<int32(Route.size());++I){
                     const auto A=Project(AtlasPoint(Route[I-1])),B=Project(AtlasPoint(Route[I]));
                     if(!D.SegmentVisible(A,B,8))continue;
-                    const float Width=Pass?4.f:7.f;
-                    const auto Tint=Pass?Gold:RGB(119,62,30);
+                    const float Width=Pass?4.6f:7.8f;
+                    const auto Tint=Pass?Gold:RGB(35,27,19);
                     D.Stroke(A,B,Width,Tint);D.Disc(B,Width*.5f,Tint,12);
                 }
                 Dotted(Me,Project(AtlasPoint(Route.front())));
@@ -287,7 +290,7 @@ public:
         FVector2f Mark=Target;
         if(Atlas->HasGoal){
             if(Mini&&(Mark-Mid).SizeSquared()>(R-17)*(R-17))Mark=Mid+(Mark-Mid)*((R-17)/(Mark-Mid).Size());
-            Reserve(Mark,12);
+            Reserve(Mark-FVector2f(0,5),13);
         }
         for(const auto& Friend:Array(C->State,TEXT("friends"))){
             const auto Peer=Child(Obj(Friend),TEXT("player"));
@@ -302,29 +305,34 @@ public:
         TArray<FAtlasPlace> Displayed;
         const bool City=Atlas->Filter==EPlace::All&&V.Zoom>.24f&&V.Zoom<1.6f;
         const float Badge=Mini?6.7f:City?8.f:9.f;
-        const auto Places=Atlas->Places(C,Mini,R/V.Zoom+1.f);
-        for(int32 Pass=0;Pass<2;++Pass)for(const auto& Place:Places){
+        // En route the navigator shows only the route, friends and the
+        // destination. The unpinned map still reveals nearby activities.
+        const auto Places=Mini&&Atlas->HasGoal?TArray<FAtlasPlace>():Atlas->Places(C,Mini,R/V.Zoom+1.f);
+        for(int32 Pass=0;Pass<3;++Pass)for(const auto& Place:Places){
             const bool Highlight=Place.Group==EPlace::Fun;
-            if(Highlight!=(Pass==0)||(Atlas->HasGoal&&Atlas->Goal.Id==Place.Id))continue;
+            const bool OnIce=Place.WinterActivity();
+            const int32 Priority=OnIce?0:Highlight||Place.Art==EArt::Kiosk?1:2;
+            if(Priority!=Pass||(Atlas->HasGoal&&Atlas->Goal.Id==Place.Id))continue;
             const auto At=Project(Place.At);
-            if(!D.Visible(At,-Badge-2)||!Free(At-FVector2f(Badge),At+FVector2f(Badge)))continue;
+            if((Mini&&Displayed.Num()>=6)||!D.Visible(At,-Badge-2)||!Free(At-FVector2f(Badge),At+FVector2f(Badge)))continue;
             const float Icon=City&&!Highlight&&!Mini?6.5f:Badge;
+            if(CrossesRoute(At-FVector2f(Icon),At+FVector2f(Icon)))continue;
             D.Badge(At,Place.Group,Icon,Place.Art);Reserve(At,Icon+2);
+            Displayed.Add(Place);
             if(!Mini){
-                Displayed.Add(Place);
                 Hits.Add({At-FVector2f(11),At+FVector2f(11),Place.Id});
             }
         }
         if(Atlas->HasGoal){
-            D.Poly({Mark+FVector2f(-7,-5),Mark+FVector2f(7,-5),Mark+FVector2f(0,5)},Gold);
+            D.Poly({Mark+FVector2f(-7,-5),Mark+FVector2f(7,-5),Mark+FVector2f(0,5)},Aqua);
             D.Disc(Mark-FVector2f(0,8),8,Deep);
-            D.Disc(Mark-FVector2f(0,8),6.5f,Gold);
+            D.Disc(Mark-FVector2f(0,8),6.5f,Aqua);
             D.Disc(Mark-FVector2f(0,8),2.6f,Deep);
             Caption(Mark,Atlas->Goal.Title,Atlas->Goal.Id,Gold,false);
         }
         if(!Mini){
             for(const auto& Place:Displayed){
-                if(City&&Place.Group!=EPlace::Fun&&Place.Group!=EPlace::Lake)continue;
+                if(City&&Place.Group!=EPlace::Fun&&Place.Group!=EPlace::Lake&&Place.Art!=EArt::Kiosk)continue;
                 Caption(Project(Place.At),AtlasLabel(Place),Place.Id,Paper,false);
             }
             TSet<FString> Named;
@@ -352,18 +360,18 @@ public:
         const float H=Mini?0.f:Num(Player,TEXT("heading"));
         const FVector2f Forward(FMath::Sin(H),-FMath::Cos(H)),Right(-Forward.Y,Forward.X);
         for(float S:{1.34f,1.f}){
-            const auto Tint=S>1?Deep:RGB(98,255,207);
+            const auto Tint=S>1?Deep:Paper;
             for(float Side:{-1.f,1.f})
                 D.Poly({Me+Forward*(11*S),Me-Forward*(7*S)+Right*(7*S*Side),Me-Forward*(3*S)},Tint);
         }
         if(Mini){
             D.Radius=0;
-            for(int32 I=0;I<24;++I){
-                const auto Dir=D.Unit(I*.2617994f-FMath::Atan2(V.Sin,V.Cos));
-                D.Stroke(Mid+Dir*(R-(I%6?1.f:5.f)),Mid+Dir*(R+3),I%6?1.f:2.f,I%6?Aqua:Paper);
-            }
-            const auto N=Mid+FVector2f(-V.Sin,-V.Cos)*(R+1);
-            D.Disc(N,9,Deep);Captions.Add({N-FVector2f(4.5f,7.5f),TEXT("С"),10,Gold,true});
+            // Tiny north index. The two cream bezels read as one instrument
+            // even over white snow and bright sky.
+            const auto North=FVector2f(-V.Sin,-V.Cos);
+            const auto Edge=Mid+North*R;
+            const auto Perp=FVector2f(-North.Y,North.X)*3.f;
+            D.Poly({Edge+Perp,Edge-Perp,Edge-North*6.f},Aqua);
         }else{
             D.Disc({22,21},14,Deep);
             Captions.Add({{16,11},TEXT("С"),12,Paper,true});

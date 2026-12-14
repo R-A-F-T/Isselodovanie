@@ -5,7 +5,7 @@ struct FSkyBank {
     UMaterialInstanceDynamic* Tint=nullptr;
 };
 FSkyBank Clouds[3], Stars, MoonDisk, Lightning;
-UProceduralMeshComponent* Showers[2][8]={};
+UProceduralMeshComponent* Showers[3][8]={};
 double SkyAge=0.;
 void ResetSky(){
     for(auto& Layer:Clouds)Layer=FSkyBank{};
@@ -32,16 +32,16 @@ void BuildSky(){
     BuildWeatherMarks();
     FRandomStream Random(Seed^0x38080);
     // Eight independently staggered curtains of short triangular streaks.
-    // An entire curtain moves as one object. Both pools stay alive while hidden.
-    for(int K=0;K<2;++K)for(int L=0;L<8;++L){
+    // An entire curtain moves as one object. A third, more turbulent layer appears in blizzards.
+    for(int K=0;K<3;++K)for(int L=0;L<8;++L){
         FBatch Field;
-        for(int I=0;I<(K?86:24);++I){
+        for(int I=0;I<(K==2?148:K?106:24);++I){
             const double Phi=Random.FRandRange(-.35f,.35f)+L*PI*.25;
             const double R=Random.FRandRange(1.05f,K?13.5f:9.3f);
             const FVector P(R*FMath::Cos(Phi),R*FMath::Sin(Phi),Random.FRandRange(-3.2f,3.2f));
             const FLinearColor C=K?Ink(0xE2ECFA):Ink(0xBFD5E0);
             const double Flake=K?Random.FRandRange(.009f,.026f):.006;
-            const FVector Tip=K?FVector(.18*Flake,0,1.9*Flake):FVector(-.032,0,Random.FRandRange(.115f,.245f));
+            const FVector Tip=K?FVector((K==2?2.7:.18)*Flake,0,1.9*Flake):FVector(-.032,0,Random.FRandRange(.115f,.245f));
             for(const FVector Side:{FVector(Flake,0,0),FVector(0,Flake,0)}){
                 const auto N=FVector::CrossProduct(Tip,Side).GetSafeNormal();
                 Field.Face(Canvas,P-Side,P+Side,P+Tip,N,C);
@@ -95,17 +95,20 @@ void SkyMotion(const JPtr& State,const FVector& Eye,float Dt){
     const double Hour=Num(State,TEXT("hour"),12.);
     SkyAge+=FMath::Clamp(double(Dt),0.,.2);
     const bool Storm=Weather==TEXT("storm");
+    const bool Squall=Weather==TEXT("blizzard");
+    const bool Overcast=Squall||Weather==TEXT("overcast")||Weather==TEXT("snow");
     const double Time=Num(State,TEXT("elapsed"));
-    const double Day=Ease(-.13,.14,FMath::Cos(FMath::Clamp((Hour-12.)/(Winter?9.4:16.),-1.,1.)*PI));
-    const float Horizon=1.f-float(Ease(.08,.38,FMath::Abs(FMath::Cos(FMath::Clamp((Hour-12.)/(Winter?9.4:16.),-1.,1.)*PI))));
+    const double Day=Ease(-.13,.14,FMath::Cos(FMath::Clamp((Hour-12.)/(Winter?11.7:16.),-1.,1.)*PI));
+    const float Horizon=1.f-float(Ease(.08,.38,FMath::Abs(FMath::Cos(FMath::Clamp((Hour-12.)/(Winter?11.7:16.),-1.,1.)*PI))));
     const double Flash=Storm?FMath::Fmod(Time+11.,26.):2.;
     const bool Spark=Flash<.11||(Flash>.23&&Flash<.29);
     const auto Colour=FMath::Lerp(Ink(0x263344),FMath::Lerp(Ink(0xF6F9FF),Ink(0xFFA97B),Horizon),float(Day))*WeatherLight;
     for(int I=0;I<3;++I){
         const FSkyBank& Layer=Clouds[I];if(!IsValid(Layer.Mesh)||!IsValid(Layer.Tint))continue;
-        Layer.Mesh->SetWorldLocationAndRotation(Eye,FRotator(0.,SkyAge*(.22+.16*I)*(Storm?2.8:1.),0.));
+        const double Ceiling=Overcast?-.43*(99.+60.*I):0.;
+        Layer.Mesh->SetWorldLocationAndRotation(Eye+Lift(Ceiling*100.),FRotator(0.,SkyAge*(.22+.16*I)*(Storm||Squall?2.8:1.),0.));
         Layer.Tint->SetVectorParameterValue(TEXT("Color"),Spark?FLinearColor(1.6f,1.9f,2.4f):Colour);
-        Layer.Tint->SetScalarParameterValue(TEXT("Opacity"),Storm?.96f:Weather==TEXT("rain")?.84f:.44f+.09f*I);
+        Layer.Tint->SetScalarParameterValue(TEXT("Opacity"),Storm||Squall?.96f:Overcast?.87f:Weather==TEXT("rain")?.84f:.44f+.09f*I);
     }
     const bool Night=Day<.45&&Weather==TEXT("clear");
     if(IsValid(Stars.Mesh)){Stars.Mesh->SetWorldLocation(Eye);Stars.Mesh->SetVisibility(Night);}

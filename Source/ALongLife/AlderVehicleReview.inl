@@ -6,7 +6,16 @@ void AAlderController::ReviewVehicle(const FString& Id)
     if(!Save || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Save->AsString()),Snapshot)){
         FPlatformMisc::RequestExitWithStatus(false,1);return;
     }
-    for(const auto& V:Array(Field(Snapshot,TEXT("vehicles")))){const auto Car=AsObject(V);if(String(Car,TEXT("id"))==Id){Car->SetNumberField(TEXT("x"),124);Car->SetNumberField(TEXT("z"),70);Car->SetNumberField(TEXT("heading"),0);Car->SetNumberField(TEXT("speed"),0);}else if(String(Car,TEXT("id"))==TEXT("car-lada")){Car->SetNumberField(TEXT("x"),118);Car->SetNumberField(TEXT("z"),76);}}
+    // Restore every other model at its own default parking spot.
+    TArray<FVal> Demonstration;
+    for(const auto& V:Array(Field(Snapshot,TEXT("vehicles")))){
+        const auto Car=AsObject(V);
+        if(String(Car,TEXT("id"))!=Id)continue;
+        Car->SetNumberField(TEXT("x"),124.);Car->SetNumberField(TEXT("z"),70.);
+        Car->SetNumberField(TEXT("heading"),0.);Car->SetNumberField(TEXT("speed"),0.);
+        Demonstration.Add(V);
+    }
+    Snapshot->SetArrayField(TEXT("vehicles"),Demonstration);
     Child(Snapshot,TEXT("drive"))->SetStringField(TEXT("id"),Id);Child(Snapshot,TEXT("player"))->SetNumberField(TEXT("x"),124);Child(Snapshot,TEXT("player"))->SetNumberField(TEXT("z"),70);
     FString Raw;FJsonSerializer::Serialize(Snapshot.ToSharedRef(),TJsonWriterFactory<>::Create(&Raw));
     LoadLife(Raw);CameraVehicleId.Reset();PositionCamera(0);Landscape->Sync(State,.1f);
@@ -69,6 +78,21 @@ void AAlderController::ReviewTick(float Dt)
             FPlatformMisc::RequestExitWithStatus(false,1);
         }
     };
+    if(ReviewStage>=81&&ReviewStage<97){
+        static const TCHAR* Models[]={TEXT("niva"),TEXT("uaz"),TEXT("vaz2109"),TEXT("vaz2114"),
+            TEXT("priora"),TEXT("bmw"),TEXT("mark2"),TEXT("tractor")};
+        const int32 FrameIndex=ReviewStage++-81;
+        const FString ModelName=Models[FrameIndex/2];
+        if(FrameIndex%2==0){
+            if(FrameIndex==0){
+                Check(Bool(Perform(TEXT("setting"),TEXT("summer")),TEXT("ok")));
+                Check(Bool(Perform(TEXT("setting"),TEXT("day")),TEXT("ok")));
+            }
+            ReviewVehicle(FString(TEXT("car-"))+ModelName);
+            VehicleCameraKey();
+        }else Picture(*FString::Printf(TEXT("%02d-%s-exterior.png"),27+FrameIndex/2,*ModelName));
+        return;
+    }
     switch(ReviewStage++){
         case 0:Picture(TEXT("01-lada-cockpit.png"));break;
         case 1:Call(TEXT("lifeTick"),{Num(0),Num(1),Num(0),Flag(false),Flag(false),Num(.25)});Refresh();Landscape->Sync(State,.1f);Picture(TEXT("02-lada-steering.png"));break;
@@ -134,6 +158,21 @@ void AAlderController::ReviewTick(float Dt)
         case 66: InterfaceShot(TEXT("19-market.png"));break;
         case 67: Check(WalkTo(24.,-116.,0.,-8.));break;
         case 68: Picture(TEXT("20-club.png"));break;
+        case 69:
+            Check(Bool(Perform(TEXT("setting"),TEXT("snow")),TEXT("ok"))&&WalkTo(-19.,71.,0.,-7.));
+            Check(Bool(Perform(TEXT("interact"),TEXT("town-take-shawarma")),TEXT("ok")));
+            break;
+        case 70: InterfaceShot(TEXT("21-kiosk.png"));break;
+        case 71: ItemAction(TEXT("use"));Check(Number(Child(State,TEXT("hand")),TEXT("left"))==2.);OpenPanel(TEXT("Bag"));break;
+        case 72: InterfaceShot(TEXT("22-bite.png"));break;
+        case 73: OpenPanel(TEXT("Play"));ItemAction(TEXT("stash"));Check(WalkTo(39.,71.,PI/2.,-28.));break;
+        case 74: InterfaceShot(TEXT("23-rink.png"));break;
+        case 75: Check(WalkTo(706.,873.,PI,-10.));break;
+        case 76: Picture(TEXT("24-lake.png"));break;
+        case 77: Check(WalkTo(165.,-63.,.34,-5.));break;
+        case 78: Picture(TEXT("25-crossing.png"));break;
+        case 79: ReviewVehicle(TEXT("car-lada"));Check(Bool(Perform(TEXT("setting"),TEXT("blizzard")),TEXT("ok")));break;
+        case 80: InterfaceShot(TEXT("26-blizzard.png"));break;
         default:UE_LOG(LogTemp,Display,TEXT("FLEET_REVIEW_COMPLETE"));bVehicleReview=false;FPlatformMisc::RequestExit(false);break;
     }
 }

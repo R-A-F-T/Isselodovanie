@@ -30,7 +30,8 @@
     check(Life.interact(s,w,'exit-car').ok&&F.walkable(s,w,s.player.x,s.player.z),model+' safe exit');
   }
   {
-    const s=Life.create(92),w=Life.world(s);
+    const s=Life.create(92);Life.setting(s,'summer');
+    const w=Life.world(s);
     Object.assign(s.player,{x:3,z:72});
     for(let i=0;i<8;i++)Life.step(s,w,{forward:1,sprint:true},.2);
     check(s.player.z>71&&s.player.z<72,'player stops before the starter Lada');
@@ -150,7 +151,9 @@
   // difference from a wall is visible in each car's post-impact velocity.
   {
     function impact(model,playerSpeed,vanSpeed,offAxis=0){
-      const s=Life.create(4),w=Life.world(s),car=s.vehicles.find(a=>a.model===model),van=s.traffic[0];
+      const s=Life.create(4);Life.setting(s,'summer');
+      const w=Life.world(s),car=s.vehicles.find(a=>a.model===model),van=s.traffic[0];
+      s.traffic=[van];
       const x=van.x,z=van.z;
       Object.assign(car,{x:x-(offAxis?3:0),z:z+(playerSpeed>vanSpeed?10:-7),speed:playerSpeed,heading:offAxis});
       van.speed=vanSpeed;s.drive.id=car.id;F.setPlayers(w,[s]);
@@ -339,7 +342,8 @@
   // Eight laps through the real driving model. After placing each test car on
   // the start line the controller only sends discrete W/A/S/D commands.
   function lap(model,direction){
-    const s=Life.create(92),w=Life.world(s),c=s.vehicles.find(v=>v.model===model);
+    const s=Life.create(92);Life.setting(s,'summer');
+    const w=Life.world(s),c=s.vehicles.find(v=>v.model===model);
     s.traffic=[];s.drive.id=c.id;
     const lane=[],offset=1.72*direction;
     for(const r of w.ring){
@@ -350,6 +354,13 @@
     const at=i=>lane[i%lane.length],distance=p=>Math.hypot(c.x-p.x,c.z-p.z);
     Object.assign(c,at(0),{heading:Math.atan2(at(1).x-at(0).x,at(0).z-at(1).z)});
     const dt=direction>0?1/30:1/60;
+    // Brake before the new tightening bends. Estimate a safe corner speed
+    // from three points on the lane, with ~4 m/s² lateral acceleration.
+    const speeds=lane.map((p,i)=>{
+      const a=at(i+lane.length-11),b=at(i+11);
+      const turn=Math.abs((p.x-a.x)*(b.z-p.z)-(p.z-a.z)*(b.x-p.x));
+      return Math.min(20,Math.sqrt(4*11**3/(turn+.01)));
+    });
     let progress=0;
     while(progress<lane.length&&s.elapsed<w.ringLength/12+65){
       let nearest=progress;
@@ -358,12 +369,13 @@
       const aim=at(progress+Math.round(3+.55*c.speed));
       const angle=Math.atan2(aim.x-c.x,c.z-aim.z)-c.heading;
       const steer=Math.atan(5*Math.sin(angle)/distance(aim))*(1+(c.speed*.048)**2)/.54;
-      const speed=Math.min(20,5+Math.max(0,Math.abs(c.x)-137,Math.abs(c.z)-137)*.26);
+      let speed=Math.min(20,5+Math.max(0,Math.abs(c.x)-137,Math.abs(c.z)-137)*.26);
+      for(let d=0;d<=48;d+=4)speed=Math.min(speed,Math.sqrt(speeds[(progress+d)%lane.length]**2+8*d));
       const forward=c.speed<speed?1:c.speed>speed+.8?-1:0;
       const strafe=Math.abs(steer-c.steer)>.07?Math.sign(steer-c.steer):0;
       F.drive(s,w,{forward,strafe},dt);
       s.elapsed+=dt;
-      if(c.impact||c.surface!=='asphalt')throw Error(model+' left the lane at '+c.x+', '+c.z);
+      if(c.impact||c.surface!=='asphalt')throw Error(model+' '+direction+' left the lane at '+c.x+', '+c.z+' surface '+c.surface+' impact '+c.impact+' speed '+c.speed);
     }
     check(progress>=lane.length&&Math.abs(c.odometer-w.ringLength)<50,model+' completes a full lap');
   }

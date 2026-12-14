@@ -3,17 +3,18 @@ struct FCabinLayout
 {
     FVector Eye, Hub;
     double HalfLength, HalfWidth, WindBase, WindHeight, WindRake, Roof;
-    bool Van=false, Niva=false;
-    double FloorHeight() const { return Van?58.:Niva?35.:Hub.Y>0.?22.:24.; }
+    bool Van=false, Niva=false, Tractor=false;
+    double FloorHeight() const { return Tractor?96.:Van?58.:Niva?35.:Hub.Y>0.?22.:24.; }
     double CargoHeight() const { return Van||Niva?FloorHeight()+2.:54.; }
 };
 static FCabinLayout CabinLayout(const FString& Model)
 {
 #include "AlderFleetLayout.inl"
+    if(Model==TEXT("tractor"))return {{-59,0,216},{-13,0,177},237.5,107.5,19.,145.,10.,252.,false,false,true};
     if(Model==TEXT("bike")||Model==TEXT("moped"))return {{-5,0,151},{42,0,108},91.,34.,58.,102.,0.,151.};
     if(Model==TEXT("camper"))return {{0,0,150},{55,0,105},210.,105.,153.,117.,12.,245.};
-    if(Model==TEXT("uaz"))return {{104,-42,167},{151,-42,136},222.,97.,202.,139.,12.,205.,true,false};
-    if(Model==TEXT("niva"))return {{18,-40,134},{65,-40,102},187.,86.,100.,105.,34.,162.,false,true};
+    if(Model==TEXT("uaz"))return {{104,-42,167},{151,-42,136},222.,97.,196.,136.,31.,205.,true,false};
+    if(Model==TEXT("niva"))return {{18,-40,134},{65,-40,102},187.,86.,98.,112.,47.,162.,false,true};
     if(Model==TEXT("skyline"))return {{5,35,118},{42,35,86},222.,87.,85.,89.,51.,138.};
     return {{17,-32.5,116},{62.22,-32.53,81.07},209.,81.,94.,90.,32.,144.};
 }
@@ -304,7 +305,8 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     const double KickAge=Time-Num(Player,TEXT("kickAt"),-1.);
     const double ShotAge=Time-Num(Player,TEXT("shotAt"),-1.);
     const double RollAge=Time-Num(Player,TEXT("rollAt"),-1.);
-    const bool bRelaxing=!Str(Player,TEXT("relax")).IsEmpty()||!Str(Player,TEXT("leisureSeat")).IsEmpty()||!Str(Player,TEXT("perch")).IsEmpty()||Num(Player,TEXT("bus"))>0.,bSwimming=Flag(Player,TEXT("swimming"))||Activity==TEXT("dip");
+    const bool bTubing=!Str(Player,TEXT("tube")).IsEmpty();
+    const bool bRelaxing=bTubing||!Str(Player,TEXT("relax")).IsEmpty()||!Str(Player,TEXT("leisureSeat")).IsEmpty()||!Str(Player,TEXT("perch")).IsEmpty()||Num(Player,TEXT("bus"))>0.,bSwimming=Flag(Player,TEXT("swimming"))||Activity==TEXT("dip");
     const bool bBoat=!Str(Player,TEXT("boat")).IsEmpty()||Flag(Player,TEXT("onLake"));
     const bool bPlaying=Flag(Tennis,TEXT("active")),bBench=Flag(Bath,TEXT("seated"))||bRelaxing||(bBoat&&!bTower);
     const double FloorOffset=bInCar?0.:100.*Num(Player,TEXT("lift"));
@@ -404,9 +406,9 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
         (bHandsFree||bFishing||bDriver||bPlaying||(!Item.IsEmpty()&&Item!=TEXT("cigarette")));
     if(bMouth&&!Actor.Ember)BuildSmokeParts(Actor);
     const bool bSmoking=Item==TEXT("cigarette")&&bLit&&!bMouth;
-    const bool bCrate=Item==TEXT("beer_crate");
+    const bool bCrate=Item==TEXT("beer_crate")||Item==TEXT("spare")||Item==TEXT("folding_grill");
     const bool bDrink=Item==TEXT("okhota")||Item==TEXT("garage_lemon")||Item==TEXT("baltika9")||
-        Item==TEXT("russian_standard")||Item==TEXT("five_lakes")||Item==TEXT("nemiroff")||Item==TEXT("water");
+        Item==TEXT("russian_standard")||Item==TEXT("five_lakes")||Item==TEXT("nemiroff")||Item==TEXT("water")||Item==TEXT("tarkhun");
     const int32 Count=int32(Num(Hand,TEXT("left"),1));
     const bool bOpen=Flag(Hand,TEXT("open"));
     if(Actor.Item!=Item||Count!=Actor.Count||bOpen!=Actor.bOpen){
@@ -437,6 +439,11 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
             Grip=FMath::Lerp(Grip,Edge,Pulse);
         }
         BasePos=Grip-ItemRotation.GetUpVector()*11.;
+    }else if(Item==TEXT("shawarma")){
+        const double Bite=Action==TEXT("eat")?Pulse:0.;
+        ItemRotation=Facing*FRotator(12.+38.*Bite,0.,-9.).Quaternion();
+        Grip=FMath::Lerp(Low-Up*5.,Mouth-ItemRotation.GetUpVector()*(4.+Count*5.),Bite);
+        BasePos=Grip-ItemRotation.GetUpVector()*5.6;
     }else if(Item==TEXT("cigarette")){
         Grip=FMath::Lerp(Low,Mouth+Right*2.+Front*2.,LiftHand)-Up*Ash*4.;
         ItemRotation=Facing*FRotator(11.-41.*Ash,-18.+LiftHand*29.,0).Quaternion();
@@ -481,6 +488,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
             FootPos+=Front*(49.*Reach)+Up*(29.*Reach);ToePitch-=12.*Reach;
         }
         if(bBench)FootPos=Centre+Front*40.+Right*(Side*14.)-Up*(bRelaxing?109.:115.);
+        if(bTubing)FootPos=Centre+Front*71.+Right*(Side*17.)-Up*65.;
         if(bJet)FootPos=Actor.Origin+Front*31.+Right*(Side*31.)+Up*17.;
         if(Activity==TEXT("raft"))FootPos=Actor.Origin+Front*72.+Right*(Side*16.)+Up*62.;
         if(bSwimming){
@@ -546,6 +554,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
                 Palm=Frame.TransformPosition(Layout.Hub+FVector(-Side*29.*FMath::Sin(Handle),Side*29.*FMath::Cos(Handle),0.));
             }
         }
+        if(bTubing)Palm=Centre+Right*(Side*38.)+Front*10.-Up*41.;
         if(bCrate&&!bInCar)Palm=Grip+Right*(Side*21.);
         else if(I&&Actor.Held&&!bCrate)Palm=Grip+Right*(bDrink?3.:1.8)-Up*(Item==TEXT("cigarette")?2.:0.);
         else if(!I&&bIgnite)Palm=Spark-Up*5.-Right*2.;

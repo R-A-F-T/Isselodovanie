@@ -11,7 +11,7 @@ void AAlderController::EndUse(){
 }
 bool AAlderController::InActivity()const{
     const auto P=Child(State,TEXT("player"));
-    return !String(P,TEXT("flat")).IsEmpty()||Number(P,TEXT("bus"))>0.||Bool(P,TEXT("onLake"))||!String(P,TEXT("leisure")).IsEmpty()||!String(P,TEXT("perch")).IsEmpty()||Bool(P,TEXT("riding"))||!String(P,TEXT("boat")).IsEmpty()||Bool(P,TEXT("upstairs"))||Bool(P,TEXT("swimming"))||Child(P,TEXT("transit")).IsValid()
+    return !String(P,TEXT("tube")).IsEmpty()||!String(P,TEXT("flat")).IsEmpty()||Number(P,TEXT("bus"))>0.||Bool(P,TEXT("onLake"))||!String(P,TEXT("leisure")).IsEmpty()||!String(P,TEXT("perch")).IsEmpty()||Bool(P,TEXT("riding"))||!String(P,TEXT("boat")).IsEmpty()||Bool(P,TEXT("upstairs"))||Bool(P,TEXT("swimming"))||Child(P,TEXT("transit")).IsValid()
         ||!String(P,TEXT("relax")).IsEmpty()||Bool(Child(State,TEXT("fishing")),TEXT("active"));
 }
 bool AAlderController::IsOptical()const{
@@ -21,7 +21,7 @@ bool AAlderController::IsOptical()const{
 FString AAlderController::HandHint()const{
     const auto Activity=String(Nearest,TEXT("id"));
     if(!String(Child(State,TEXT("player")),TEXT("leisure")).IsEmpty()||Activity==TEXT("le-dribble")
-        ||Activity==TEXT("le-foot")||Activity==TEXT("le-race")||Activity==TEXT("le-basket")||Activity==TEXT("perch"))return {};
+        ||Activity==TEXT("winter-rink")||Activity==TEXT("winter-tube")||Activity==TEXT("le-foot")||Activity==TEXT("le-race")||Activity==TEXT("le-basket")||Activity==TEXT("perch"))return {};
     if(!State||AtTable()||Bool(Child(State,TEXT("club")),TEXT("active"))
         ||Bool(Child(State,TEXT("fishing")),TEXT("active")))return {};
     const FString Id=String(State,TEXT("held"));
@@ -32,8 +32,9 @@ FString AAlderController::HandHint()const{
     if(Id==TEXT("cigarette")||Id==TEXT("cigarettes")||Id==TEXT("lighter"))
         return Bool(Smoke,TEXT("lit"))?TEXT("Затянуться"):TEXT("Закурить");
     if(Id==TEXT("beer_crate"))return Number(Hand,TEXT("left"))>0?TEXT("Достать бутылку"):FString();
-    if(Number(Info,TEXT("alcohol"))>0&&Number(Hand,TEXT("left"))>0)
+    if((Number(Info,TEXT("alcohol"))>0||Id==TEXT("tarkhun"))&&Number(Hand,TEXT("left"))>0)
         return Bool(Hand,TEXT("open"))?TEXT("Отпить"):TEXT("Открыть бутылку");
+    if(Id==TEXT("tarkhun"))return {};
     if(Id==TEXT("lamp"))return TEXT("Переключить фонарь");
     if(Id==TEXT("water"))return TEXT("Выпить воду");
     return String(Info,TEXT("verb"));
@@ -57,7 +58,7 @@ void AAlderController::PhotoKey(){
     if(!IFileManager::Get().MakeDirectory(*Dir,true)){Tell(TEXT("Не удалось создать альбом."));return;}
     const FString Name=FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"))+
         TEXT("_")+FGuid::NewGuid().ToString().Left(5)+FString::Printf(TEXT("_x%d_z%d.png"),int32(FMath::RoundToInt(Number(Child(State,TEXT("player")),TEXT("x")))),int32(FMath::RoundToInt(Number(Child(State,TEXT("player")),TEXT("z")))));
-    FScreenshotRequest::RequestScreenshot(Dir/Name,false,false,false);
+    FScreenshotRequest::RequestScreenshot(Dir/Name,Bool(State,TEXT("vhs")),false,false);
     Tell(TEXT("Фото · Saved/Photos/")+Name,3.f);NextPhoto=Now+.5;
 }
 void AAlderController::SelfieKey(){

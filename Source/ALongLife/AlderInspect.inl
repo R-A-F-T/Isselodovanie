@@ -91,8 +91,12 @@ public:
                 Tri.Points[K]=Size*.5f+FVector2f(float(P.Y),float(-P.Z))*Zoom;
                 Tri.Depth+=float(P.X);
             }
+            // The light stays fixed while the object turns. A cold rim on
+            // the right keeps dark rubber and glass readable against the road.
             const float Sun=float(FMath::Max(0.,-.56*Axis.X-.46*Axis.Y+.67*Axis.Z));
-            FLinearColor Shade=Face.Tint*(.48f+Sun*.87f);
+            const float Rim=float(FMath::Max(0.,.31*Axis.X+.84*Axis.Y+.44*Axis.Z));
+            FLinearColor Shade=Face.Tint*(.43f+Sun*.88f);
+            Shade.R+=Rim*.05f;Shade.G+=Rim*.095f;Shade.B+=Rim*.16f;
             Shade.A=1.f;Tri.Tint=Shade.ToFColor(true);
             List.Add(Tri);
         }

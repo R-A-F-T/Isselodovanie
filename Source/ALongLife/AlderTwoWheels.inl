@@ -1,3 +1,4 @@
+#include "AlderSnowTractor.inl"
 #include "AlderQuad.inl"
 // Inside ImportVehicle. All moving parts have independent origins in UE cm.
 if(Site.Sub==TEXT("bike")||Site.Sub==TEXT("moped")){

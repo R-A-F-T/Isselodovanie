@@ -1,7 +1,7 @@
 (() => {
   // A listener joining the middle of a broadcast should hear the same cue.
   const state=Life.create(4),world=Life.world(state),view=()=>Outing.view(state,world,[]);
-  const forecasts={clear:3,rain:4,storm:5,fog:6,snow:7};
+  const forecasts={clear:3,rain:4,storm:5,fog:6,snow:7,overcast:6,blizzard:7};
   Life.setting(state,'auto-weather');
   for(let cycle=0;cycle<6;cycle++){
     state.elapsed=105*cycle;

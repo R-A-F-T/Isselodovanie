@@ -2,6 +2,11 @@
         auto Body=SNew(SVerticalBox);
         struct FGuideCard {const TCHAR* Id; const TCHAR* Title; const TCHAR* Text; const TCHAR* K1;const TCHAR* S1;const TCHAR* K2;const TCHAR* S2;const TCHAR* K3;const TCHAR* S3;};
         static const FGuideCard Lessons[]={
+            {TEXT("hockey"),TEXT("Хоккей во дворе"),TEXT("Подойдите к шайбе и повернитесь в сторону ворот. Красные атакуют на восток, синие на запад. Игра идёт до трёх голов."),TEXT("E"),TEXT("Удар по направлению взгляда."),TEXT("Удерживать E"),TEXT("Выберите мягкий пас или вбрасывание."),TEXT("После гола"),TEXT("Шайба возвращается в центр.")},
+            {TEXT("tube"),TEXT("Ватрушка"),TEXT("У стоящей машины прицепите ватрушку. Один игрок садится за руль, второй подходит к тросу позади машины."),TEXT("E"),TEXT("Сесть в ватрушку или слезть."),TEXT("За рулём"),TEXT("Трогайтесь плавно. На кочках подбрасывает."),TEXT("Удерживать E"),TEXT("Снять пустую ватрушку на стоянке.")},
+            {TEXT("drift"),TEXT("Лёд Песчаного"),TEXT("Старт у оранжевых стоек на востоке озера. Пройдите три круга по часовой стрелке. Очки даёт боковое скольжение внутри полосы."),TEXT("A   D"),TEXT("Поворачивать и ловить машину рулём."),TEXT("Пробел"),TEXT("Коротко потяните ручник на входе в поворот."),TEXT("Удерживать E"),TEXT("Выйти из заезда. Друзья вступают со своих машин.")},
+            {TEXT("snowplough"),TEXT("Уборка снега"),TEXT("Отвал оставляет расчищенную полосу. Поднимите его для переезда к следующему двору."),TEXT("E"),TEXT("Наведитесь на рычаг в кабине."),TEXT("W"),TEXT("С опущенным отвалом поезжайте вперёд."),TEXT("P"),TEXT("Вызвать помощь, если застряли.")},
+            {TEXT("minidv"),TEXT("Домашнее видео"),TEXT("Камера снимает короткие ролики без звука. После остановки они появятся в папке Saved/Clips."),TEXT("F6"),TEXT("Начать или закончить запись до 15 секунд."),TEXT("N"),TEXT("Сделать снимок в рамке камеры."),TEXT("K"),TEXT("Убрать камеру в телефоне.")},
             {TEXT("tennis"),TEXT("Настольный теннис"),TEXT("Начните с прямой подачи. Удерживайте левую кнопку и ведите ракетку навстречу мячу после отскока."),TEXT("ЛКМ"),TEXT("Подать или отбить. Взмах в сторону закрутит мяч."),TEXT("Взмах"),TEXT("Вверх — накат, вниз — подрезка. Скорость задаёт силу."),TEXT("A   D"),TEXT("Выберите угол. Очко появится после касания пола.")},
             {TEXT("car"),TEXT("За рулём"),TEXT("E на передней двери — открыть, ещё раз E — сесть. Для кнопок в салоне наведите взгляд до появления кольца и нажмите E."),TEXT("W S · A D"),TEXT("Газ, тормоз, задний ход и руль. Пробел — ручник."),TEXT("Q · [ ]"),TEXT("Смена камеры и поворотники. H — сигнал. L — фары."),TEXT("Держать E"),TEXT("Другие действия. На льду сбросьте газ и плавно выровняйте руль.")},
             {TEXT("fish"),TEXT("Рыбалка"),TEXT("Направьте удочку на воду и выберите силу заброса по шкале. Наблюдайте за поплавком."),TEXT("ЛКМ"),TEXT("Забросьте. Когда клюнет, нажмите ещё раз."),TEXT("ЛКМ · пауза"),TEXT("Подматывайте короткими нажатиями. Ослабляйте леску до красной зоны."),TEXT("Улов"),TEXT("Запеките рыбу на мангале или сварите уху.")},
@@ -27,19 +32,19 @@
         Add(Body,Label(Info->Text,15,Muted),9);Add(Body,Line(),6);
         auto KeyRow=[&](const TCHAR* Key,const TCHAR* Value){
             auto R=SNew(SHorizontalBox);
-            R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,15,0)[SNew(SBox).WidthOverride(126)[Box(Label(Key,13,Copper,true),RGB(55,49,40),FMargin(9,8))]];
+            R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,15,0)[SNew(SBox).WidthOverride(122)[Label(Key,14,Copper,true)]];
             R->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Label(Value,14,Paper)];
-            Add(Body,R,5);
+            Add(Body,R,10);
         };
         KeyRow(Info->K1,Info->S1);KeyRow(Info->K2,Info->S2);KeyRow(Info->K3,Info->S3);
         Add(Body,Line(),10);
         auto Footer=SNew(SHorizontalBox);
         Append(Footer,Label(TEXT("F1   Повторить подсказку"),12,Aqua),true);
-        Append(Footer,Button(TEXT("Понятно    E"),[C]{C->ContinueLesson();},true));
+        Append(Footer,ActionKey(TEXT("E"),TEXT("Понятно"),[C]{C->ContinueLesson();},true));
         Add(Body,Footer);
         auto O=SNew(SOverlay);
-        O->AddSlot()[Box(SNullWidget::NullWidget,RGB(4,8,11,166))];
-        O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SBox).WidthOverride(590)[Box(Body,PanelInk,FMargin(28,22))]];
+        O->AddSlot()[SNew(SMenuShade).Wide(true)];
+        O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SBox).WidthOverride(590)[Body]];
         return O;
     }
     TSharedRef<SWidget> ActionWheel(AAlderController* C){
@@ -48,7 +53,7 @@
         auto Heading=SNew(SHorizontalBox);
         const FString Name=Str(C->Nearest,TEXT("name"));
         Append(Heading,Label(Name.IsEmpty()?TEXT("Действия"):Name,19,Paper,true),true);
-        Append(Heading,Button(TEXT("Esc"),[C]{C->Back();}));
+        Append(Heading,PocketButton(KeyLegend(TEXT("Esc")),[C]{C->Back();}));
         Add(Body,Heading,3);
         Add(Body,Line(),7);
         // Keep a single reading order across mouse, digits and game state.
@@ -57,9 +62,9 @@
             const bool First=ChoiceCodes.IsEmpty();
             ChoiceCodes.Add(Code);
             auto RowWidget=SNew(SHorizontalBox);
-            Append(RowWidget,SNew(SBox).WidthOverride(32)[Label(FString::Printf(TEXT("%d"),ChoiceCodes.Num()),14,First?Copper:Aqua,true)]);
+            Append(RowWidget,KeyLegend(FString::FromInt(ChoiceCodes.Num()),First));
             Append(RowWidget,Label(Text,15,First?Copper:Paper,First),true);
-            if(First)Append(RowWidget,Label(TEXT("Enter"),12,Copper));
+            if(First)Append(RowWidget,Label(TEXT("E   /   Enter"),12,Copper));
             Add(Body,PocketButton(RowWidget,[C,Code]{C->WheelSelect(Code);},First,true,FMargin(12,8)),1);
         };
         const FString Target=Str(C->FocusTarget,TEXT("action"));
@@ -69,9 +74,11 @@
         if(!Str(C->FocusTarget,TEXT("closeAction")).IsEmpty())Choice(TEXT("Закрыть дверь"),-8);
         if(Target!=TEXT("pickup"))Choice(Use,-7);
         if(!Str(C->State,TEXT("held")).IsEmpty())Choice(TEXT("Освободить руки"),-4);
-        for(int32 I=0;I<C->Actions.Num()&&ChoiceCodes.Num()<7;++I){
+        // Surface local winter activities before the long list of cabin switches.
+        for(int Pass=0;Pass<2;++Pass)for(int32 I=0;I<C->Actions.Num()&&ChoiceCodes.Num()<7;++I){
             const auto Act=Obj(C->Actions[I]);
             const FString Id=Str(Act,TEXT("id"));
+            if((Pass==0)!=Id.StartsWith(TEXT("winter-")))continue;
             if(!Flag(Act,TEXT("enabled"))||(!Target.IsEmpty()&&
                (Id==Target||(Target==TEXT("seat")&&(Id==TEXT("enter-car")||Id==TEXT("exit-car"))))))continue;
             Choice(Str(Act,TEXT("label")),I);
@@ -79,9 +86,9 @@
         if(!C->Actions.IsEmpty())Choice(TEXT("Все действия"),-2);
         Add(Body,Line(),7);
         auto Shortcuts=SNew(SHorizontalBox);
-        Append(Shortcuts,Button(TEXT("I   Вещи"),[C]{C->WheelSelect(-1);}),true);
-        Append(Shortcuts,Button(TEXT("M   Карта"),[C]{C->WheelSelect(-6);}),true);
-        Append(Shortcuts,Button(TEXT("K   Телефон"),[C]{C->WheelSelect(-5);}),true);
+        Append(Shortcuts,ActionKey(TEXT("I"),TEXT("Вещи"),[C]{C->WheelSelect(-1);}),true);
+        Append(Shortcuts,ActionKey(TEXT("M"),TEXT("Карта"),[C]{C->WheelSelect(-6);}),true);
+        Append(Shortcuts,ActionKey(TEXT("K"),TEXT("Телефон"),[C]{C->WheelSelect(-5);}),true);
         Add(Body,Shortcuts,4);
         auto Layer=SNew(SOverlay);
         Layer->AddSlot()[Box(SNullWidget::NullWidget,RGB(5,9,12,100))];

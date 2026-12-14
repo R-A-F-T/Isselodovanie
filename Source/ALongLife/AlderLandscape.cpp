@@ -65,6 +65,7 @@ constexpr double WaterLevel=-.6,DeckZ=1.86;
 double GradedSite(double X,double Y,double W,double D,double Edge){
     return 1.-Ease(0.,Edge,FMath::Max(FMath::Abs(X)-W,FMath::Abs(Y)-D));
 }
+#include "AlderChannel.inl"
 double Upland(double X,double Y){
     // Long ridges run at an angle to the highway. Shorter folds break up
     // the skylines. Earthworks leave the runway and truck yards level.
@@ -75,6 +76,12 @@ double Upland(double X,double Y){
                     2.64*Dune(X*.0037,Y*.0037)+.52*Dune(X*.0153+12.,Y*.0147));
     if(X<820.&&X> -10.&&Y> -330.&&Y<140.)
         Level=FMath::Lerp(Level,1.65,GradedSite(X-406.,Y+94.,278.,97.,130.));
+    // The old brick street continues south of the runway apron. Blend
+    // both ends of each district into the rolling terrain past the curbs.
+    if(X>85.&&X<568.&&Y> -139.&&Y<131.)
+        Level=FMath::Lerp(Level,1.65,GradedSite(X-322.,Y+4.,186.,74.,51.));
+    if(X> -207.&&X< -19.&&Y> -206.&&Y<146.)
+        Level=FMath::Lerp(Level,1.65,GradedSite(X+113.,Y+30.,57.,138.,36.));
     if(X> -160.&&X<160.&&Y>198.&&Y<522.)
         Level=FMath::Lerp(Level,4.35,GradedSite(X+10.,Y-349.,57.,60.,90.));
     if(X<-1430.&&Y> -350.&&Y< -22.)
@@ -91,7 +98,16 @@ double Upland(double X,double Y){
             Ease(-1260.,-1156.,X)*(1.-Ease(290.,480.,X));
         Level=FMath::Lerp(Level,6.65,Bed);
     }
-    return Level;
+    // Fold the distant plateau into the route. Keep graded yards, lakes and rail embankments intact.
+    const double RailStrip=Ease(-1380.,-1260.,X)*(1.-Ease(480.,600.,X))*(1.-Ease(96.,160.,FMath::Abs(Y+455.)));
+    Level+=Ease(500.,940.,Range)*(1.-GradedSite(X+1570.,Y+186.,76.,68.,105.))*
+           (1.-GradedSite(X-1644.,Y-865.,59.,69.,100.))*Ease(1.38,2.4,L)*(1.-RailStrip)*
+           (7.2*FMath::Cos(.008*X-.006*Y)+3.6*FMath::Sin(.013*Y+.004*X));
+    // The clinic entrance and six stair flights need one flat foundation.
+    // Follow the lakeside contour on the access road and taper out at shore.
+    if(X>522.&&X<632.&&Y>712.&&Y<800.)
+        Level=FMath::Lerp(Level,1.65,GradedSite(X-577.,Y-756.,23.,12.,32.)*Ease(1.,1.08,L));
+    return GradeKamenka(X,Y,Level);
 }
 double Terrain(double X,double Y) {
     const double Edge=FMath::Max(FMath::Abs(X),FMath::Abs(Y));
@@ -112,7 +128,10 @@ double Terrain(double X,double Y) {
     const double Crest=FMath::Max(0.,-.59*X+.32*Y-26.)*.092;
     const double Court=GradedSite(X+35.,Y-79.,53.,35.,21.);
     const double Rural=Ease(10.,45.,-X)*(1.-Ease(92.,133.,Edge))*(1.-Court);
-    const double Shelf=1.65+Rural*(Fold+Crest);
+    // Level the garage courts and timber plots before applying the bank
+    // profile, leaving the mill pond, beach and height query in agreement.
+    const double WestLots=GradedSite(X+113.,Y+30.,57.,138.,36.);
+    const double Shelf=1.65+Rural*(Fold+Crest)*(1.-WestLots);
     const double BankEnd=1.15-.055*Ease(107.,120.,X);
     return FMath::Lerp(WaterLevel-1.6,Shelf,Ease(.91,BankEnd,LakeRadius(X,Y)));
 }
@@ -359,7 +378,7 @@ public:
     void Reset(){
         for(int I=Owned.Num()-1;I>=0;--I)if(IsValid(Owned[I]))Owned[I]->DestroyComponent();
         Owned.Reset();Sites.Reset();Roads.Reset();Buildings.Reset();Beasts.Reset();BirchGroves.Reset();
-        ResetSky();ResetFleet();ResetTown();ResetLeisure();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
+        SnowGames=FSnowGames{};ResetSky();ResetFleet();ResetTown();ResetLeisure();ResetBoat();ResetNature();ResetEstate();ResetClub();ResetYard();ResetPastimes();ResetBody();ResetFriends();ResetTract();
         Rigs.Reset();LooseItems.Reset();SolidTrees.Reset();
         Season.Empty();Weather.Empty();Lake=IceCap=MillWheel=nullptr;Lamp=nullptr;Winter=false;SkyClock=-1.f;WeatherTime=0.f;WheelAngle=0.f;
     }
@@ -394,7 +413,7 @@ public:
         if((X>=40 && X<=117 && Y>=-124 && Y<=-54) || (X>=-36 && X<=37 && Y>=42 && Y<=98))return false;
         for(int RoadIndex:NearbyRoads(X,Y)){
             const FRoad& R=Roads[RoadIndex];
-            const double Gap=(R.W>=9.?5.1:R.W*.5)+M;
+            const double Gap=(R.W==16.?8.75:R.W>=9.?5.1:R.W*.5)+M;
             if(X<FMath::Min(R.A.X,R.B.X)-Gap || X>FMath::Max(R.A.X,R.B.X)+Gap ||
                Y<FMath::Min(R.A.Y,R.B.Y)-Gap || Y>FMath::Max(R.A.Y,R.B.Y)+Gap)continue;
             if(SegDist({X,Y},R.A,R.B)<Gap)return false;
@@ -802,6 +821,7 @@ public:
 #include "AlderSky.inl"
 #include "AlderPrecipitation.inl"
 #include "AlderFriends.inl"
+#include "AlderWinterLife.inl"
     FBeast MakeBeast(const FString& Kind);
     void Wildlife(const JPtr& State,float Dt);
     void Climate(const FString& Now,const FString& Front,double Hour,float DeltaSeconds);
@@ -847,15 +867,16 @@ void AAlderLandscape::SetIndieLook(bool bEnabled)
     Sky->SetLowerHemisphereColor(bEnabled?FLinearColor(.57f,.55f,.59f):FLinearColor::Black);
     auto& Post=Grade->Settings;
     Post.bOverride_ColorSaturation=true;
-    Post.ColorSaturation=bEnabled?FVector4(1.,.985,1.,.98):FVector4(1.,.96,.98,.955);
-    Post.bOverride_ColorContrast=true;Post.ColorContrast=FVector4(1.,1.,1.,bEnabled?1.:1.035);
-    Post.bOverride_BloomIntensity=true;Post.BloomIntensity=bEnabled?.10f:.36f;
+    Post.ColorSaturation=bEnabled?FVector4(.99,.986,1.,.88):FVector4(1.,.96,.98,.955);
+    Post.bOverride_ColorContrast=true;Post.ColorContrast=FVector4(1.,1.,1.,bEnabled?1.045:1.035);
+    Post.bOverride_BloomIntensity=true;Post.BloomIntensity=bEnabled?.165f:.36f;
     Post.bOverride_BloomThreshold=true;Post.BloomThreshold=bEnabled?1.65f:1.15f;
     Post.bOverride_LensFlareIntensity=true;Post.LensFlareIntensity=bEnabled?0.f:.13f;
     Post.bOverride_ScreenSpaceReflectionIntensity=true;Post.ScreenSpaceReflectionIntensity=bEnabled?24.f:64.f;
     Post.bOverride_ScreenSpaceReflectionQuality=true;Post.ScreenSpaceReflectionQuality=35.f;
     Post.bOverride_ScreenSpaceReflectionMaxRoughness=true;Post.ScreenSpaceReflectionMaxRoughness=.46f;
-    Post.bOverride_VignetteIntensity=true;Post.VignetteIntensity=bEnabled?.04f:.16f;
+    Post.bOverride_VignetteIntensity=true;Post.VignetteIntensity=bEnabled?.18f:.16f;
+    Post.bOverride_FilmGrainIntensity=true;Post.FilmGrainIntensity=bEnabled?.10f:0.f;
     Post.bOverride_MotionBlurAmount=true;Post.MotionBlurAmount=bEnabled?0.f:.08f;
     // Regrade the paused scene without stepping weather, wheels or particles.
     if(Scenery&&Scenery->SkyClock>=0.f){
@@ -876,7 +897,7 @@ void AAlderLandscape::Build(const TSharedPtr<FJsonObject>& World,int32 Seed)
     if(!Scenery)Scenery=MakeShared<FAlderScenery>(this);else Scenery->Reset();
     Scenery->Seed=Seed;Scenery->Materials();Scenery->ReadMap(World);
     Scenery->Land();Scenery->Paths();Scenery->District();
-    Scenery->Climate(TEXT("summer"),TEXT("clear"),18.75,0.f);
+    Scenery->Climate(TEXT("winter"),TEXT("snow"),17.7,0.f);
 }
 void AAlderLandscape::Sync(const TSharedPtr<FJsonObject>& State,float Dt){if(Scenery)Scenery->Update(State,FMath::Max(0.f,Dt));}
 float AAlderLandscape::GroundAt(float X,float Y)const{

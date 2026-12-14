@@ -1,5 +1,6 @@
 // Distances in this file are metres in the east/south game frame. All pools
 // belong to the scenery and are recycled, including after a weather change.
+#include "AlderColdAir.inl"
 struct FWeatherStamp {
     UProceduralMeshComponent* Mark=nullptr;
     double Born=-100.;
@@ -13,11 +14,18 @@ FWeatherStamp TyreMarks[TyreCount],SnowPrints[BootCount],Splashes[32];
 FWheelSpray Plumes[PlumeCount];
 TArray<UProceduralMeshComponent*> Banks;
 TArray<FVector> Drifts,BlackIceSpots;
-double FrostDepth=0.,DrawnDepth=-1.,NextSpray=0.,NextPlume=0.;
+double FrostDepth=0.,DrawnDepth=-1.,NextSpray=0.;
 int32 TyreHead=0,SprayHead=0,BootHead=0,PlumeHead=0;
-FVector PreviousTrack[2]={FVector::ZeroVector,FVector::ZeroVector},LastBootStep=FVector::ZeroVector;
-bool bSnowSteps=false,bWeatherTraces=false,bLeftBoot=false,bTakingSteps=false,bBanksShown=false;
-FString PreviousDriver;
+// Four close contacts share the same fixed decal/powder pool. Only the
+// last contact positions are per player, and none go into the save.
+struct FRouteMarks {
+    FString Walker,Driver;
+    FVector LastSole=FVector::ZeroVector,LastWheel[2]={FVector::ZeroVector,FVector::ZeroVector};
+    double NextBurst=0.;
+    bool Left=false;
+};
+FRouteMarks Routes[4];
+bool bSnowSteps=false,bWeatherTraces=false,bBanksShown=false;
 UMaterialInstanceDynamic *PowderTint=nullptr,*TraceTint=nullptr,*RippleTint=nullptr;
 // All members of a pool share opacity and colour. Only transforms change.
 UProceduralMeshComponent* WeatherMesh(const FBatch& Batch,float Opacity,UMaterialInstanceDynamic*& Tint){
@@ -31,10 +39,12 @@ UProceduralMeshComponent* WeatherMesh(const FBatch& Batch,float Opacity,UMateria
     return Result;
 }
 void ResetWeatherMarks(){
+    ResetColdAir();
     PowderTint=TraceTint=RippleTint=nullptr;
-    Banks.Reset();Drifts.Reset();BlackIceSpots.Reset();PreviousDriver.Empty();
-    bSnowSteps=bWeatherTraces=bLeftBoot=bTakingSteps=bBanksShown=false;
-    TyreHead=SprayHead=BootHead=PlumeHead=0;FrostDepth=NextSpray=NextPlume=0.;DrawnDepth=-1.;
+    Banks.Reset();Drifts.Reset();BlackIceSpots.Reset();
+    for(auto& Route:Routes)Route=FRouteMarks{};
+    bSnowSteps=bWeatherTraces=bBanksShown=false;
+    TyreHead=SprayHead=BootHead=PlumeHead=0;FrostDepth=NextSpray=0.;DrawnDepth=-1.;
     for(auto& K:TyreMarks)K=FWeatherStamp{};
     for(auto& K:SnowPrints)K=FWeatherStamp{};
     for(auto& K:Plumes)K=FWheelSpray{};
@@ -69,28 +79,39 @@ void BuildWeatherMarks(){
             // Keep each contiguous stretch short enough to cull as one draw.
             if((Centre-Spot).SizeSquared()>144.*144.||Dunes.Sections[Mat].P.Num()>9000)Flush();
             if(Dunes.Sections[Mat].P.IsEmpty())Centre=Spot;
-            const double Height=Slick?.028:FMath::Clamp(.56*Spot.Z,.54,1.21);
+            const bool Dirty=(FMath::Abs(Spot.X)<230.&&FMath::Abs(Spot.Y)<250.)||FMath::Abs(Spot.Y-345.)<28.;
+            const double Height=Slick?.028:FMath::Clamp(.61*Spot.Z,.34,1.50);
             auto Surface=[&](FVector Delta,double H){
                 const double X=Spot.X+Delta.X,Z=Spot.Y+Delta.Y;
                 return FVector(X,Z,Ground(X,Z,true)+RoadHeight(X,Z)+H);
             };
-            const FVector Crown=Surface(FVector::ZeroVector,Height);
+            const FVector Crown=Surface(Slick?FVector::ZeroVector:
+                FVector(Spot.Z*R.FRandRange(-.16f,.16f),Spot.Z*R.FRandRange(-.12f,.12f),0.),Height);
             const int Count=Slick?16:9;
             const double Phase=R.FRandRange(0.f,6.28f);
-            FVector Edge[16],Shoulder[16];
+            FVector Edge[16],Shoulder[16],Packed[16];
             for(int I=0;I<Count;++I){
                 const double A=Phase+I*2.*PI/Count;
                 const FVector Radial=FVector(FMath::Cos(A),FMath::Sin(A),0.)*Spot.Z;
                 Edge[I]=Surface(Radial*R.FRandRange(.95f,1.05f),Slick?.017:-.04);
-                Shoulder[I]=Surface(Radial*(Slick?.79:R.FRandRange(.45f,.68f)),
-                    Slick?.024:Height*R.FRandRange(.59f,.86f));
+                Shoulder[I]=Surface(Radial*(Slick?.79:R.FRandRange(.47f,.67f)),
+                    Slick?.024:Height*R.FRandRange(.65f,.91f));
+                if(!Slick)Packed[I]=Surface(Radial*R.FRandRange(.72f,.89f),Height*R.FRandRange(.14f,.38f));
             }
             for(int I=0;I<Count;++I){
                 const int J=(I+1)%Count;
                 const auto Top=Ink(Slick?0x25394B:0xF5FAFC)*R.FRandRange(.93f,1.f);
                 const auto Rim=Ink(Slick?0x506879:0xC4D4E1)*R.FRandRange(.81f,1.f);
                 Dunes.Face(Mat,Crown,Shoulder[I],Shoulder[J],FVector::UpVector,Top);
-                Dunes.Quad(Mat,Shoulder[I],Edge[I],Edge[J],Shoulder[J],FVector::UpVector,Rim);
+                if(Slick)Dunes.Quad(Mat,Shoulder[I],Edge[I],Edge[J],Shoulder[J],FVector::UpVector,Rim);
+                else{
+                    // A sharp cut from the blade, salt-stained grey ridges
+                    // below it, churned slush at the bottom of the plough bank.
+                    const auto Slush=Ink(Dirty?0x867969:0x9EABBA)*R.FRandRange(.74f,1.07f);
+                    const auto FaceTone=Dirty&&I%3==1?Ink(0xBFB5A8):Rim;
+                    Dunes.Quad(Mat,Shoulder[I],Packed[I],Packed[J],Shoulder[J],FVector::UpVector,FaceTone);
+                    Dunes.Quad(Mat,Packed[I],Edge[I],Edge[J],Packed[J],FVector::UpVector,Slush);
+                }
                 if(Slick&&I%5==1){
                     // Thin fractured glints on the actual ice facets.
                     const FVector A=Shoulder[I],B=Shoulder[J];
@@ -169,7 +190,8 @@ void ScatterSnow(FVector At,const FVector& Velocity,double Strength){
 void UpdateWeatherMarks(const JPtr& State,float Dt,const FVector& Eye,bool Sheltered){
     const bool Wet=Weather==TEXT("rain")||Weather==TEXT("storm");
     if(bBanksShown!=Winter){
-        bBanksShown=Winter;PreviousDriver.Empty();bTakingSteps=false;
+        bBanksShown=Winter;
+        for(auto& Route:Routes)Route=FRouteMarks{};
         for(auto* M:Banks)if(IsValid(M))M->SetVisibility(Winter);
         for(auto& S:TyreMarks)if(IsValid(S.Mark))S.Mark->SetVisibility(false);
     }
@@ -211,9 +233,9 @@ void UpdateWeatherMarks(const JPtr& State,float Dt,const FVector& Eye,bool Shelt
         }
     }
     for(auto& S:TyreMarks)if(IsValid(S.Mark)&&S.Mark->IsVisible()&&
-        ((!Winter&&!Wet)||SkyAge-S.Born>(Winter?25.:3.5)))S.Mark->SetVisibility(false);
+        ((!Winter&&!Wet)||SkyAge-S.Born>(Winter?(Weather==TEXT("blizzard")?8.:25.):3.5)))S.Mark->SetVisibility(false);
     for(auto& S:SnowPrints)if(IsValid(S.Mark)&&S.Mark->IsVisible()&&
-        (!Winter||SkyAge-S.Born>32.))S.Mark->SetVisibility(false);
+        (!Winter||SkyAge-S.Born>(Weather==TEXT("blizzard")?12.:32.)))S.Mark->SetVisibility(false);
     for(auto& S:Plumes){
         if(!IsValid(S.Mark)||!S.Mark->IsVisible())continue;
         const double Age=SkyAge-S.Born,Life=S.Velocity.Z/4.905;
@@ -222,37 +244,56 @@ void UpdateWeatherMarks(const JPtr& State,float Dt,const FVector& Eye,bool Shelt
         S.Mark->SetWorldLocation(Unreal(S.Origin+S.Velocity*Age-Lift(4.905*Age*Age))*100.);
         S.Mark->SetWorldScale3D(FVector(Scale,Scale,Scale));
     }
-    if(!Wet&&!Winter){PreviousDriver.Empty();bTakingSteps=false;return;}
+    if(!Wet&&!Winter){
+        for(auto& Route:Routes)Route=FRouteMarks{};
+        return;
+    }
     if(Dt<=0.)return;
     const FString Id=Str(Obj(State,TEXT("drive")),TEXT("id"));
     if(Id.IsEmpty()){
-        PreviousDriver.Empty();
-        const auto P=Obj(State,TEXT("player"));
-        // The first-person avatar is hidden in chase view. Only then derive
-        // an alternating stride from the player's distance on the ground.
-        if(!bSnowSteps||!Flag(State,TEXT("thirdPerson"))||Flag(P,TEXT("riding"))||
-            Flag(P,TEXT("swimming"))||Flag(P,TEXT("upstairs"))||
-            !Str(P,TEXT("boat")).IsEmpty()||Flag(P,TEXT("onLake"))||Num(P,TEXT("lift"))>.09){
-            bTakingSteps=false;return;
-        }
-        const FVector Here(Num(P,TEXT("x")),Num(P,TEXT("z")),0.);
-        const double Step=(Here-LastBootStep).Size();
-        if(!bTakingSteps||Step>1.75){LastBootStep=Here;bTakingSteps=true;return;}
-        if(Step<(Flag(P,TEXT("sprinting"))?1.025:.78))return;
-        const FVector Dir=(Here-LastBootStep)/Step,Right(-Dir.Y,Dir.X,0.);
-        const FVector At=Here-Dir*.19+Right*(bLeftBoot?-.102:.102);
-        StampTrail(SnowPrints[BootHead],At,Dir,1.,1.,true);
-        BootHead=(BootHead+1)%BootCount;bLeftBoot=!bLeftBoot;LastBootStep=Here;
-        return;
+        Routes[0].Driver.Empty();
+        // In first person, the actual planted foot supplies the contact.
+        if(bSnowSteps&&Flag(State,TEXT("thirdPerson")))WalkTrail(Obj(State,TEXT("player")),Routes[0],TEXT("self"));
+        else Routes[0].Walker.Empty();
+    }else VehicleTrail(State,Id,Routes[0],false);
+    int Next=1;
+    for(const auto& V:Array(State,TEXT("friends"))){
+        if(Next>=4)break;
+        const auto Other=V->AsObject(),P=Obj(Other,TEXT("player")),Ride=Obj(Other,TEXT("drive"));
+        const FString Name=Str(P,TEXT("id")),CarId=Str(Ride,TEXT("id"));
+        if(Name.IsEmpty()||Name==TEXT("local"))continue;
+        if(FMath::Square(Num(P,TEXT("x"))-Eye.Y*.01)+FMath::Square(Num(P,TEXT("z"))+Eye.X*.01)>34.*34.)continue;
+        if(!CarId.IsEmpty()){
+            if(CarId!=Id&&Str(Ride,TEXT("seat"))==TEXT("driver"))VehicleTrail(State,CarId,Routes[Next++],true);
+        }else if(Winter)WalkTrail(P,Routes[Next++],Name);
     }
-    bTakingSteps=false;
+    for(;Next<4;++Next){Routes[Next].Driver.Empty();Routes[Next].Walker.Empty();}
+}
+void WalkTrail(const JPtr& P,FRouteMarks& Route,const FString& Name){
+    Route.Driver.Empty();
+    if(Flag(P,TEXT("riding"))||Flag(P,TEXT("swimming"))||Flag(P,TEXT("upstairs"))||
+        !Str(P,TEXT("flat")).IsEmpty()||Num(P,TEXT("bus"))>0.||Flag(P,TEXT("tube"))||
+        !Str(P,TEXT("boat")).IsEmpty()||Flag(P,TEXT("onLake"))||Num(P,TEXT("lift"))>.09){
+        Route.Walker.Empty();return;
+    }
+    const FVector Here(Num(P,TEXT("x")),Num(P,TEXT("z")),0.);
+    const double Step=(Here-Route.LastSole).Size();
+    if(Name!=Route.Walker||Step>1.75){Route.LastSole=Here;Route.Walker=Name;return;}
+    if(Step<(Flag(P,TEXT("sprinting"))?1.025:.78))return;
+    const FVector Dir=(Here-Route.LastSole)/Step,Right(-Dir.Y,Dir.X,0.);
+    const FVector At=Here-Dir*.19+Right*(Route.Left?-.102:.102);
+    StampTrail(SnowPrints[BootHead],At,Dir,1.,1.,true);
+    BootHead=(BootHead+1)%BootCount;Route.Left=!Route.Left;Route.LastSole=Here;
+}
+void VehicleTrail(const JPtr& State,const FString& Id,FRouteMarks& Route,bool Remote){
+    Route.Walker.Empty();
     const auto* Rig=Rigs.Find(Id);
     JPtr Car=nullptr;
     for(const auto& V:Array(State,TEXT("vehicles"))){
         const auto Candidate=V->AsObject();
         if(Str(Candidate,TEXT("id"))==Id){Car=Candidate;break;}
     }
-    if(!Rig||!Car){PreviousDriver.Empty();return;}
+    if(!Rig||!Car||Flag(Car,TEXT("flipped"))){Route.Driver.Empty();return;}
     const FVector Centre(Num(Car,TEXT("x")),Num(Car,TEXT("z")),0.);
     const double Heading=Num(Car,TEXT("heading"));
     const FVector Front(FMath::Sin(Heading),-FMath::Cos(Heading),0.),Right(-Front.Y,Front.X,0.);
@@ -260,12 +301,13 @@ void UpdateWeatherMarks(const JPtr& State,float Dt,const FVector& Eye,bool Shelt
     const double Speed=Num(Car,TEXT("speed")),Slip=Num(Car,TEXT("slip")),Steer=Num(Car,TEXT("steer"));
     const double Force=FMath::Clamp(.14+Num(Car,TEXT("snowDepth"))*.73+Bank*.52+
         FMath::Abs(Slip)*.09+FMath::Abs(Speed)*.026,0.,1.5)*(1.-IceLevel);
-    const bool Scatter=Winter&&SkyAge>=NextPlume&&Force>.15&&FMath::Abs(Speed)+FMath::Abs(Slip)>.72;
-    if(Scatter)NextPlume=SkyAge+.09-.023*FMath::Min(1.,Force);
+    const bool Spin=Num(Car,TEXT("throttle"))>.35&&Num(Car,TEXT("rpm"))>2100.;
+    const bool Scatter=Winter&&SkyAge>=Route.NextBurst&&Force>.15&&(Spin||FMath::Abs(Speed)+FMath::Abs(Slip)>.72);
+    if(Scatter)Route.NextBurst=SkyAge+(Remote?.17:.09)-.023*FMath::Min(1.,Force);
     const bool Single=Rig->Pivots.Find(TEXT("wheel_rb"))!=nullptr;
     for(int Axle=0;Axle<2;++Axle){
         // Front wheels throw powder when pushing into a drift or turning.
-        if(Axle&&(!Scatter||(Bank<.07&&FMath::Abs(Steer)<.23)))break;
+        if(Axle&&(!Scatter||(!Spin&&Bank<.07&&FMath::Abs(Steer)<.23)))break;
         for(int I=0;I<(Single?1:2);++I){
             const auto* Hub=Rig->Pivots.Find(Single?(Axle?TEXT("wheel_fb"):TEXT("wheel_rb")):
                 Axle?(I?TEXT("wheel_fr"):TEXT("wheel_fl")):(I?TEXT("wheel_rr"):TEXT("wheel_rl")));
@@ -278,13 +320,13 @@ void UpdateWeatherMarks(const JPtr& State,float Dt,const FVector& Eye,bool Shelt
                 ScatterSnow(Contact,Kick,Force*(Single?.58:1.));
             }
             if(Axle)continue;
-            FVector& Prev=PreviousTrack[I];
+            FVector& Prev=Route.LastWheel[I];
             const double Length=(Contact-Prev).Size();
-            if(Id!=PreviousDriver||Length>4.||IceLevel>.64){Prev=Contact;continue;}
-            if(Length<.65)continue;
+            if(Id!=Route.Driver||Length>4.||IceLevel>.64){Prev=Contact;continue;}
+            if(Length<(Remote?1.37:.65))continue;
             StampTrail(TyreMarks[TyreHead],(Prev+Contact)*.5,(Contact-Prev)/Length,Length,Single?.39:1.,false);
             TyreHead=(TyreHead+1)%TyreCount;Prev=Contact;
         }
     }
-    PreviousDriver=Id;
+    Route.Driver=Id;
 }

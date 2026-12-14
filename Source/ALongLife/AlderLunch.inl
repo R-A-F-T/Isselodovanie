@@ -1,13 +1,4 @@
-    }else if(Item==TEXT("shawarma")){
-        B.Rod(Canvas,{0,0,.005},{0,0,.196},.038,.047,12,Ink(0xDBAD72));
-        B.Rod(Paper,{0,0,.002},{0,0,.118},.041,.046,12,Ivory);
-        B.Rod(Paper,{0,0,.087},{0,0,.104},.046,.047,12,Ink(0xBA3628));
-        for(int I=0;I<8;I++){
-            const double T=I*PI/4.;
-            B.Blob(Canvas,{.027*FMath::Cos(T),.027*FMath::Sin(T),.196},{.013,.014,.013},
-                Ink(I%3==0?0x9E3D24:I%3==1?0x84A43C:0xA4723C),7,4,.09);
-        }
-        B.Blob(Canvas,{0,0,.198},{.022,.021,.015},Ivory,7,5,.05);
+#include "AlderMarket.inl"
     }else if(Item==TEXT("pelmeni")||Item==TEXT("cutlet")){
         B.Rod(Canvas,{0,0,.001},{0,0,.023},.09,.12,24,Ivory);
         B.Rod(Canvas,{0,0,.023},{0,0,.026},.119,.12,24,Ink(0x397A75));

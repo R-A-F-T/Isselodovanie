@@ -1,6 +1,10 @@
 // Activity cards are local preferences. A request resumes against live server
 // state only after the player accepts the card. Esc cancels the queued action.
 static FString LessonFor(const FString& Key){
+    if(Key==TEXT("winter-shoot")||Key==TEXT("winter-pass")||Key==TEXT("winter-reset"))return TEXT("hockey");
+    if(Key==TEXT("winter-tie")||Key==TEXT("winter-ride")||Key==TEXT("winter-off"))return TEXT("tube");
+    if(Key==TEXT("winter-lap"))return TEXT("drift");
+    if(Key==TEXT("winter-blade"))return TEXT("snowplough");
     if(Key==TEXT("pingpong")||Key.StartsWith(TEXT("tennis-")))return TEXT("tennis");
     if(Key.StartsWith(TEXT("cast-")))return TEXT("fish");
     if(Key.StartsWith(TEXT("boat-")))return TEXT("boat");
@@ -55,7 +59,9 @@ void AAlderController::HelpKey(){
     const auto P=Child(State,TEXT("player"));
     LessonKind.Reset();
     const auto Act=String(P,TEXT("leisure"));
-    if(Act==TEXT("aim"))Lesson=TEXT("alley");
+    if(!String(P,TEXT("tube")).IsEmpty())Lesson=TEXT("tube");
+    else if(Bool(State,TEXT("vhs")))Lesson=TEXT("minidv");
+    else if(Act==TEXT("aim"))Lesson=TEXT("alley");
     else if(Act==TEXT("play"))Lesson=TEXT("arcade");
     else if(Bool(P,TEXT("onLake")))Lesson=TEXT("beach");
     else if(String(Nearest,TEXT("id"))==TEXT("le-race"))Lesson=TEXT("race");
@@ -64,7 +70,13 @@ void AAlderController::HelpKey(){
     else if(Bool(Club,TEXT("active")))Lesson=LessonFor(String(Club,TEXT("kind")));
     else if(!String(P,TEXT("boat")).IsEmpty())Lesson=TEXT("boat");
     else if(Bool(P,TEXT("swimming")))Lesson=TEXT("water");
-    else if(!String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty())Lesson=TEXT("car");
+    else if(!String(Child(State,TEXT("drive")),TEXT("id")).IsEmpty()){
+        Lesson=TEXT("car");
+        for(const auto& Choice:Actions){
+            const auto Id=String(AsObject(Choice),TEXT("id"));
+            if(Id==TEXT("winter-lap")||Id==TEXT("winter-blade")){Lesson=LessonFor(Id);break;}
+        }
+    }
     else Lesson=Actions.IsEmpty()?FString():LessonFor(String(AsObject(Actions[0]),TEXT("id")));
     if(Lesson.IsEmpty())OpenPanel(TEXT("Guide"));else OpenPanel(TEXT("Lesson"));
 }

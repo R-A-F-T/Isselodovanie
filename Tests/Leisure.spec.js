@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   function session(){
-    const s=Life.create(17),w=Life.world(s),g=s.leisure.shared;
+    const s=Life.create(17),w=Life.world(s),g=s.leisure.shared;Life.setting(s,'summer');
     const at=(x,z,heading=0)=>Object.assign(s.player,{x,z,heading});
     const use=(id,others=[])=>{
       const r=Life.interact(s,w,'le-'+id,others);
@@ -50,6 +50,10 @@
     wait(5);use('serve');assert.equal(s.inventory.shashlik,1);
     const copy=Life.restore(JSON.stringify(s));Life.world(copy);assert.equal(copy.leisure.shared.camps.length,1);
     use('pack');assert(w.boxes.length===before&&!g.camps.length);
+    at(1067,417);Things.add(s,'folding_grill');
+    assert(Things.item(s,w,'use','folding_grill').ok);
+    assert.equal(g.camps.length,1);
+    at(g.camps[0].x+.7,g.camps[0].z+.88);use('pack');assert(!g.camps.length);
     at(-48,15);assert(!Leisure.interact(s,w,'le-camp').ok);
   }
   {
@@ -61,7 +65,7 @@
     wait(4,{forward:1});assert(s.player.z>=-8.5&&s.player.jetSpeed===0);use('leave');
     use('raft');wait(.7,{forward:1,strafe:1});assert(s.player.x>-43&&s.player.jetSpeed<1.6);
     Life.setting(s,'snow');wait(.08);assert(!s.player.onLake&&!Life.interact(s,w,'le-jet').ok);
-    Life.setting(s,'clear');at(-48,39.96);use('climb');wait(2.6);
+    Life.setting(s,'summer');at(-48,39.96);use('climb');wait(2.6);
     assert.equal(s.player.leisure,'top');use('jump');wait(.23);assert(s.player.lift>5);
     wait(1.5);assert(g.splash>0&&s.player.leisure==='dip');use('leave');assert.equal(s.player.z,39.96);
   }
