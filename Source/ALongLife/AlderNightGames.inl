@@ -77,8 +77,8 @@ UProceduralMeshComponent* NightClubToys(const FVector& Origin){
     A.Pipe(Canvas,Mic+Lift(.83),Mic+Lift(.957),.025,0x29302E);
     A.Pipe(Canvas,Mic+FVector(0,-.092,1.31),Mic+FVector(0,.134,1.42),.023,0x202326);
     B.Blob(Zinc,Origin+Mic+FVector(0,.165,1.435),{.044,.061,.044},Ink(Trim),10,7,0);
-    for(int I=0;I<6;++I)A.Pipe(Canvas,Mic+FVector(.045*FMath::Sin(I),-.08,1.31-I*.212),
-        Mic+FVector(.045*FMath::Sin(I+1),-.08,1.31-(I+1)*.212),.006,0x292023);
+    for(int I=0;I<6;++I)A.Pipe(Canvas,Mic+FVector(.045*FMath::Sin(static_cast<double>(I)),-.08,1.31-I*.212),
+        Mic+FVector(.045*FMath::Sin(static_cast<double>(I+1)),-.08,1.31-(I+1)*.212),.006,0x292023);
     A.Pipe(Canvas,Mic+FVector(0,-.08,.038),{6,-1.4,.035},.008,0x202123);
     A.Block(Canvas,6,-1.4,.445,.515,.43,.854,0x1B2227);
     for(double Height:{.264,.647}){

@@ -789,7 +789,7 @@ void PoseAvatar(FAvatarPose& Actor,const JPtr& State,const JPtr& Person,float Dt
     }
     if(Num(Smoke,TEXT("fabric"))>.1&&!Actor.FabricAsh){
         FBatch B;
-        for(int J=0;J<16;++J)B.Box(Canvas,{.08+.037*FMath::Sin(J),-.142,-.08+.043*FMath::Cos(2.7*J)},
+        for(int J=0;J<16;++J)B.Box(Canvas,{.08+.037*FMath::Sin(static_cast<double>(J)),-.142,-.08+.043*FMath::Cos(2.7*J)},
             {.003,.006,.003},Ink(0xB8B8A7));
         Actor.FabricAsh=Prop(B);
     }

@@ -28,7 +28,7 @@
         B.Box(Paper,{0,0,.056},{.177,.124,.006},Ivory);
         B.Box(Canvas,{0,0,.059},{.155,.107,.005},Ink(0xCA8A38));
         for(int I=-4;I<=4;++I)for(int J=-5;J<5;++J){
-            auto Curve=[&](int K){return FVector(.014*K,.010*I+.004*FMath::Cos(1.7*K+I),.063+.003*FMath::Sin(K+I));};
+            auto Curve=[&](int K){return FVector(.014*K,.010*I+.004*FMath::Cos(1.7*K+I),.063+.003*FMath::Sin(static_cast<double>(K+I)));};
             B.Rod(Paper,Curve(J),Curve(J+1),.0025,.0024,4,I%2?Ink(0xE5C47A):Ink(0xEACC92));
         }
         for(int I=0;I<19;++I)B.Box(Canvas,{.059*FMath::Sin(I*3.48),.042*FMath::Cos(I*6.92),.067},

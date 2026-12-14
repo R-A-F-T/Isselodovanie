@@ -5,7 +5,7 @@ if(bFreight){
     const bool Bonneted=Site.Sub==TEXT("zil130"),LightTruck=Site.Sub==TEXT("gazelle");
     const double CabW=LightTruck?.971:Bonneted?1.013:W-.022;
     const double Back=Bus?L-.083:-D.CabRear*.01;
-    const double DeckZ=D.CargoHeight()*.01,Floor=D.FloorHeight()*.01;
+    const double CargoDeckZ=D.CargoHeight()*.01,Floor=D.FloorHeight()*.01;
     const double Sill=Belt-.036,GlassTop=H-(Bus?.25:.103),Rake=D.WindRake*.01;
     const double FrontHub=Bus?-1.90:SixWheel?-2.25:LightTruck?-1.77:-2.09;
     const double RearHub=Bus?1.70:SixWheel?2.45:LightTruck?1.13:1.71;
@@ -229,34 +229,34 @@ if(bFreight){
         const double Plank=SixWheel?.203:Bonneted?.144:.126;
         // Real flatbed with an unobstructed loading volume, retracting latch
         // rods, bolted side planks and a separately hinged tailgate.
-        Shell.Box(Rust,{0,CentreY,DeckZ-.098},{2*Half,Depth,.137},Oiled);
+        Shell.Box(Rust,{0,CentreY,CargoDeckZ-.098},{2*Half,Depth,.137},Oiled);
         for(int I=-5;I<=5;I++)
-            Shell.Box(Board,{Half*I/5.5,CentreY,DeckZ-.015},{Half/5.5-.008,Depth,.03},I%2?Varnish:Varnish*.88f);
-        Shell.Box(Zinc,{0.,Start,DeckZ+Plank*1.5},{2*Half,.06,3*Plank},BedTone);
+            Shell.Box(Board,{Half*I/5.5,CentreY,CargoDeckZ-.015},{Half/5.5-.008,Depth,.03},I%2?Varnish:Varnish*.88f);
+        Shell.Box(Zinc,{0.,Start,CargoDeckZ+Plank*1.5},{2*Half,.06,3*Plank},BedTone);
         for(double K:{-1.,1.}){
             for(int I=0;I<3;I++){
-                Shell.Box(LightTruck?Zinc:Board,{K*Half,CentreY,DeckZ+(.5+I)*Plank},{.049,Depth,Plank-.006},BedTone);
-                Shell.Box(Zinc,{K*(Half+.025),CentreY,DeckZ+(.18+I)*Plank},{.017,Depth,.016},BedTone*1.22f);
+                Shell.Box(LightTruck?Zinc:Board,{K*Half,CentreY,CargoDeckZ+(.5+I)*Plank},{.049,Depth,Plank-.006},BedTone);
+                Shell.Box(Zinc,{K*(Half+.025),CentreY,CargoDeckZ+(.18+I)*Plank},{.017,Depth,.016},BedTone*1.22f);
             }
             for(int I=0;I<=3;I++){
                 const double Y=Start+.036+(Depth-.072)*I/3.;
-                Mechanical.Box(Zinc,{K*(Half+.026),Y,DeckZ+Plank*1.38},{.037,.066,Plank*3.35},Oiled);
-                for(int J=0;J<3;J++)Mechanical.Rod(Zinc,{K*(Half+.046),Y,DeckZ+Plank*(.5+J)},
-                    {K*(Half+.057),Y,DeckZ+Plank*(.5+J)},.015,.014,6,Edge);
+                Mechanical.Box(Zinc,{K*(Half+.026),Y,CargoDeckZ+Plank*1.38},{.037,.066,Plank*3.35},Oiled);
+                for(int J=0;J<3;J++)Mechanical.Rod(Zinc,{K*(Half+.046),Y,CargoDeckZ+Plank*(.5+J)},
+                    {K*(Half+.057),Y,CargoDeckZ+Plank*(.5+J)},.015,.014,6,Edge);
             }
             for(double Y:{Start+.29,B-.26}){
-                Shell.Box(Zinc,{K*.47,Y,DeckZ-.171},{.057,.128,.187},Oiled);
+                Shell.Box(Zinc,{K*.47,Y,CargoDeckZ-.171},{.057,.128,.187},Oiled);
                 if(SixWheel){
-                    Shell.Rod(Zinc,{K*Half,Y,DeckZ+.03},{K*Half,Y,DeckZ+1.33},.029,.026,7,BedTone);
-                    Shell.Rod(Zinc,{K*Half,Y,DeckZ+1.33},{0,Y,DeckZ+1.67},.026,.024,7,BedTone);
+                    Shell.Rod(Zinc,{K*Half,Y,CargoDeckZ+.03},{K*Half,Y,CargoDeckZ+1.33},.029,.026,7,BedTone);
+                    Shell.Rod(Zinc,{K*Half,Y,CargoDeckZ+1.33},{0,Y,CargoDeckZ+1.67},.026,.024,7,BedTone);
                 }
             }
             // The number plate, stop lamp and amber lens sit on one
             // underride bar. Two gusseted hangers tie it to the chassis.
-            const double Upright=DeckZ-.609;
+            const double Upright=CargoDeckZ-.609;
             Shell.Box(Rust,{K*.517,B-.128,.609+Upright*.5},{.074,.12,Upright},FrameHue);
             Shell.Box(Rust,{K*.517,(L+B-.128)*.5,.616},{.085,L-B+.155,.115},FrameHue);
-            Shell.Rod(Rust,{K*.517,B-.42,DeckZ-.083},{K*.517,B-.128,.629},.038,.052,6,Oiled);
+            Shell.Rod(Rust,{K*.517,B-.42,CargoDeckZ-.083},{K*.517,B-.128,.629},.038,.052,6,Oiled);
             Shell.Box(Rust,{K*W*.811,L+.075,.635},{.232,.039,.14},Tyre);
             Shell.Box(Glass,{K*W*.805,L+.096,.609},{.175,.017,.068},RedBand);
             Shell.Box(Glass,{K*W*.827,L+.096,.669},{.167,.017,.049},Bronze);
@@ -264,7 +264,7 @@ if(bFreight){
             Gate.Box(Zinc,{K*(Half-.053),.039,1.5*Plank},{.061,.022,2.83*Plank},Oiled);
         }
         for(int I=0;I<3;I++)Gate.Box(LightTruck?Zinc:Board,{0,0,(.5+I)*Plank},{2*Half,.059,Plank-.008},BedTone);
-        PartAt(TEXT("trunk"),Gate,{-B*100,0.,DeckZ*100.});
+        PartAt(TEXT("trunk"),Gate,{-B*100,0.,CargoDeckZ*100.});
         Shell.Box(Rust,{-.703,.067,RailZ},{.417,1.113,.421},Oiled);
         for(double Offset:{-.38,.373})
             Mechanical.Box(Zinc,{-.703,.067+Offset,RailZ},{.439,.069,.439},Steel);
