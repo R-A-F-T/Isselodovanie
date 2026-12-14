@@ -195,7 +195,9 @@ if(Site.Sub==TEXT("tractor")){
     auto WheelPoint=[](double Phi){return FVector(.193*FMath::Cos(Phi),0,.193*FMath::Sin(Phi));};
     for(int I=0;I<24;I++)
         HandWheel.Rod(Rust,WheelPoint(I*PI/12.),WheelPoint((I+1)*PI/12.),.018,.018,6,Tyre);
-    for(double Phi:{0.,PI,1.5*PI})HandWheel.Rod(Zinc,{0,0,0},WheelPoint(Phi),.018,.011,6,Grease);
+    constexpr double SpokeAngles[] = {0., PI, 1.5 * PI};
+    for(double Phi : SpokeAngles)
+        HandWheel.Rod(Zinc,{0,0,0},WheelPoint(Phi),.018,.011,6,Grease);
     HandWheel.Rod(Rust,{0,-.026,0},{0,.03,0},.045,.055,9,Trim);
     HandWheel.Rod(Zinc,{0,.031,0},{0,.034,0},.022,.023,8,Ivory);
     PartAt(TEXT("steering"),HandWheel,D.Hub);
